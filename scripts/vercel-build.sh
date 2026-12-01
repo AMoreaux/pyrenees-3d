@@ -239,6 +239,21 @@ generate_tiles() {
   fi
 }
 
+# Levels 5 and 6 come from MDT05. `pyren3d-dem tile` rebuilds the GLO-30 base
+# and deletes those levels, so this must run after generate_tiles.
+add_mdt05_detail() {
+  step "Fetching MDT05 and tiling levels 5 and 6 into ${TILES}"
+  if [[ ! -f "${TILES}/index.json" || ! -f "${TILES}/0/0/0.u16" ]]; then
+    printf 'error: base tileset missing at %s; run the GLO-30 tiling first\n' "$TILES" >&2
+    exit 1
+  fi
+  # Keep the WCS strips in the Vercel cache, like the GLO-30 GeoTIFF.
+  mkdir -p "${CACHE}/mdt05"
+  export MDT05_DIR="${CACHE}/mdt05"
+  export TILES_DIR="$TILES"
+  "${ROOT}/scripts/fetch-mdt05.sh" --tile
+}
+
 build_viewer() {
   local trunk_args=(build --release) help
   help="$("$TRUNK" build --help 2>&1 || true)"
@@ -262,64 +277,203 @@ build_viewer() {
   rm -f "${DIST}/.trunk-lock"
 }
 
+# Print each .u16 path declared by tiles/index.json, relative to that file.
+# Base levels (0..max_level, or 0..detail.min_level-1) are a complete square.
+# Detail levels exist only for the inclusive ranges in detail.levels.
+declared_tile_paths() {
+  local index=$1
+  if need_cmd python3; then
+    python3 - "$index" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    index = json.load(fh)
+
+max_level = int(index["max_level"])
+detail = index.get("detail") or {}
+ranges = detail.get("levels") or []
+base_max = max_level
+if ranges:
+    if "min_level" not in detail:
+        raise SystemExit("tiles/index.json detail.levels has no min_level")
+    base_max = int(detail["min_level"]) - 1
+
+paths = []
+if base_max >= 0:
+    for level in range(0, base_max + 1):
+        side = 1 << level
+        for x in range(side):
+            for y in range(side):
+                paths.append(f"{level}/{x}/{y}.u16")
+for item in ranges:
+    level = int(item["level"])
+    x_min, x_max = int(item["x_min"]), int(item["x_max"])
+    y_min, y_max = int(item["y_min"]), int(item["y_max"])
+    if x_max < x_min or y_max < y_min:
+        raise SystemExit(f"invalid tile range at level {level}")
+    for x in range(x_min, x_max + 1):
+        for y in range(y_min, y_max + 1):
+            paths.append(f"{level}/{x}/{y}.u16")
+print("\n".join(paths))
+PY
+    return
+  fi
+
+  # Fallback for a pretty-printed index (pyren3d-dem uses to_writer_pretty).
+  # Top-level keys are indented with two spaces; detail fields with four.
+  awk '
+    function emit_square(level,    side, i, x, y) {
+      side = 1
+      for (i = 0; i < level; i++) side *= 2
+      for (x = 0; x < side; x++) {
+        for (y = 0; y < side; y++) {
+          print level "/" x "/" y ".u16"
+        }
+      }
+    }
+    function emit_range(level, x_min, x_max, y_min, y_max,    x, y) {
+      for (x = x_min; x <= x_max; x++) {
+        for (y = y_min; y <= y_max; y++) {
+          print level "/" x "/" y ".u16"
+        }
+      }
+    }
+    /^  "max_level":/ {
+      if (top_max == "") {
+        top_max = $0
+        sub(/.*:[[:space:]]*/, "", top_max)
+        sub(/[^0-9].*/, "", top_max)
+        top_max += 0
+      }
+    }
+    /^    "min_level":/ {
+      min_level = $0
+      sub(/.*:[[:space:]]*/, "", min_level)
+      sub(/[^0-9].*/, "", min_level)
+      min_level += 0
+      have_min = 1
+    }
+    /^    "levels": \[/ { in_levels = 1; next }
+    in_levels && /^    \]/ {
+      in_levels = 0
+      next
+    }
+    in_levels && /"level":/ { level = $0; sub(/.*:[[:space:]]*/, "", level); sub(/[^0-9].*/, "", level) }
+    in_levels && /"x_min":/ { x_min = $0; sub(/.*:[[:space:]]*/, "", x_min); sub(/[^0-9].*/, "", x_min) }
+    in_levels && /"x_max":/ { x_max = $0; sub(/.*:[[:space:]]*/, "", x_max); sub(/[^0-9].*/, "", x_max) }
+    in_levels && /"y_min":/ { y_min = $0; sub(/.*:[[:space:]]*/, "", y_min); sub(/[^0-9].*/, "", y_min) }
+    in_levels && /"y_max":/ {
+      y_max = $0
+      sub(/.*:[[:space:]]*/, "", y_max)
+      sub(/[^0-9].*/, "", y_max)
+      n_ranges++
+      rlevel[n_ranges] = level + 0
+      rxmin[n_ranges] = x_min + 0
+      rxmax[n_ranges] = x_max + 0
+      rymin[n_ranges] = y_min + 0
+      rymax[n_ranges] = y_max + 0
+    }
+    END {
+      if (top_max == "") {
+        print "error: tiles/index.json has no max_level" > "/dev/stderr"
+        exit 1
+      }
+      base_max = top_max
+      if (n_ranges > 0) {
+        if (!have_min) {
+          print "error: tiles/index.json detail.levels has no min_level" > "/dev/stderr"
+          exit 1
+        }
+        base_max = min_level - 1
+      }
+      if (base_max >= 0) {
+        for (level = 0; level <= base_max; level++) emit_square(level)
+      }
+      for (i = 1; i <= n_ranges; i++) {
+        emit_range(rlevel[i], rxmin[i], rxmax[i], rymin[i], rymax[i])
+      }
+    }
+  ' "$index"
+}
+
 verify_dist() {
-  local max_level samples expected level side actual_bytes expected_bytes
-  local wasm_files js_files tile_files
+  local max_level samples actual_bytes expected_bytes rel missing
+  local wasm_files js_files tile_files declared_files
   shopt -s nullglob
   wasm_files=("${DIST}"/*_bg.wasm)
   js_files=("${DIST}"/*.js)
   shopt -u nullglob
 
   if [[ ! -f "${DIST}/index.html" ]]; then
-    printf 'error: %s is missing\n' "${DIST}/index.html" >&2
+    printf "error: %s is missing\n" "${DIST}/index.html" >&2
     exit 1
   fi
   if [[ ${#wasm_files[@]} -lt 1 || ${#js_files[@]} -lt 1 ]]; then
-    printf 'error: dist is missing the wasm module or the js loader\n' >&2
+    printf "error: dist is missing the wasm module or the js loader\n" >&2
     exit 1
   fi
   if ! grep -F -q -- "$(basename "${wasm_files[0]}")" "${DIST}/index.html"; then
-    printf 'error: index.html does not reference %s\n' "${wasm_files[0]}" >&2
+    printf "error: index.html does not reference %s\n" "${wasm_files[0]}" >&2
     exit 1
   fi
   if ! grep -a -F -q -- "tiles/index.json" "${wasm_files[0]}"; then
-    printf 'error: wasm module does not fetch tiles/index.json\n' >&2
+    printf "error: wasm module does not fetch tiles/index.json\n" >&2
     exit 1
   fi
   if [[ ! -f "${DIST}/tiles/index.json" || ! -f "${DIST}/tiles/0/0/0.u16" ]]; then
-    printf 'error: dist/tiles is missing index.json or the root tile\n' >&2
+    printf "error: dist/tiles is missing index.json or the root tile\n" >&2
     exit 1
   fi
 
-  max_level="$(sed -n 's/^[[:space:]]*"max_level":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "${DIST}/tiles/index.json")"
-  samples="$(sed -n 's/^[[:space:]]*"samples":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "${DIST}/tiles/index.json")"
+  # Top-level keys only (two-space indent). detail also has max_level.
+  max_level="$(sed -n "s/^  \"max_level\":[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p" "${DIST}/tiles/index.json" | head -1)"
+  samples="$(sed -n "s/^  \"samples\":[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p" "${DIST}/tiles/index.json" | head -1)"
   if [[ -z "$max_level" || -z "$samples" ]]; then
-    printf 'error: tiles/index.json has no max_level or samples\n' >&2
+    printf "error: tiles/index.json has no max_level or samples\n" >&2
     exit 1
   fi
 
-  mapfile -t tile_files < <(find "${DIST}/tiles" -type f -name '*.u16' | sort)
-  expected=0
-  for ((level = 0; level <= max_level; level++)); do
-    side=$((1 << level))
-    expected=$((expected + side * side))
-  done
-  if [[ ${#tile_files[@]} -ne "$expected" ]]; then
-    printf 'error: expected %s .u16 tiles through level %s, found %s\n' \
-      "$expected" "$max_level" "${#tile_files[@]}" >&2
+  mapfile -t declared_files < <(declared_tile_paths "${DIST}/tiles/index.json" | sort)
+  if [[ ${#declared_files[@]} -eq 0 ]]; then
+    printf "error: tiles/index.json declared no tiles\n" >&2
+    exit 1
+  fi
+  mapfile -t tile_files < <(find "${DIST}/tiles" -type f -name "*.u16" | sed "s|^${DIST}/tiles/||" | sort)
+
+  if [[ ${#tile_files[@]} -ne ${#declared_files[@]} ]]; then
+    printf "error: index.json declares %s .u16 tiles, found %s on disk\n" \
+      "${#declared_files[@]}" "${#tile_files[@]}" >&2
     exit 1
   fi
 
   expected_bytes=$((samples * samples * 2))
-  for tile in "${tile_files[@]}"; do
-    actual_bytes=$(wc -c < "$tile")
+  for rel in "${declared_files[@]}"; do
+    if [[ ! -f "${DIST}/tiles/${rel}" ]]; then
+      printf "error: declared tile missing: %s\n" "${DIST}/tiles/${rel}" >&2
+      exit 1
+    fi
+    actual_bytes=$(wc -c < "${DIST}/tiles/${rel}")
     if [[ "$actual_bytes" -ne "$expected_bytes" ]]; then
-      printf 'error: %s is %s bytes, expected %s\n' "$tile" "$actual_bytes" "$expected_bytes" >&2
+      printf "error: %s is %s bytes, expected %s\n" \
+        "${DIST}/tiles/${rel}" "$actual_bytes" "$expected_bytes" >&2
       exit 1
     fi
   done
 
-  printf 'dist ok: index.html, %s, %s tiles of %s bytes\n' \
+  # Same length is not enough: a missing declared tile and an extra file would match.
+  missing="$(comm -23 <(printf "%s\n" "${declared_files[@]}") <(printf "%s\n" "${tile_files[@]}"))"
+  if [[ -n "$missing" ]]; then
+    printf "error: declared tiles missing from dist/tiles:\n%s\n" "$missing" >&2
+    exit 1
+  fi
+  missing="$(comm -13 <(printf "%s\n" "${declared_files[@]}") <(printf "%s\n" "${tile_files[@]}"))"
+  if [[ -n "$missing" ]]; then
+    printf "error: unexpected .u16 files not listed in index.json:\n%s\n" "$missing" >&2
+    exit 1
+  fi
+
+  printf "dist ok: index.html, %s, %s tiles of %s bytes (from index.json)\n" \
     "$(basename "${wasm_files[0]}")" "${#tile_files[@]}" "$expected_bytes"
 }
 
@@ -339,6 +493,7 @@ main() {
   fi
   dem_pid=""
   generate_tiles
+  add_mdt05_detail
   build_viewer
   verify_dist
   step "Cache sizes"
@@ -348,6 +503,7 @@ main() {
     "${CACHE}/cargo-target" \
     "${CACHE}/xdg" \
     "${CACHE}/dem" \
+    "${CACHE}/mdt05" \
     "${CACHE}/trunk-${TRUNK_VERSION}-"* \
     2>/dev/null || true
   printf '\nBuild finished in %ss\n' "$SECONDS"
