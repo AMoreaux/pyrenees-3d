@@ -2,7 +2,8 @@
 //!
 //! This file keeps the canvas, the labels, the summit card, desktop search,
 //! the ground mode (US-05), the mandatory attribution, and a readable failure
-//! state. The walking arithmetic lives in `pyren3d_terrain::ground`. The catalogue is
+//! state, and the imported GPX tracks (US-11, in `app_tracks.rs`). The walking
+//! arithmetic lives in `pyren3d_terrain::ground`. The catalogue is
 //! compiled in from `data/peaks.geojson`, so the Vercel build does not grow a
 //! second step.
 
@@ -28,6 +29,11 @@ use web_sys::{HtmlCanvasElement, KeyboardEvent, PointerEvent, WheelEvent};
 use crate::gpu::{self, Gpu, GpuMesh};
 use crate::overlay;
 use crate::project::project_css;
+use crate::tracks::{self, TrackAction};
+
+#[path = "app_tracks.rs"]
+mod app_tracks;
+use app_tracks::TrackState;
 
 const PEAKS_GEOJSON: &str = include_str!("../../../data/peaks.geojson");
 
@@ -83,6 +89,8 @@ struct App {
     /// would round a 2 cm step at 9 km from the origin.
     walker: Option<(f64, f64)>,
     refused_deg: Option<f32>,
+    /// Imported tracks, the open one, and the Traces panel (US-11).
+    track_state: TrackState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -145,6 +153,8 @@ async fn boot() -> Result<(), String> {
         .map(|peak| anchor_for(&layout, &heights, peak.lon, peak.lat, index.elevation_min_m))
         .collect();
     let reference = f64::from((index.elevation_min_m + index.elevation_max_m) * 0.5);
+    // Tracks are kept in IndexedDB (memory only if the browser refuses it).
+    let persistent = crate::store::open().await;
     set_status(&format!(
         "Maladeta · {:.0}–{:.0} m · glisser pour regarder · ZQSD/WASD pour voler · G pour marcher · H pour revenir",
         index.elevation_min_m, index.elevation_max_m
@@ -154,6 +164,14 @@ async fn boot() -> Result<(), String> {
         overlay::wire_search(&document, &peaks);
         overlay::wire_mode_switch(&document);
         overlay::sync_mode(CameraMode::Flight);
+        tracks::wire(&document);
+        if !persistent {
+            tracks::toast_error(
+                "Stockage local",
+                "indisponible",
+                Some("Ce navigateur refuse IndexedDB : les traces importées seront perdues à la fermeture de l’onglet."),
+            );
+        }
     }
     let app = App {
         canvas,
@@ -186,8 +204,10 @@ async fn boot() -> Result<(), String> {
         eye: EyeFollower::new(),
         walker: None,
         refused_deg: None,
+        track_state: TrackState::new(),
     };
     start_loop(app);
+    app_tracks::load_stored();
     Ok(())
 }
 
@@ -297,6 +317,15 @@ fn listen(state: &Rc<RefCell<App>>) {
             if keys.borrow().label_layout.selected().is_some() {
                 overlay::request_select(None);
             }
+            tracks::push(TrackAction::Escape);
+            return;
+        }
+        // T opens or closes the Traces panel (physical key, AZERTY too).
+        if code == "KeyT" {
+            if !event.repeat() && !event.ctrl_key() && !event.meta_key() && !event.alt_key() {
+                event.prevent_default();
+                tracks::push(TrackAction::TogglePanel);
+            }
             return;
         }
         if is_flight_key(&code) {
@@ -393,7 +422,6 @@ fn listen(state: &Rc<RefCell<App>>) {
         let walking = app.mode == CameraMode::Ground;
         app.dragging = false;
         app.pointer_moved = false;
-        drop(app);
         // On foot a click on the terrain captures the pointer; it does not
         // close the card. Escape still does.
         if !moved
@@ -402,9 +430,21 @@ fn listen(state: &Rc<RefCell<App>>) {
             && !overlay::pointer_on_label(&event)
             && !overlay::pointer_on_card(&event)
             && !overlay::pointer_on_search(&event)
+            && !tracks::pointer_on_track_ui(&event)
         {
-            overlay::request_select(None);
+            // Summit labels are DOM and were handled above; then a track
+            // within 8 px; otherwise the click closes both cards.
+            match app.pick_track(event.client_x() as f32, event.client_y() as f32) {
+                Some(id) => tracks::push(TrackAction::Select(id)),
+                None => {
+                    overlay::request_select(None);
+                    if app.track_is_open() {
+                        tracks::push(TrackAction::CloseCard);
+                    }
+                }
+            }
         }
+        drop(app);
     }) as Box<dyn FnMut(_)>);
     let _ = window.add_event_listener_with_callback("pointerup", up.as_ref().unchecked_ref());
     up.forget();
@@ -466,12 +506,18 @@ impl App {
             LOD_SPLIT,
         );
         if let Some(id) = overlay::take_selection() {
+            if id.is_some() {
+                // A summit card replaces the track card on the right edge.
+                self.open_track(None);
+            }
             self.label_layout.select(id);
             overlay::publish(&self.peaks, id);
             overlay::sync_card(&self.peaks, id);
         }
+        self.tracks_frame();
         let hover = overlay::hover();
         self.place_labels(view_proj, hover);
+        self.place_track_markers(view_proj);
         let ring = self.selection_ring();
         let meshes: Vec<&GpuMesh> = selected
             .iter()
@@ -483,6 +529,7 @@ impl App {
             self.camera.position,
             &meshes,
             ring,
+            device_pixel_ratio(),
         ) && !self.presented
         {
             self.presented = true;
@@ -843,6 +890,7 @@ impl App {
                 [x, y, w, h]
             })
         });
+        let blocked = blocked.or_else(tracks::card_rect);
         self.label_layout.set_blocked(blocked);
         let placed = self
             .label_layout
@@ -977,6 +1025,12 @@ fn canvas() -> Result<HtmlCanvasElement, String> {
     element
         .dyn_into::<HtmlCanvasElement>()
         .map_err(|_| "#viewport is not a canvas".to_string())
+}
+
+fn device_pixel_ratio() -> f32 {
+    web_sys::window()
+        .map(|window| window.device_pixel_ratio() as f32)
+        .unwrap_or(1.0)
 }
 
 fn pixel_size(canvas: &HtmlCanvasElement) -> (u32, u32) {

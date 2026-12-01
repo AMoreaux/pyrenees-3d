@@ -49,6 +49,7 @@
     <link data-trunk rel="css" href="fiche.css" />
     <link data-trunk rel="css" href="search.css" />
     <link data-trunk rel="css" href="ground.css" />
+    <link data-trunk rel="css" href="tracks.css" />
     <link data-trunk rel="copy-dir" href="assets" />
   </head>
   <body>
@@ -59,9 +60,21 @@
       <input id="summit-query" type="text" role="searchbox" autocomplete="off" spellcheck="false" placeholder="Rechercher un sommet" aria-label="Rechercher un sommet" aria-autocomplete="list" aria-controls="summit-results" aria-expanded="false" />
       <ul id="summit-results" role="listbox" hidden></ul>
     </div>
+    <div id="track-markers" aria-hidden="true">
+      <span id="track-start" class="tm tm-start" hidden>D</span>
+      <span id="track-end" class="tm tm-end" hidden><span>A</span></span>
+      <span id="track-cursor" class="tm tm-cursor" hidden></span>
+    </div>
+    <button type="button" id="traces-toggle" lang="fr" aria-controls="traces-panel" aria-expanded="false" title="Traces GPX (touche T)">Traces (0)</button>
+    <aside id="traces-panel" hidden lang="fr" aria-label="Traces GPX"></aside>
+    <input type="file" id="gpx-input" accept=".gpx,application/gpx+xml" multiple hidden />
     <aside id="fiche" hidden lang="fr">
       <button type="button" id="fiche-close" aria-label="Fermer la fiche">×</button>
       <div id="fiche-body"></div>
+    </aside>
+    <aside id="track-card" hidden lang="fr" aria-labelledby="track-card-title">
+      <button type="button" class="tc-close" data-action="close" aria-label="Fermer la fiche de la trace">×</button>
+      <div id="track-card-body"></div>
     </aside>
     <div id="mode-switch" role="group" aria-label="Mode de caméra" lang="fr">
       <button type="button" class="mode-seg" data-mode="vol" aria-pressed="true" title="Vol libre (touche 1 ou G)">Vol</button>
@@ -73,6 +86,21 @@
         <div id="ground-line-1" class="ground-line is-first"></div>
         <div id="ground-line-2" class="ground-line"></div>
         <div id="ground-line-3" class="ground-line"></div>
+      </div>
+    </div>
+    <div id="toasts" lang="fr" aria-live="polite"></div>
+    <div id="drop-zone" hidden lang="fr">
+      <div class="dz-frame">
+        <svg class="dz-icon" viewBox="0 0 68 68" aria-hidden="true">
+          <circle cx="34" cy="34" r="33" fill="rgba(14,20,30,0.78)" stroke="rgba(255,255,255,0.14)" />
+          <polyline points="14,48 24,32 32,40 42,20 54,30" fill="none" stroke="#F0509B" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+          <circle cx="14" cy="48" r="3.5" fill="#F0509B" />
+        </svg>
+        <p class="dz-title">Déposez vos traces GPX</p>
+        <p class="dz-sub">Traces drapées sur le relief 3D</p>
+        <p class="dz-sub">Gardées en local dans ce navigateur (pas encore de compte)</p>
+        <p class="dz-limits">GPX : 20 Mo max par fichier · emprise 0,50–0,73° E, 42,57–42,71° N</p>
+        <span id="drop-count" class="dz-count" hidden></span>
       </div>
     </div>
     <div id="status">Chargement du relief de la Maladeta…</div>

@@ -2,13 +2,13 @@
 
 A browser view of the Pyrenees. This repository is the Maladeta massif MVP: a native tool that turns one Copernicus DEM tile into a static heightmap quadtree, and a WebGL2 viewer that renders it.
 
-The viewer keeps the canvas, the flight controls, ground walking, summit labels, the summit card, desktop search, and the Copernicus credit.
+The viewer keeps the canvas, the flight controls, ground walking, summit labels, the summit card, desktop search, imported GPX tracks, and the Copernicus credit.
 
 ## Layout
 
 | Crate | Role |
 | --- | --- |
-| `pyren3d-terrain` | Projection, quadtree, encoding, LOD, mesh. Shared by the CLI and the viewer. |
+| `pyren3d-terrain` | Projection, quadtree, encoding, LOD, mesh, and the pure logic of the viewer (labels, cards, ground mode, GPX tracks). Shared by the CLI and the viewer. |
 | `pyren3d-dem` | CLI. Reads a GLO-30 GeoTIFF and writes the quadtree. |
 | `pyren3d-viewer` | Trunk + wasm-bindgen app. wgpu on WebGL2. |
 
@@ -86,6 +86,7 @@ Keys are physical positions (`KeyboardEvent.code`), so the same keys work on AZE
 | Left drag | Look |
 | Wheel | Dolly along the view |
 | G, or 1 / 2 | Toggle flight and ground, or pick Vol / Au sol |
+| T | Open or close the Traces panel |
 
 Speed is `clamp(0.5 × height above ground, 20, 1200)` metres per second. The camera stays at least 25 m above the loaded terrain and at most 7000 m above the local origin. Which tiles are drawn depends on distance to each tile, including height above a reference elevation, so a high viewpoint stays on a coarse level. Every tile is still downloaded up front; the selection only changes the draw set.
 
@@ -143,6 +144,57 @@ The card is the glass panel on the right. The title is the official Spanish name
 
 A glass search field at the top left (hidden on narrow viewports) matches `data/peaks.geojson` on the Spanish name and the local name, ignoring case and accents. A short list opens under the field. Choosing a match flies the camera to that summit and selects it, which opens the card. Escape clears the query, or leaves the field when it is already empty. Keys typed in the field do not fly the camera; `KeyboardEvent.code` flight keys are unchanged outside it.
 
+## GPX tracks (US-11)
+
+Drop one or more `.gpx` files anywhere on the view. While a file is dragged over the window the view darkens and a dashed frame recalls the limits: 20 Mo per file and the box 0,50–0,73° E, 42,57–42,71° N. The « + Importer un GPX » button in the Traces panel opens a file picker (several files at once). `T` (physical key) opens or closes the panel, and does nothing while focus is in a text field. Every file gets a notification at the bottom left: green for an import (it fades after 6 s), red for a refusal (it stays until closed). One dropped file opens its track card; several open the panel. Either way the camera flies to frame the new tracks, pitch −35° with a 15 % margin, from the side it is on.
+
+Reading. `pyren3d-terrain/src/gpx.rs` parses with `roxmltree` (no DTD). Elements are matched by local name, so GPX 1.0 and 1.1 read the same. Each `<trk>` is one track and its `<trkseg>` stay separate (no line between them). When a file has no track point, each `<rte>` becomes a track. `<wpt>` is ignored. A point needs readable `lat` and `lon` in range; points without them are skipped and counted in the notification. `<ele>` and `<time>` are optional. The name is `<trk><name>`, then `<metadata><name>` for a single-track file, then the file name.
+
+Limits and messages, all in French:
+
+| Case | Result |
+| --- | --- |
+| Over 20 Mo (`File.size`) | Refused before the file is read |
+| Over 100 000 points | Refused while parsing |
+| Empty, not XML, or root other than `<gpx>` | « x.gpx n’est pas un fichier GPX lisible. » (or « est vide ») |
+| No usable point | « x.gpx ne contient aucun point de trace. » |
+| Entirely outside the box | « x.gpx est hors de la zone Maladeta (0,50–0,73° E, 42,57–42,71° N). » |
+| Partly outside | Clipped to the box at the crossing points; the card shows « Débordante, rognée · 3,1 km hors emprise » and the row says « rognée ». Statistics cover the part inside |
+| Not `.gpx` | « pas un fichier .gpx » |
+
+Geometry (`pyren3d-terrain/src/track.rs`, unit-tested). Points are projected with the tileset's local projection, clipped to the box (Liang–Barsky, a track that leaves and comes back becomes two parts), then simplified with Douglas–Peucker at 5 m in horizontal local metres. The simplified line is what is stored. To drape, each part is densified so no gap exceeds 20 m and every point takes the heightmap height under it (the same lenient bilinear sample as ground mode). The GPX `<ele>` is not used: the ribbon must sit on the relief that is drawn.
+
+Statistics come from those draped heights, source « MNT Copernicus GLO-30 », and the card says so. Distance is horizontal, summed in local metres (true to about 0.2 % over the box). Heights get a 5-point median, then D+ and D− are accumulated with a 5 m hysteresis: a climb or a descent counts once the height has moved more than 5 m from the last extreme (`ELEVATION_THRESHOLD_M`). Minimum and maximum are on the smoothed series. The point count in the card is after simplification (the GPX count is in its tooltip). The duration shows only when the GPX is time-stamped.
+
+Rendering. Each track is a ribbon of constant pixel width, widened in screen space by `vs_track` in `shader.wgsl`, drawn after the terrain with depth test and no depth write. It is lifted 0.6 m and pulled toward the camera along the view ray (2 m plus 0.4 % of the distance), which does not move it on screen but keeps it above coarse tiles; a ridge in front still hides it. The parts hidden by relief are not drawn (the dashed hidden-part pass of the design is deferred). Colours follow import order: magenta `#F0509B`, violet `#9B7BFF`, sulphur `#F2D649`, lichen `#B6E04A`. At rest 3 px with a 1 px dark edge; the open track is 5 px with an 11 px halo at 25 %, and the others fade to half. The open track shows a « D » start and an « A » end (« D/A » for a loop under 50 m), dimmed when a ridge hides them.
+
+Selection. A click on the terrain within 8 px of a visible track, measured against its projected draped points, opens the card; summit labels keep priority. A click on a row of the panel does the same. Escape, the close button, or a click on empty terrain closes it. The track card and the summit card share the right edge and replace each other. Hidden tracks are neither drawn nor clickable, and hiding the open track closes its card.
+
+Track card: colour bar, name, file name and segment count, badges « Local », « Altitudes : MNT » and the clipping flag, then distance, D+, D−, minimum and maximum altitude and point count, the altitude source, and the elevation profile (SVG, area at 22 % in the track colour). Hovering the profile shows « 6,0 km · 3 050 m · pente 21 % » and puts a white marker on the 3D track. « Cadrer la trace » flies to it, « Masquer » hides it, « Supprimer » asks for confirmation.
+
+Traces panel (left edge, under the search): eye to show or hide, colour, name, distance and D+, « Local » badge, and a ⋯ menu with Cadrer, Renommer (in place: Enter keeps, Escape cancels) and Supprimer (« Supprimer définitivement « … » ? Elle n’existe que dans ce navigateur. »). « Tout masquer » / « Tout afficher » and « + Importer un GPX » are at the top. The footer shows the browser storage used, for example « 3 traces locales · 0,9 Mo dans ce navigateur ».
+
+### Storage
+
+Tracks persist in IndexedDB: database `pyren3d`, object store `tracks`, key the track UUID, value the `StoredTrack` JSON (`pyren3d-terrain/src/track_store.rs`). A record holds the clipped and simplified line in WGS 84 (6 decimals), name, original file name, colour, visibility, statistics, flags and a `sync` status: `local`, `pending_sync`, `synced` or `sync_error`. Every track is `local` today and carries the « Local » badge. The original GPX text is not kept in the browser. On page load the records are read back and re-draped on the heightmap. If the browser refuses IndexedDB (some private windows), a red notification says imports will not survive the tab.
+
+The viewer only talks to the `TrackStore` trait in `crates/pyren3d-viewer/src/store.rs`. `IndexedDbStore` is the implementation in use, `MemoryStore` the fallback.
+
+Supabase becomes the source of truth for tracks with the account story (US-13); IndexedDB then stays as the offline cache and keeps local imports until they are synced. This pass prepares, but does not wire:
+
+- `SupabaseTrackStore` in `store.rs`: a documented stub that implements `TrackStore` and is never constructed. It carries the project URL (`https://qhqeihwpukhviwmrvhll.supabase.co`) and the publishable key, both public by design (RLS does the protecting; no `service_role` key ever goes in the front end), and returns an error from every method without any network call. Its comments list the PostgREST calls US-13 will make.
+- `supabase/migrations/20261201000000_tracks.sql`: the `public.tracks` table (UUID key, `owner` defaulting to `auth.uid()` and cascading from `auth.users`, `source` in `gpx` / `strava`, GeoJSON `MultiLineString` geometry in `jsonb` so PostGIS is not needed, statistics, bounding box, original file name, `created_at` / `updated_at` with a trigger), row level security enabled, and select / insert / update / delete policies restricted to `owner = auth.uid()` for the `authenticated` role. It can be applied as is with `supabase db push` or the SQL editor.
+- `StoredTrack::to_supabase_row()`: the row that table expects. A unit test checks its keys against the migration's columns.
+
+### Dev hooks and samples
+
+Two functions on `window` serve screenshots and manual tests:
+
+- `window.pyren3dImportGpxText(name, text)` runs the drop path on a string (size check, parsing, clipping, draping, storage, notification, framing).
+- `window.pyren3dTracks()` returns the loaded tracks as JSON (id, name, visibility, selection, statistics, point counts).
+
+`docs/samples/` holds four small generated files: `aneto-normale.gpx` (a rough Besurta → Aneto line, not a surveyed route), `debordante.gpx` (leaves the box to the north and comes back), `luchon.gpx` (entirely outside) and `itineraire-rte.gpx` (a `<rte>` only). A unit test imports them.
+
 ## Not in this pass
 
-Browser-stored photos, GPX draping, the heading tape and minimap of the designed HUD, and touch controls come later.
+Browser-stored photos, the heading tape and minimap of the designed HUD, and touch controls come later. For GPX tracks: parsing in a Web Worker, the dashed pass for hidden parts, direction chevrons, hover widening and the hover tooltip on the 3D track (with the matching profile cursor), duplicate detection, changing a track's colour, summits marked on the profile, and the Supabase sync itself (US-13).
