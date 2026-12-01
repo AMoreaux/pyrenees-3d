@@ -1,6 +1,6 @@
 # Pyrénées 3D
 
-A browser view of the Pyrenees. This repository is the Maladeta massif MVP: a native tool that turns one Copernicus DEM tile into a static heightmap quadtree, and a WebGL2 viewer that renders it.
+A browser view of the Pyrenees. This repository is the Maladeta massif MVP: a native tool that turns one Copernicus DEM tile (and, near the camera, the IGN MDT05) into a static heightmap quadtree, and a WebGL2 viewer that renders it.
 
 The viewer keeps the canvas, the flight controls, ground walking, summit labels, the summit card, desktop search, imported GPX tracks, personal photos, and the Copernicus credit.
 
@@ -9,7 +9,7 @@ The viewer keeps the canvas, the flight controls, ground walking, summit labels,
 | Crate | Role |
 | --- | --- |
 | `pyren3d-terrain` | Projection, quadtree, encoding, LOD, mesh, and the pure logic of the viewer (labels, cards, ground mode, GPX tracks). Shared by the CLI and the viewer. |
-| `pyren3d-dem` | CLI. Reads a GLO-30 GeoTIFF and writes the quadtree. |
+| `pyren3d-dem` | CLI. Reads a GLO-30 GeoTIFF and writes the quadtree (`tile`), adds the MDT05 levels 5 and 6 (`detail`), lists the WCS requests that fetch MDT05 (`wcs-plan`). |
 | `pyren3d-viewer` | Trunk + wasm-bindgen app. wgpu on WebGL2. |
 
 Rust 1.87 or newer. `rust-toolchain.toml` selects stable and the `wasm32-unknown-unknown` target.
@@ -23,6 +23,8 @@ A 16-bit PNG would need an image decoder in the wasm viewer and would not be bit
 Each tile stores `segments + 1` samples on a side (65 by default). Neighbouring tiles of the same level therefore share their edge posts after quantisation. The viewer builds a vertical skirt from that edge at mesh time, so a coarser neighbour does not show a gap. File row 0 is the northern edge. Tile `x` increases east and tile `y` increases north.
 
 `index.json` records the format name and version, the WGS 84 bounds, the local projection, the root size, the level count, the sample count, the elevation range, the nodata value, and the URL pattern `{level}/{x}/{y}.u16`.
+
+Levels 5 and 6 (US-15, MDT05) use the same tile format, 65 × 65 samples and 8 450 bytes, as separate files. Only the tiles that touch the MDT05 box exist, and `index.json` lists them in a `detail` block. See [Fine terrain](#fine-terrain-mdt05-us-15).
 
 ## Projection
 
@@ -50,6 +52,45 @@ cargo run -p pyren3d-dem --release -- tile
 Leaf level is chosen so the posting is at most `--target-spacing-m` (default 30 m). `--segments` defaults to 64. `--max-level` overrides the automatic depth.
 
 The CLI prints a sample near Pico de Aneto. GLO-30 posts about 30 m, so the 3404 m summit is rounded off; a reading a little above 3360 m on that posting is expected.
+
+## Fine terrain: MDT05 (US-15)
+
+Levels 5 and 6 of the quadtree (posts every 9.2 m and 4.6 m) come from the IGN / CNIG MDT05, 5 m, 1.ª cobertura PNOA-LiDAR, fetched from the public INSPIRE WCS (no CNIG account). Levels 0 to 4 stay GLO-30 and are never rewritten. Source, licence, sheets, the vertical-datum measurement and the blend are in [`docs/mdt05.md`](docs/mdt05.md).
+
+```sh
+cargo run -p pyren3d-dem --release -- tile      # levels 0 to 4, as above
+scripts/fetch-mdt05.sh --tile                   # fetch the WCS strips, then add levels 5 and 6
+```
+
+`scripts/fetch-mdt05.sh` uses `curl`. The WCS refuses rasters wider or taller than 4096 px, so the box is fetched in overlapping strips (`pyren3d-dem wcs-plan` prints them as `name<TAB>url`) into `data/cache/mdt05`; without `--tile` it stops there and prints the `detail` command. With files already on disk, integer or float, one mosaic or several strips:
+
+```sh
+cargo run -p pyren3d-dem --release -- detail --mdt05 west.tif --mdt05 east.tif
+```
+
+`detail` reads `data/tiles/maladeta` (`--tiles`), joins the strips in Rust, writes `5/` and `6/` beside `0/` to `4/`, and updates `index.json`: `max_level` becomes 6 and a `detail` block records the source, coverage id, licence, MTN50 sheets 180 and 148, the vertical-datum note, the raster extent, the blend width and the tiles that exist. For the Maladeta box that is 896 + 3 584 = 4 480 tiles, 37 856 000 bytes (36.1 MiB), generated in about a second. They are gitignored with the rest of `data/`. `pyren3d-dem tile` deletes them (it rebuilds the base): run `detail` after it. Projected rasters (the UTM sheets of the Centro de Descargas) are refused with a message rather than misplaced.
+
+**Heights.** MDT05 is orthometric on REDNAP, GLO-30 on EGM2008. Measured over the box, MDT05 minus GLO-30 has mean +0.07 m, median +0.44 m and std 9.6 m, which is the 30 m against 5 m difference of the terrain, not a stable datum offset. **No offset is applied.** Within 50 m (`--feather-m`) of the edge of the MDT05 raster the fine heights are blended toward the GLO-30 parent, so the terrain does not step where the coverage ends.
+
+**Credit.** While levels 5 and 6 can be shown, the page adds `Obra derivada de MDT05 (1.ª cobertura PNOA-LiDAR) © Instituto Geográfico Nacional / CNIG.` under the Copernicus credit.
+
+### « Détail du relief »
+
+A slider at the bottom right with four steps. It sets both how close the camera must be for a tile to split and how dense the mesh is:
+
+| Step | Deepest level | Base split distance | Fine split distance | Mesh |
+| --- | --- | --- | --- | --- |
+| Économe | 4 (GLO-30) | 2.8 × tile | none | every other post |
+| Équilibré | 4 (GLO-30) | 4 × tile (as before) | none | every post |
+| Détaillé | 5 (9.2 m) | 4 × tile | 2 × tile | every post |
+| Maximal | 6 (4.6 m) | 4 × tile | 2.5 × tile | every post |
+
+- The choice is kept in `localStorage` (`pyren3d.reliefDetail`) and survives a reload.
+- With nothing stored, the default follows a probe of the WebGL renderer string: software rendering (SwiftShader, llvmpipe) starts on Économe; Intel, phone GPUs and unknown renderers on Équilibré; NVIDIA GeForce / RTX, AMD Radeon RX / Pro and Apple silicon on Détaillé. No default is Maximal.
+- An automatic step is not stored and is lowered one step each time frames average over 45 ms for 3 s. A step the user chose is never lowered; the widget says `Images lentes : baissez le détail.`
+- Levels 5 and 6 are fetched tile by tile only near the camera (at most 10 requests at a time), kept up to 420 tiles, and dropped when the slider goes below them. A fine tile is drawn only when its four siblings are loaded, and a missing or failed tile leaves its GLO-30 parent in place, so lowering the slider or a slow network never opens a hole. A tileset without a `detail` block shows `Pas de MNT 5 m dans ces tuiles` and the two upper steps behave like Équilibré.
+
+Dev hooks, for screenshots: `window.pyren3dSetReliefDetail(level)` (0 to 3, remembered like a click), `window.pyren3dReliefDetail()` (the current step) and `window.pyren3dReliefInfo()` (JSON: step, deepest level, mesh stride, fine tiles loaded / drawn / wanted / pending / failed, renderer string, GPU class). In a software-rendered browser the default is Économe: call `pyren3dSetReliefDetail(3)` to see level 6.
 
 ## Run the viewer
 
@@ -124,6 +165,25 @@ Hobby builds are limited to 45 minutes. The first build on a branch compiles the
 Trunk content-hashes the `.js`, `.css`, and `.wasm` filenames, so those responses are cached for a year and immutable. `.wasm` is served as `application/wasm`. Each `.u16` tile is raw little-endian bytes with no registered media type, so it is served as `application/octet-stream`. Tile URLs and `tiles/index.json` do not contain a content hash. They are cached for a day and may be served stale for a week while revalidating. `index.html` keeps Vercel's default of revalidating on each request, so a new deploy's hashed wasm is picked up immediately.
 
 The deployment at `https://pyrenees-3d.vercel.app` today is a prebuilt upload, not a Git build. It rewrites `/tiles/:level/:x/:y.u16` to a serverless function, `api/tile.js`, which reads a byte range out of `api/tiles.bin`. Neither file is in this repository. Once a Git deploy is serving `dist/tiles`, that function, `api/tiles.bin`, and the rewrite are unused. Do not add them back.
+
+### Putting levels 5 and 6 on the site
+
+`scripts/vercel-build.sh` does not do this today, and cannot be used as it stands to publish them. Two things in it matter:
+
+- it runs `pyren3d-dem tile`, which deletes `data/tiles/maladeta/5` and `6` and writes an `index.json` with `max_level` 4. Levels generated earlier are gone before the copy to `dist/tiles`;
+- `verify_dist` counts every `.u16` under `dist/tiles` and requires exactly `1 + 4 + … + 4^max_level` tiles. With levels 5 and 6 present only where MDT05 exists (4 480 tiles, not 5 120), it would fail the build.
+
+It also downloads nothing from the IGN. Until a separate change teaches it to fetch MDT05, run `detail` after `tile` and build the site by hand on the machine that does the prebuilt upload:
+
+```sh
+cargo run -p pyren3d-dem --release -- tile      # levels 0 to 4
+scripts/fetch-mdt05.sh --tile                   # + levels 5 and 6, about 38 MB
+(cd crates/pyren3d-viewer && trunk build --release)
+```
+
+The Trunk `post_build` hook copies the whole `data/tiles/maladeta` to `crates/pyren3d-viewer/dist/tiles`, levels 5 and 6 included (`dist` is about 62 MB). Upload `dist` as before; that is under the 100 MB limit of a Hobby upload. Do not run `bash scripts/vercel-build.sh` between the two steps: it would remove them again. Do not put these tiles in `tiles.bin`: they are served as static files. Vercel checks static files before applying rewrites, so they should win over the `/tiles/:level/:x/:y.u16` rewrite of the current prebuilt deployment (confirm on the first deploy). If a fine tile is missing, the viewer keeps the GLO-30 tile in its place.
+
+The follow-up for a Git build is two edits to `vercel-build.sh`: fetch the strips (`scripts/fetch-mdt05.sh`, cached under `.vercel/cache`) and run `detail` after `generate_tiles`, and make `verify_dist` count the tiles listed in `index.json` (`detail.levels`) instead of a full square.
 
 ## Tests
 

@@ -1,5 +1,7 @@
 //! `pyren3d-dem tile` downloads (or reads) one Copernicus GLO-30 COG, crops it
-//! to a WGS 84 box, and writes a static heightmap quadtree.
+//! to a WGS 84 box, and writes a static heightmap quadtree. `detail` then adds
+//! the MDT05 levels 5 and 6 beside it, and `wcs-plan` lists the requests that
+//! fetch MDT05.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -7,7 +9,10 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
-use pyren3d_dem::{read_dem, write_tileset, GLO30_TILE_NAME, GLO30_URL};
+use pyren3d_dem::{
+    add_detail, mosaic, plan_strips, read_dem, write_tileset, DetailOptions, GLO30_TILE_NAME,
+    GLO30_URL, MDT05_PIXEL_DEG, STRIP_OVERLAP_DEG, WCS_MAX_PX,
+};
 use pyren3d_terrain::{peaks_from_overpass, peaks_to_geojson, Wgs84Bounds};
 
 #[derive(Parser, Debug)]
@@ -27,6 +32,38 @@ enum Command {
     Tile(TileArgs),
     /// Turn an Overpass `natural=peak` snapshot into the catalogue GeoJSON.
     Peaks(PeaksArgs),
+    /// Add the fine levels (MDT05, US-15) to an existing tileset, keeping levels 0 to 4.
+    Detail(DetailArgs),
+    /// Print the WCS requests (`name<TAB>url`) that fetch MDT05 for a box, in strips.
+    WcsPlan(WcsPlanArgs),
+}
+
+#[derive(Args, Debug)]
+struct DetailArgs {
+    /// MDT05 GeoTIFF (integer or float, geographic). Repeat for the WCS strips: they are joined.
+    #[arg(long = "mdt05", required = true)]
+    mdt05: Vec<PathBuf>,
+    /// Tileset written by `tile`. Its `index.json` is updated.
+    #[arg(long, default_value = "data/tiles/maladeta")]
+    tiles: PathBuf,
+    /// Fine levels to add after the base (levels 5 and 6 on the Maladeta tileset).
+    #[arg(long, default_value_t = 2)]
+    levels: u32,
+    /// Width, inside the raster edge, over which MDT05 is blended toward GLO-30.
+    #[arg(long, default_value_t = pyren3d_terrain::DEFAULT_FEATHER_M)]
+    feather_m: f64,
+}
+
+#[derive(Args, Debug)]
+struct WcsPlanArgs {
+    #[arg(long, default_value_t = 0.50)]
+    west: f64,
+    #[arg(long, default_value_t = 42.57)]
+    south: f64,
+    #[arg(long, default_value_t = 0.73)]
+    east: f64,
+    #[arg(long, default_value_t = 42.71)]
+    north: f64,
 }
 
 #[derive(Args, Debug)]
@@ -88,7 +125,58 @@ fn run() -> Result<()> {
     match cli.command {
         Command::Tile(args) => tile(args),
         Command::Peaks(args) => peaks(args),
+        Command::Detail(args) => detail(args),
+        Command::WcsPlan(args) => wcs_plan(&args),
     }
+}
+
+fn wcs_plan(args: &WcsPlanArgs) -> Result<()> {
+    let bounds = Wgs84Bounds {
+        west: args.west,
+        south: args.south,
+        east: args.east,
+        north: args.north,
+    };
+    let strips = plan_strips(bounds, MDT05_PIXEL_DEG, WCS_MAX_PX, STRIP_OVERLAP_DEG)?;
+    for strip in strips {
+        println!("{}\t{}", strip.file_name(), strip.url());
+    }
+    Ok(())
+}
+
+fn detail(args: DetailArgs) -> Result<()> {
+    let mut strips = Vec::new();
+    for path in &args.mdt05 {
+        eprintln!("reading {}", path.display());
+        let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+        strips.push(read_dem(file).with_context(|| path.display().to_string())?);
+    }
+    let (dem, report) = mosaic(&strips)?;
+    drop(strips);
+    if args.mdt05.len() > 1 {
+        eprintln!(
+            "joined {} strips: {}×{} px, {} overlapping samples, largest difference {:.2} m",
+            args.mdt05.len(),
+            dem.width,
+            dem.height,
+            report.overlap_samples,
+            report.max_abs_diff_m
+        );
+    }
+    eprintln!(
+        "MDT05 {}×{} px, origin {:.6}°E {:.6}°N, pixel {:.8}°",
+        dem.width, dem.height, dem.origin_lon, dem.origin_lat, dem.pixel_size_lon
+    );
+    add_detail(
+        &dem,
+        &args.tiles,
+        &DetailOptions {
+            levels: args.levels,
+            feather_m: args.feather_m,
+        },
+    )?;
+    eprintln!("{}", pyren3d_terrain::ATTRIBUTION_MDT05);
+    Ok(())
 }
 
 fn peaks(args: PeaksArgs) -> Result<()> {

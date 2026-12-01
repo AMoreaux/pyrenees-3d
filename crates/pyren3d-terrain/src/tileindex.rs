@@ -60,6 +60,64 @@ pub struct TileIndex {
     pub tile_axes: String,
     /// Relative URL pattern from the directory that contains `index.json`.
     pub tile_url_pattern: String,
+    /// Finer levels added by `pyren3d-dem detail` (US-15). Absent on a plain
+    /// GLO-30 tileset: `max_level` is then the last level there is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<DetailMeta>,
+}
+
+/// Credit required once MDT05 tiles are on screen (Orden FOM/2807/2015).
+pub const ATTRIBUTION_MDT05: &str =
+    "Obra derivada de MDT05 (1.ª cobertura PNOA-LiDAR) © Instituto Geográfico Nacional / CNIG.";
+
+/// Tiles of one level that exist on disk, as an inclusive rectangle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LevelRange {
+    pub level: u32,
+    pub x_min: u32,
+    pub x_max: u32,
+    pub y_min: u32,
+    pub y_max: u32,
+}
+
+impl LevelRange {
+    pub fn contains(&self, id: crate::quadtree::TileId) -> bool {
+        id.level == self.level
+            && (self.x_min..=self.x_max).contains(&id.x)
+            && (self.y_min..=self.y_max).contains(&id.y)
+    }
+
+    pub fn tile_count(&self) -> u64 {
+        u64::from(self.x_max - self.x_min + 1) * u64::from(self.y_max - self.y_min + 1)
+    }
+}
+
+/// Levels `min_level..=max_level` come from a finer DEM than the base levels.
+/// Only the tiles listed in `levels` exist; the base levels stay complete.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DetailMeta {
+    pub min_level: u32,
+    pub max_level: u32,
+    pub product: String,
+    pub coverage_id: String,
+    pub url: String,
+    /// MTN50 sheets the raster covers.
+    pub sheets: Vec<String>,
+    pub licence: String,
+    pub attribution: String,
+    pub vertical_datum: String,
+    /// Extent of the source raster. Outside it the tiles repeat the base levels.
+    pub coverage_wgs84: Wgs84Bounds,
+    /// Width of the band, inside the raster edge, where the fine heights are
+    /// blended toward the base levels.
+    pub feather_m: f64,
+    pub levels: Vec<LevelRange>,
+}
+
+impl DetailMeta {
+    pub fn has_tile(&self, id: crate::quadtree::TileId) -> bool {
+        self.levels.iter().any(|range| range.contains(id))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -114,6 +172,7 @@ impl TileIndex {
             row_order: "north_to_south".to_string(),
             tile_axes: "x_east_y_north".to_string(),
             tile_url_pattern: "{level}/{x}/{y}.u16".to_string(),
+            detail: None,
         }
     }
 
@@ -167,5 +226,43 @@ mod tests {
         assert_eq!(parsed.layout(), layout);
         assert!(parsed.attribution.contains("Copernicus WorldDEM-30"));
         assert_eq!(parsed.samples, 65);
+        assert!(parsed.detail.is_none());
+        assert!(!json.contains("detail"), "a plain tileset stays unchanged");
+    }
+
+    #[test]
+    fn an_index_from_before_us15_still_parses() {
+        let text = include_str!("../tests/index-glo30.json");
+        let parsed: TileIndex = serde_json::from_str(text).unwrap();
+        assert_eq!(parsed.max_level, 4);
+        assert!(parsed.detail.is_none());
+    }
+
+    #[test]
+    fn level_range_membership() {
+        use crate::quadtree::TileId;
+        let range = LevelRange {
+            level: 5,
+            x_min: 2,
+            x_max: 3,
+            y_min: 4,
+            y_max: 7,
+        };
+        assert_eq!(range.tile_count(), 8);
+        assert!(range.contains(TileId {
+            level: 5,
+            x: 3,
+            y: 7
+        }));
+        assert!(!range.contains(TileId {
+            level: 5,
+            x: 4,
+            y: 7
+        }));
+        assert!(!range.contains(TileId {
+            level: 6,
+            x: 3,
+            y: 7
+        }));
     }
 }

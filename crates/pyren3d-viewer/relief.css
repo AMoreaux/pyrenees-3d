@@ -1,0 +1,86 @@
+/* « Détail du relief » slider, US-15. Bottom right, above the credits.
+   Same glass as the search field, the mode pill and the summit card. */
+
+#relief-detail {
+  position: fixed;
+  right: 16px;
+  bottom: 96px;
+  z-index: 5;
+  box-sizing: border-box;
+  width: 236px;
+  padding: 10px 14px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  color: #f3f5f7;
+  font-family: Inter, "Segoe UI", sans-serif;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  pointer-events: auto;
+}
+
+/* Desktop only, like the search field. */
+@media (max-width: 759px) {
+  #relief-detail {
+    display: none;
+  }
+}
+
+.rd-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rd-title {
+  font: 600 12px/16px Inter, "Segoe UI", sans-serif;
+  color: #f3f5f7;
+}
+
+.rd-value {
+  font: 500 12px/16px Inter, "Segoe UI", sans-serif;
+  color: #b7c0cc;
+  white-space: nowrap;
+}
+
+.rd-range {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 22px;
+  margin: 4px 0 0;
+  padding: 0;
+  background: transparent;
+  accent-color: #f3f5f7;
+  cursor: pointer;
+}
+
+.rd-range:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.rd-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0;
+  color: #8592a3;
+  font: 500 10px/14px Inter, "Segoe UI", sans-serif;
+}
+
+.rd-ticks span:first-child {
+  margin-right: -4px;
+}
+
+.rd-note {
+  margin: 4px 0 0;
+  min-height: 15px;
+  color: #b7c0cc;
+  font: 400 11px/15px Inter, "Segoe UI", sans-serif;
+}
+
+.rd-note:empty {
+  display: none;
+}

@@ -14,11 +14,11 @@ use std::rc::Rc;
 use futures_util::future::join_all;
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
-    anchor_metres, apply_mode_command, build_mesh, choose_landing, clamp_ground_pitch,
+    anchor_metres, apply_mode_command, build_mesh_strided, choose_landing, clamp_ground_pitch,
     decode_u16_le, ground_height, ground_hud_lines, is_walk_key, key_closes_card, mode_command,
-    occluded_by_ridge, peaks_from_geojson, select_tiles, slope_at, walk_step, AreaBounds,
-    CameraMode, EyeFollower, LabelInput, LabelLayout, ModeCommand, Peak, QuadtreeLayout, Tier,
-    TileId, TileIndex, WalkKeys, DEFAULT_FACING_LAT, DEFAULT_FACING_LON, DEFAULT_LANDING_LAT,
+    occluded_by_ridge, peaks_from_geojson, slope_at, walk_step, AreaBounds, CameraMode,
+    EyeFollower, LabelInput, LabelLayout, ModeCommand, Peak, QuadtreeLayout, Tier, TileId,
+    TileIndex, WalkKeys, DEFAULT_FACING_LAT, DEFAULT_FACING_LON, DEFAULT_LANDING_LAT,
     DEFAULT_LANDING_LON, ENCODING_U16_DECIMETERS, EYE_HEIGHT_M, FLIGHT_LIFT_M,
     FLIGHT_RETURN_PITCH_DEG, FORMAT_NAME, FORMAT_VERSION, GROUND_FOV_DEG,
 };
@@ -30,18 +30,21 @@ use crate::gpu::{self, Gpu, GpuMesh};
 use crate::overlay;
 use crate::photos::{self, PhotoAction};
 use crate::project::project_css;
+use crate::relief;
 use crate::tracks::{self, TrackAction};
 
 #[path = "app_photos.rs"]
 mod app_photos;
+#[path = "app_relief.rs"]
+mod app_relief;
 #[path = "app_tracks.rs"]
 mod app_tracks;
 use app_photos::PhotoState;
+use app_relief::ReliefState;
 use app_tracks::TrackState;
 
 const PEAKS_GEOJSON: &str = include_str!("../../../data/peaks.geojson");
 
-const LOD_SPLIT: f64 = 4.0;
 const EYE_CLEARANCE_M: f32 = 25.0;
 const FLIGHT_FOV_DEG: f32 = 55.0;
 const MAX_FLIGHT_ALTITUDE_M: f32 = 7_000.0;
@@ -97,6 +100,8 @@ struct App {
     track_state: TrackState,
     /// Personal photos, their pins and the placement mode (US-10).
     photo_state: PhotoState,
+    /// « Détail du relief » and the fine MDT05 tiles (US-15).
+    relief: ReliefState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -147,7 +152,15 @@ async fn boot() -> Result<(), String> {
     }
     let layout = index.layout();
     let bounds = AreaBounds::for_layout(&layout, index.bounds_wgs84);
-    let (heights, meshes) = load_tiles(&gpu, &layout, index.samples).await?;
+    let relief_state = ReliefState::new(&index);
+    let (heights, meshes) = load_tiles(
+        &gpu,
+        &layout,
+        index.samples,
+        relief_state.base_max(),
+        relief_state.stride(),
+    )
+    .await?;
     let mut home = initial_camera(&layout);
     if let Some(posed) = camera_from_hash(&layout) {
         home = posed;
@@ -170,6 +183,7 @@ async fn boot() -> Result<(), String> {
         overlay::wire_search(&document, &peaks);
         overlay::wire_mode_switch(&document);
         overlay::sync_mode(CameraMode::Flight);
+        relief::wire(&document, relief_state.level);
         tracks::wire(&document);
         if let Err(err) = storage {
             tracks::toast_error(
@@ -212,6 +226,7 @@ async fn boot() -> Result<(), String> {
         refused_deg: None,
         track_state: TrackState::new(),
         photo_state: PhotoState::new(),
+        relief: relief_state,
     };
     start_loop(app);
     app_tracks::load_stored();
@@ -522,8 +537,10 @@ fn listen(state: &Rc<RefCell<App>>) {
 
 impl App {
     fn frame(&mut self, time_ms: f64) {
-        let dt = ((time_ms - self.last_time) / 1000.0).clamp(0.0, 0.1) as f32;
+        let frame_ms = time_ms - self.last_time;
+        let dt = (frame_ms / 1000.0).clamp(0.0, 0.1) as f32;
         self.last_time = time_ms;
+        self.relief_frame_start(frame_ms);
         self.gpu.time_s = ((time_ms / 1000.0) % 3600.0) as f32;
         self.resize_if_needed();
         if let Some(command) = self.pending_mode.take() {
@@ -551,14 +568,7 @@ impl App {
         let aspect = self.gpu_aspect();
         let ground = self.ground_at(self.camera.position.x, self.camera.position.z);
         let (view_proj, inv_view_proj) = self.camera.matrices(aspect, ground);
-        let selected = select_tiles(
-            &self.layout,
-            f64::from(self.camera.position.x),
-            f64::from(self.camera.position.y),
-            f64::from(self.camera.position.z),
-            self.reference_elevation,
-            LOD_SPLIT,
-        );
+        let selected = self.select_for_draw();
         if let Some(id) = overlay::take_selection() {
             if id.is_some() {
                 // A summit card replaces the track and photo cards.
@@ -998,8 +1008,15 @@ async fn load_tiles(
     gpu: &Gpu,
     layout: &QuadtreeLayout,
     samples: u32,
+    base_max: u32,
+    stride: u32,
 ) -> Result<(HashMap<TileId, Vec<u16>>, HashMap<TileId, GpuMesh>), String> {
-    let ids = layout.all_tiles();
+    // Only the GLO-30 base is loaded up front; the fine levels come on demand.
+    let ids: Vec<TileId> = layout
+        .all_tiles()
+        .into_iter()
+        .filter(|id| id.level <= base_max)
+        .collect();
     let total = ids.len();
     let mut heights = HashMap::with_capacity(total);
     let mut done = 0usize;
@@ -1025,7 +1042,8 @@ async fn load_tiles(
         let tile = heights
             .get(id)
             .ok_or_else(|| format!("missing tile {id}"))?;
-        let cpu = build_mesh(layout, *id, tile).map_err(|err| format!("mesh {id}: {err}"))?;
+        let cpu = build_mesh_strided(layout, *id, tile, stride)
+            .map_err(|err| format!("mesh {id}: {err}"))?;
         meshes.insert(*id, gpu.upload_mesh(&cpu));
     }
     Ok((heights, meshes))
