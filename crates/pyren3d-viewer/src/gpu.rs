@@ -16,7 +16,9 @@ struct FrameUniforms {
     camera_pos: [f32; 4],
     sun_dir: [f32; 4],
     params: [f32; 4],
-    _pad: [f32; 20],
+    /// x east, z north, radius metres, 1 when a summit is selected.
+    selected: [f32; 4],
+    _pad: [f32; 16],
 }
 
 pub struct GpuMesh {
@@ -288,6 +290,7 @@ impl Gpu {
         inv_view_proj: Mat4,
         camera: glam::Vec3,
         meshes: &[&GpuMesh],
+        selected: [f32; 4],
     ) -> bool {
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
@@ -312,7 +315,8 @@ impl Gpu {
             camera_pos: [camera.x, camera.y, camera.z, 1.0],
             sun_dir: sun,
             params: [1.0, 0.0, 0.0, 0.0],
-            _pad: [0.0; 20],
+            selected,
+            _pad: [0.0; 16],
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniforms));
