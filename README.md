@@ -2,7 +2,7 @@
 
 A browser view of the Pyrenees. This repository is the Maladeta massif MVP: a native tool that turns one Copernicus DEM tile into a static heightmap quadtree, and a WebGL2 viewer that renders it.
 
-The viewer keeps the canvas, the flight controls, summit labels, the summit card, desktop search, and the Copernicus credit.
+The viewer keeps the canvas, the flight controls, ground walking, summit labels, the summit card, desktop search, and the Copernicus credit.
 
 ## Layout
 
@@ -85,8 +85,25 @@ Keys are physical positions (`KeyboardEvent.code`), so the same keys work on AZE
 | H | Return to the opening view |
 | Left drag | Look |
 | Wheel | Dolly along the view |
+| G, or 1 / 2 | Toggle flight and ground, or pick Vol / Au sol |
 
 Speed is `clamp(0.5 × height above ground, 20, 1200)` metres per second. The camera stays at least 25 m above the loaded terrain and at most 7000 m above the local origin. Which tiles are drawn depends on distance to each tile, including height above a reference elevation, so a high viewpoint stays on a coarse level. Every tile is still downloaded up front; the selection only changes the draw set.
+
+### Ground mode
+
+`G` toggles between flight and ground; `1` selects flight and `2` ground (physical keys, so the AZERTY `&` and `é` keys). The Vol | Au sol pill at the bottom centre does the same. On foot:
+
+| Key | Action |
+| --- | --- |
+| W / S, or up / down | Walk forward / back (Z / S on AZERTY) |
+| A / D, or left / right | Step sideways (Q / D on AZERTY) |
+| Shift | Run, ×3 |
+| Click | Capture the pointer for mouse look; Escape releases it |
+| H | Back to flight at the opening view |
+
+The eye is 1.7 m above the heightmap: the finest loaded tile under the walker, bilinear between posts. A nodata post is left out of the blend; a cell with no data falls back to the next coarser tile, then to the last ground walked on. Rising ground lifts the eye at once and falling ground lowers it over 0.15 s, so the eye is never below ground + 1.7 m. The pace is 1.4 m/s, 4.2 m/s with Shift, normalised on diagonals and scaled by frame time. Uphill it is multiplied by `clamp(1 − slope / 45°, 0.3, 1)`, and a step steeper than 50° is refused (the HUD says `Pente trop raide`). The walker stays inside the tileset box (0.50–0.73°E, 42.57–42.71°N). Pitch is limited to ±85° and the field of view is 70°.
+
+Flight to ground drops onto the terrain under the camera over 1.5 s, pulled into the box first (the opening view at 42.712°N lands on the northern edge), with the pitch levelled. Ground to flight rises vertically to 300 m above the ground over 1.2 s, pitch −20°, field of view back to 55°. Choosing a summit in search while on foot switches to flight and flies there. On foot a click on the terrain captures the pointer instead of closing the summit card; Escape closes it. The HUD at the bottom left shows the position, the ground altitude, the slope under the feet (with ↗ / ↘ along the heading), and the pace. Camera keys do nothing while focus is in the search field or any other text field. The walking logic is `pyren3d-terrain/src/ground.rs` and is unit-tested.
 
 Snow in the shader is decorative and on by default. It is not a glacier map.
 
@@ -128,4 +145,4 @@ A glass search field at the top left (hidden on narrow viewports) matches `data/
 
 ## Not in this pass
 
-Ground walking, browser-stored photos, GPX draping, and the designed HUD come later. Ground speed, when that mode arrives, is 1.4 m/s with Shift to speed up.
+Browser-stored photos, GPX draping, the heading tape and minimap of the designed HUD, and touch controls come later.

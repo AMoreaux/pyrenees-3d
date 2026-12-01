@@ -48,6 +48,7 @@
     <link data-trunk rel="css" href="labels.css" />
     <link data-trunk rel="css" href="fiche.css" />
     <link data-trunk rel="css" href="search.css" />
+    <link data-trunk rel="css" href="ground.css" />
     <link data-trunk rel="copy-dir" href="assets" />
   </head>
   <body>
@@ -62,7 +63,19 @@
       <button type="button" id="fiche-close" aria-label="Fermer la fiche">×</button>
       <div id="fiche-body"></div>
     </aside>
-    <div id="status">Loading the Maladeta terrain…</div>
+    <div id="mode-switch" role="group" aria-label="Mode de caméra" lang="fr">
+      <button type="button" class="mode-seg" data-mode="vol" aria-pressed="true" title="Vol libre (touche 1 ou G)">Vol</button>
+      <button type="button" class="mode-seg" data-mode="sol" aria-pressed="false" title="Marcher au sol (touche 2 ou G)">Au sol</button>
+    </div>
+    <div id="ground-hud" hidden lang="fr" aria-live="off">
+      <div class="ground-hint">Clic : capturer la souris · Échap : libérer</div>
+      <div class="ground-lines">
+        <div id="ground-line-1" class="ground-line is-first"></div>
+        <div id="ground-line-2" class="ground-line"></div>
+        <div id="ground-line-3" class="ground-line"></div>
+      </div>
+    </div>
+    <div id="status">Chargement du relief de la Maladeta…</div>
     <div id="credits">
       Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.
     </div>

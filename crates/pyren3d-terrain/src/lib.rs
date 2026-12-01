@@ -5,6 +5,7 @@
 
 mod card;
 mod encoding;
+mod ground;
 mod labels;
 mod lod;
 mod mesh;
@@ -21,6 +22,14 @@ pub use card::{
     OSM_NODE_SOURCE, PANEL_MARGIN_PX, PANEL_WIDTH_PX, UIAA_SOURCE,
 };
 pub use encoding::{decode_u16_le, encode_u16_le, meters_to_u16, u16_to_meters, NODATA_U16};
+pub use ground::{
+    apply_mode_command, choose_landing, clamp_ground_pitch, ground_height, ground_hud_lines,
+    heading_towards, is_text_entry, is_walk_key, mode_command, sample_tile_lenient, slope_at,
+    slope_factor, walk_displacement, walk_speed, walk_step, AreaBounds, CameraMode, EyeFollower,
+    ModeCommand, SlopeReading, WalkKeys, WalkStep, DEFAULT_FACING_LAT, DEFAULT_FACING_LON,
+    DEFAULT_LANDING_LAT, DEFAULT_LANDING_LON, EYE_HEIGHT_M, FLIGHT_LIFT_M, FLIGHT_RETURN_PITCH_DEG,
+    GROUND_FOV_DEG, RUN_MULTIPLIER, WALK_SPEED_MPS,
+};
 pub use labels::{
     altitude_tooltip, format_distance_km, visibility, LabelInput, LabelLayout, LabelMember,
     LabelMode, LeaderStyle, PlacedLabel,
