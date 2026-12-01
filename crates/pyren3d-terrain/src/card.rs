@@ -1,9 +1,10 @@
 //! Content of the summit card opened from a label.
 //!
 //! The large figure is the UIAA altitude. The OSM `ele` and the gap between
-//! the two stay on the card with the source of each figure. Photos, the fly
-//! button and the coordinates are later stories; the markup only reserves a
-//! slot for the photos.
+//! the two stay on the card with the source of each figure. When the two
+//! altitudes are equal, that gap reads « concordante avec UIAA ». Photos, the
+//! fly button and the coordinates are later stories; the markup only reserves
+//! a slot for the photos.
 
 use crate::peaks::{format_metres, Peak};
 
@@ -84,6 +85,16 @@ fn gap_metres(uiaa: f64, osm: f64) -> f64 {
     ((uiaa - osm).abs() * 10.0).round() / 10.0
 }
 
+/// `écart 4 m` when the figures differ. A rounded gap of 0 m is the
+/// designer's « concordante avec UIAA », not a zero écart.
+fn osm_comparison(card: &PeakCard) -> String {
+    if card.gap_m.is_some_and(|gap| gap.abs() < 0.05) {
+        "concordante avec UIAA".to_string()
+    } else {
+        format!("écart {}", card.gap_text.as_deref().unwrap_or(""))
+    }
+}
+
 pub fn card_markup(card: &PeakCard) -> String {
     let mut html = String::new();
     html.push_str(&format!(
@@ -105,11 +116,11 @@ pub fn card_markup(card: &PeakCard) -> String {
         ));
     }
     if let (Some(_uiaa), Some(osm)) = (&card.uiaa, &card.osm) {
-        let gap = card.gap_text.as_deref().unwrap_or("");
+        let comparison = osm_comparison(card);
         html.push_str(&format!(
-            r#"<div class="fiche-row"><span class="fiche-k">Altitude OSM</span><span class="fiche-v">{} · écart {}</span><span class="fiche-source">{}</span></div>"#,
+            r#"<div class="fiche-row"><span class="fiche-k">Altitude OSM</span><span class="fiche-v">{} · {}</span><span class="fiche-source">{}</span></div>"#,
             esc(&osm.text),
-            esc(gap),
+            esc(&comparison),
             esc(osm.source_label),
         ));
     }
@@ -280,6 +291,20 @@ mod tests {
         assert_eq!(card.gap_m, None);
         assert_eq!(card.gap_text, None);
         assert_eq!(card.osm_node, 5_003_473_130);
+    }
+
+    #[test]
+    fn equal_altitudes_say_concordante_avec_uiaa_instead_of_a_zero_gap() {
+        let html = card_markup(&peak_card(&aneto()));
+        assert!(html.contains("concordante avec UIAA"), "{html}");
+        assert!(
+            !html.contains("écart"),
+            "a zero gap is not an écart: {html}"
+        );
+        let gap = card_markup(&peak_card(&maladeta()));
+        assert!(gap.contains("écart"), "{gap}");
+        assert!(gap.contains("4\u{202f}m"), "{gap}");
+        assert!(!gap.contains("concordante"), "{gap}");
     }
 
     #[test]

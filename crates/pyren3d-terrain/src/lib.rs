@@ -13,6 +13,7 @@ mod peaks;
 mod projection;
 mod quadtree;
 mod raster;
+mod search;
 mod tileindex;
 
 pub use card::{
@@ -33,6 +34,7 @@ pub use peaks::{
 pub use projection::LocalProjection;
 pub use quadtree::{LayoutError, QuadtreeLayout, TileId, DEFAULT_SEGMENTS, TARGET_SPACING_M};
 pub use raster::{DemRaster, RasterError};
+pub use search::{fold_name, search_peaks, SEARCH_LIMIT};
 pub use tileindex::{
     IndexMeta, TileIndex, Wgs84Bounds, ATTRIBUTION_WORLDDEM30, ENCODING_U16_DECIMETERS,
     FORMAT_NAME, FORMAT_VERSION,

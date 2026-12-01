@@ -1,0 +1,99 @@
+#summit-search {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 6;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 400px));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  color: #f3f5f7;
+  font-family: Inter, "Segoe UI", sans-serif;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+/* Desktop field. The card already occupies the right side of a narrow window. */
+@media (max-width: 759px) {
+  #summit-search { display: none; }
+}
+
+#summit-query {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px 16px;
+  border: 0;
+  background: transparent;
+  color: #f3f5f7;
+  font: 500 15px/20px Inter, "Segoe UI", sans-serif;
+  outline: none;
+}
+
+#summit-query::placeholder {
+  color: #8592a3;
+}
+
+#summit-query:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: -2px;
+}
+
+#summit-results {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  max-height: 320px;
+  overflow: auto;
+}
+
+#summit-results[hidden] {
+  display: none;
+}
+
+.hit {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.hit:hover,
+.hit.is-active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.hit-name {
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.hit-alt {
+  margin-left: 8px;
+  color: #b7c0cc;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.hit-local {
+  display: block;
+  color: #b7c0cc;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}

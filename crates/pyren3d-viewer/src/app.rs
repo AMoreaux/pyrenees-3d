@@ -1,9 +1,9 @@
 //! Load the quadtree, fly the camera, draw, and place summit labels.
 //!
-//! Search stays a separate UI track. This file keeps the canvas, the labels,
-//! the summit card, the mandatory attribution, and a readable failure state.
-//! The catalogue is compiled in from `data/peaks.geojson`, so the Vercel build
-//! does not grow a second step.
+//! This file keeps the canvas, the labels, the summit card, desktop search,
+//! the mandatory attribution, and a readable failure state. The catalogue is
+//! compiled in from `data/peaks.geojson`, so the Vercel build does not grow a
+//! second step.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -61,6 +61,15 @@ struct App {
     pointer_moved: bool,
     press_x: f32,
     press_y: f32,
+    flight: Option<SummitFlight>,
+}
+
+#[derive(Clone, Copy)]
+struct SummitFlight {
+    from: Camera,
+    to: Camera,
+    elapsed: f32,
+    duration: f32,
 }
 
 pub async fn run() {
@@ -104,9 +113,13 @@ async fn boot() -> Result<(), String> {
         .collect();
     let reference = f64::from((index.elevation_min_m + index.elevation_max_m) * 0.5);
     set_status(&format!(
-        "Maladeta · {:.0}–{:.0} m · drag to look · WASD to fly · click a summit · H reset",
+        "Maladeta · {:.0}–{:.0} m · drag to look · WASD to fly · search or click a summit · H reset",
         index.elevation_min_m, index.elevation_max_m
     ));
+    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+        overlay::wire(&document);
+        overlay::wire_search(&document, &peaks);
+    }
     let app = App {
         canvas,
         gpu,
@@ -131,10 +144,8 @@ async fn boot() -> Result<(), String> {
         pointer_moved: false,
         press_x: 0.0,
         press_y: 0.0,
+        flight: None,
     };
-    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
-        overlay::wire(&document);
-    }
     start_loop(app);
     Ok(())
 }
@@ -227,6 +238,11 @@ fn listen(state: &Rc<RefCell<App>>) {
 
     let keys = state.clone();
     let keydown = Closure::wrap(Box::new(move |event: KeyboardEvent| {
+        // Letters typed in the search field must not fly the camera. Outside
+        // that field, flight keys stay on KeyboardEvent.code.
+        if overlay::keyboard_in_search(&event) {
+            return;
+        }
         let code = event.code();
         if key_closes_card(&code) {
             event.prevent_default();
@@ -296,7 +312,11 @@ fn listen(state: &Rc<RefCell<App>>) {
         app.dragging = false;
         app.pointer_moved = false;
         drop(app);
-        if !moved && !overlay::pointer_on_label(&event) && !overlay::pointer_on_card(&event) {
+        if !moved
+            && !overlay::pointer_on_label(&event)
+            && !overlay::pointer_on_card(&event)
+            && !overlay::pointer_on_search(&event)
+        {
             overlay::request_select(None);
         }
     }) as Box<dyn FnMut(_)>);
@@ -323,6 +343,10 @@ impl App {
         let dt = ((time_ms - self.last_time) / 1000.0).clamp(0.0, 0.1) as f32;
         self.last_time = time_ms;
         self.resize_if_needed();
+        if let Some(id) = overlay::take_fly() {
+            self.start_summit_flight(id);
+        }
+        self.advance_summit_flight(dt);
         self.fly(dt);
         let aspect = self.gpu_aspect();
         let ground = self.ground_at(self.camera.position.x, self.camera.position.z);
@@ -381,6 +405,59 @@ impl App {
     fn gpu_aspect(&self) -> f32 {
         let (w, h) = pixel_size(&self.canvas);
         w as f32 / h.max(1) as f32
+    }
+
+    fn start_summit_flight(&mut self, id: u64) {
+        let Some(index) = self.peaks.iter().position(|peak| peak.id == id) else {
+            return;
+        };
+        let peak = &self.peaks[index];
+        let anchor = self
+            .anchors
+            .get(index)
+            .copied()
+            .unwrap_or(self.elevation_min);
+        let (east, north) = self.layout.projection.to_local(peak.lon, peak.lat);
+        let summit = Vec3::new(east as f32, anchor, north as f32);
+        let to = viewpoint_for(summit);
+        let distance = self.camera.position.distance(to.position);
+        self.flight = Some(SummitFlight {
+            from: self.camera,
+            to,
+            elapsed: 0.0,
+            duration: (distance / 1_200.0).clamp(1.15, 3.4),
+        });
+        set_fly_state("going");
+    }
+
+    fn advance_summit_flight(&mut self, dt: f32) {
+        if self.flight.is_none() {
+            return;
+        }
+        if self.flight_interrupted() {
+            self.flight = None;
+            set_fly_state("idle");
+            return;
+        }
+        let (from, to, eased, done) = {
+            let flight = self.flight.as_mut().expect("flight");
+            flight.elapsed += dt;
+            let t = (flight.elapsed / flight.duration).min(1.0);
+            let eased = t * t * (3.0 - 2.0 * t);
+            (flight.from, flight.to, eased, t >= 1.0)
+        };
+        self.camera.position = from.position.lerp(to.position, eased);
+        self.camera.heading_deg = lerp_deg(from.heading_deg, to.heading_deg, eased);
+        self.camera.pitch_deg = from.pitch_deg + (to.pitch_deg - from.pitch_deg) * eased;
+        if done {
+            self.camera = to;
+            self.flight = None;
+            set_fly_state("done");
+        }
+    }
+
+    fn flight_interrupted(&self) -> bool {
+        self.dragging || self.wheel.abs() > 0.0 || self.keys.iter().any(|code| is_flight_key(code))
     }
 
     fn fly(&mut self, dt: f32) {
@@ -652,6 +729,41 @@ fn show_fatal(text: &str) {
     if let Some(element) = document.get_element_by_id("fatal") {
         element.set_text_content(Some(text));
         let _ = element.remove_attribute("hidden");
+    }
+}
+
+fn viewpoint_for(summit: Vec3) -> Camera {
+    // North-west of the summit, looking at the anchor, so the peak sits clear
+    // of the card on the right.
+    let eye = Vec3::new(summit.x - 260.0, summit.y + 340.0, summit.z + 980.0);
+    let toward = summit - eye;
+    let heading = toward.x.atan2(toward.z).to_degrees();
+    let horizontal = (toward.x * toward.x + toward.z * toward.z).sqrt().max(1.0);
+    let pitch = toward.y.atan2(horizontal).to_degrees().clamp(-32.0, -6.0);
+    Camera {
+        position: eye,
+        heading_deg: heading,
+        pitch_deg: pitch,
+        fov_y_deg: 55.0,
+    }
+}
+
+fn lerp_deg(from: f32, to: f32, t: f32) -> f32 {
+    let mut delta = (to - from) % 360.0;
+    if delta > 180.0 {
+        delta -= 360.0;
+    } else if delta < -180.0 {
+        delta += 360.0;
+    }
+    from + delta * t
+}
+
+fn set_fly_state(state: &str) {
+    if let Some(body) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.body())
+    {
+        let _ = body.set_attribute("data-fly", state);
     }
 }
 
