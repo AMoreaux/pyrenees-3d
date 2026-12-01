@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="pyren3d sample" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>Itinéraire en rte (exemple)</name></metadata>
+  <rte><name>Itinéraire en rte (exemple)</name>
+    <rtept lat="42.610000" lon="0.560000"/>
+    <rtept lat="42.615000" lon="0.570000"/>
+    <rtept lat="42.625000" lon="0.580000"/>
+    <rtept lat="42.630000" lon="0.590000"/>
+  </rte>
+</gpx>

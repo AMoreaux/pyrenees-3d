@@ -1,9 +1,10 @@
-//! WebGL2 device, terrain pipeline, and one draw of the selected tiles.
+//! WebGL2 device, terrain pipeline, and one draw of the selected tiles, then
+//! the imported tracks as screen-space ribbons.
 
 use std::borrow::Cow;
 
 use glam::Mat4;
-use pyren3d_terrain::TerrainMesh;
+use pyren3d_terrain::{RibbonVertex, TerrainMesh};
 use wgpu::util::DeviceExt;
 
 const SHADER: &str = include_str!("shader.wgsl");
@@ -15,6 +16,7 @@ struct FrameUniforms {
     inv_view_proj: [[f32; 4]; 4],
     camera_pos: [f32; 4],
     sun_dir: [f32; 4],
+    /// x unused (1), y and z drawing-buffer size in pixels, w device pixel ratio.
     params: [f32; 4],
     /// x east, z north, radius metres, 1 when a summit is selected.
     selected: [f32; 4],
@@ -38,6 +40,9 @@ pub struct Gpu {
     bind_group: wgpu::BindGroup,
     sky: wgpu::RenderPipeline,
     terrain: wgpu::RenderPipeline,
+    track: wgpu::RenderPipeline,
+    ribbons: Option<wgpu::Buffer>,
+    ribbon_count: u32,
 }
 
 pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
@@ -216,6 +221,74 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         multiview_mask: None,
         cache: None,
     });
+    let ribbon_layout = wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<RibbonVertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &[
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x3,
+                offset: 0,
+                shader_location: 0,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x3,
+                offset: 12,
+                shader_location: 1,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32,
+                offset: 24,
+                shader_location: 2,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32,
+                offset: 28,
+                shader_location: 3,
+            },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x4,
+                offset: 32,
+                shader_location: 4,
+            },
+        ],
+    };
+    // Tracks: alpha-blended, depth-tested against the terrain, no depth
+    // write so the layers of one track (halo, edge, line) stack in order.
+    let track = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("track"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_track"),
+            compilation_options: Default::default(),
+            buffers: &[Some(ribbon_layout)],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_track"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: view_format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth24Plus,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    });
 
     Ok(Gpu {
         device,
@@ -228,6 +301,9 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         bind_group,
         sky,
         terrain,
+        track,
+        ribbons: None,
+        ribbon_count: 0,
     })
 }
 
@@ -284,6 +360,19 @@ impl Gpu {
         }
     }
 
+    /// Replaces the track ribbons drawn after the terrain.
+    pub fn set_ribbons(&mut self, vertices: &[RibbonVertex]) {
+        self.ribbon_count = vertices.len() as u32;
+        self.ribbons = (!vertices.is_empty()).then(|| {
+            self.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("track-ribbons"),
+                    contents: bytemuck::cast_slice(vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                })
+        });
+    }
+
     pub fn render(
         &mut self,
         view_proj: Mat4,
@@ -291,6 +380,7 @@ impl Gpu {
         camera: glam::Vec3,
         meshes: &[&GpuMesh],
         selected: [f32; 4],
+        device_pixel_ratio: f32,
     ) -> bool {
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
@@ -314,7 +404,12 @@ impl Gpu {
             inv_view_proj: inv_view_proj.to_cols_array_2d(),
             camera_pos: [camera.x, camera.y, camera.z, 1.0],
             sun_dir: sun,
-            params: [1.0, 0.0, 0.0, 0.0],
+            params: [
+                1.0,
+                self.config.width as f32,
+                self.config.height as f32,
+                device_pixel_ratio,
+            ],
             selected,
             _pad: [0.0; 16],
         };
@@ -366,6 +461,11 @@ impl Gpu {
                 pass.set_vertex_buffer(0, mesh.vertex.slice(..));
                 pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+            if let Some(ribbons) = &self.ribbons {
+                pass.set_pipeline(&self.track);
+                pass.set_vertex_buffer(0, ribbons.slice(..));
+                pass.draw(0..self.ribbon_count, 0..1);
             }
         }
         self.queue.submit(std::iter::once(encoder.finish()));

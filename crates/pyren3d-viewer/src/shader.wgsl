@@ -124,3 +124,72 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     lit = mix(lit, horizon, fog);
     return vec4<f32>(lit, 1.0);
 }
+
+// Imported tracks (US-11): each segment is widened in screen space, so a
+// track keeps its pixel width at any distance. Vertices are pulled toward the
+// camera along the view ray: the projection does not move, but the ribbon
+// wins the depth test against coarse terrain tiles. A ridge in front still
+// hides it.
+
+struct TrackIn {
+    @location(0) position: vec3<f32>,
+    @location(1) other: vec3<f32>,
+    @location(2) side: f32,
+    @location(3) width_px: f32,
+    @location(4) color: vec4<f32>,
+}
+
+struct TrackOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec4<f32>,
+    @location(1) world: vec3<f32>,
+}
+
+fn pull_toward_camera(p: vec3<f32>) -> vec3<f32> {
+    let to = p - frame.camera_pos.xyz;
+    let d = max(length(to), 1.0e-3);
+    let k = min((2.0 + 0.004 * d) / d, 0.5);
+    return p - to * k;
+}
+
+@vertex
+fn vs_track(in: TrackIn) -> TrackOut {
+    var p = frame.view_proj * vec4<f32>(pull_toward_camera(in.position), 1.0);
+    var o = frame.view_proj * vec4<f32>(pull_toward_camera(in.other), 1.0);
+    // Clip the segment to the near plane (z = 0 in the wgpu depth range) so
+    // the screen direction stays meaningful when one end is behind.
+    if (p.z < 0.0 && o.z > 0.0) {
+        p = mix(p, o, p.z / (p.z - o.z) + 1.0e-4);
+    }
+    if (o.z < 0.0 && p.z > 0.0) {
+        o = mix(o, p, o.z / (o.z - p.z) + 1.0e-4);
+    }
+    let half_vp = 0.5 * frame.params.yz;
+    let ps = p.xy / p.w * half_vp;
+    let os = o.xy / o.w * half_vp;
+    var dir = os - ps;
+    let len = length(dir);
+    if (len > 1.0e-4) {
+        dir = dir / len;
+    } else {
+        dir = vec2<f32>(1.0, 0.0);
+    }
+    let normal = vec2<f32>(-dir.y, dir.x);
+    let half_w = 0.5 * in.width_px * frame.params.w;
+    // Sideways by half the width, and outward by as much to close the joins.
+    let offset_px = normal * in.side * half_w - dir * half_w;
+    var out: TrackOut;
+    out.clip = vec4<f32>(p.xy + offset_px / half_vp * p.w, p.z, p.w);
+    out.color = in.color;
+    out.world = in.position;
+    return out;
+}
+
+@fragment
+fn fs_track(in: TrackOut) -> @location(0) vec4<f32> {
+    // A share of the terrain's height fog, so far tracks sit in the haze.
+    let sigma = 4.5e-5 * exp(-(in.world.y - 1500.0) / 1600.0);
+    let fog = clamp(1.0 - exp(-distance(in.world, frame.camera_pos.xyz) * sigma), 0.0, 0.92) * 0.55;
+    let horizon = vec3<f32>(0.914, 0.827, 0.722);
+    return vec4<f32>(mix(in.color.rgb, horizon, fog), in.color.a);
+}
