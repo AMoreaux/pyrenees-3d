@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pyren3d-terrain",
+    "crates/pyren3d-dem",
+    "crates/pyren3d-viewer",
+]
+
+[workspace.package]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.87"
+version = "0.1.0"
