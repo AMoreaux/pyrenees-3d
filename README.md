@@ -90,6 +90,22 @@ Speed is `clamp(0.5 × height above ground, 20, 1200)` metres per second. The ca
 
 Snow in the shader is decorative and on by default. It is not a glacier map.
 
+## Deploy to Vercel
+
+Link the GitHub repository to the Vercel project. Leave the root directory at the repository root and the framework preset on Other. There is no Node package. `vercel.json` sets `installCommand` to an empty string so the install step is skipped, `buildCommand` to `bash scripts/vercel-build.sh`, and `outputDirectory` to `crates/pyren3d-viewer/dist`. A push to the linked branch builds and deploys. The same command reproduces the build locally:
+
+```sh
+bash scripts/vercel-build.sh
+```
+
+The script installs rustup with the minimal profile and the `wasm32-unknown-unknown` target, downloads the Trunk 0.22.2 release binary (it does not `cargo install` Trunk), downloads `Copernicus_DSM_COG_10_N42_00_E000_00_DEM`, runs `pyren3d-dem tile`, then `trunk build --release`. The viewer requests `tiles/index.json` and `tiles/{level}/{x}/{y}.u16` relative to the page. Those files are copied from `data/tiles/maladeta` into `dist/tiles`, and Vercel serves that directory as the site root. Tile requests are not rewritten to a function.
+
+Hobby builds are limited to 45 minutes. The first build on a branch compiles the CLI and the wasm viewer from scratch. After a successful build, Vercel restores `.vercel/cache`: the rustup toolchain, the Cargo registry and release artifacts, Trunk's downloaded wasm-bindgen and wasm-opt, and the GLO-30 GeoTIFF (about 41 MiB). Later builds recompile what changed and reuse that file instead of downloading it again.
+
+Trunk content-hashes the `.js`, `.css`, and `.wasm` filenames, so those responses are cached for a year and immutable. `.wasm` is served as `application/wasm`. Each `.u16` tile is raw little-endian bytes with no registered media type, so it is served as `application/octet-stream`. Tile URLs and `tiles/index.json` do not contain a content hash. They are cached for a day and may be served stale for a week while revalidating. `index.html` keeps Vercel's default of revalidating on each request, so a new deploy's hashed wasm is picked up immediately.
+
+The deployment at `https://pyrenees-3d.vercel.app` today is a prebuilt upload, not a Git build. It rewrites `/tiles/:level/:x/:y.u16` to a serverless function, `api/tile.js`, which reads a byte range out of `api/tiles.bin`. Neither file is in this repository. Once a Git deploy is serving `dist/tiles`, that function, `api/tiles.bin`, and the rewrite are unused. Do not add them back.
+
 ## Tests
 
 ```sh
