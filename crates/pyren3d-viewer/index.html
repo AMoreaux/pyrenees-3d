@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pyrénées 3D — Maladeta</title>
+    <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: #0b1018;
+        color: #f3f5f7;
+        font-family: "Segoe UI", sans-serif;
+      }
+      #viewport {
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+      }
+      #status, #credits {
+        position: fixed;
+        bottom: 10px;
+        font-size: 12px;
+        line-height: 1.35;
+        text-shadow: 0 1px 2px #0b1018;
+        pointer-events: none;
+      }
+      #status { left: 12px; max-width: 46%; }
+      #credits { right: 12px; max-width: 48%; text-align: right; opacity: 0.9; }
+      #fatal[hidden] { display: none; }
+      #fatal {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(11, 16, 24, 0.72);
+      }
+      #fatal p {
+        max-width: 28rem;
+        margin: 0;
+        padding: 1.25rem 1.4rem;
+        background: rgba(14, 20, 30, 0.92);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+    <div id="status">Loading the Maladeta terrain…</div>
+    <div id="credits">
+      Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.
+    </div>
+    <div id="fatal" hidden><p></p></div>
+    <link data-trunk rel="rust" />
+  </body>
+</html>

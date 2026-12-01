@@ -1,1 +1,107 @@
-# pyrenees-3d
+# Pyrénées 3D
+
+A browser view of the Pyrenees. This repository is the Maladeta massif MVP: a native tool that turns one Copernicus DEM tile into a static heightmap quadtree, and a WebGL2 viewer that renders it.
+
+The product interface (search, peak cards, the credits panel) is a separate track. This viewer keeps the canvas, the flight controls, and the Copernicus credit.
+
+## Layout
+
+| Crate | Role |
+| --- | --- |
+| `pyren3d-terrain` | Projection, quadtree, encoding, LOD, mesh. Shared by the CLI and the viewer. |
+| `pyren3d-dem` | CLI. Reads a GLO-30 GeoTIFF and writes the quadtree. |
+| `pyren3d-viewer` | Trunk + wasm-bindgen app. wgpu on WebGL2. |
+
+Rust 1.87 or newer. `rust-toolchain.toml` selects stable and the `wasm32-unknown-unknown` target.
+
+## Heightmap format
+
+Tiles are raw little-endian `u16` decimetres (`round(metres × 10)`), absolute rather than normalised per tile. `65535` is nodata. The range covers 0 m to 6553.4 m, which is the whole of the Pyrenees and leaves the sentinel free.
+
+A 16-bit PNG would need an image decoder in the wasm viewer and would not be bit-exact without extra care. `f32` metres would double the download for precision the 30 m DEM does not have: a decimetre is finer than GLO-30's vertical accuracy, and an integer metre such as 3404 m round-trips exactly.
+
+Each tile stores `segments + 1` samples on a side (65 by default). Neighbouring tiles of the same level therefore share their edge posts after quantisation. The viewer builds a vertical skirt from that edge at mesh time, so a coarser neighbour does not show a gap. File row 0 is the northern edge. Tile `x` increases east and tile `y` increases north.
+
+`index.json` records the format name and version, the WGS 84 bounds, the local projection, the root size, the level count, the sample count, the elevation range, the nodata value, and the URL pattern `{level}/{x}/{y}.u16`.
+
+## Projection
+
+The quadtree is a square in a local equirectangular frame centred on the bounding box. Scale is the WGS 84 meridional radius and the parallel radius at that centre. X is east and Y is north, in metres. The viewer uses the same X, stores height in Y, and stores north in Z.
+
+Web Mercator stretches this latitude, and a UTM library is more than the 20 km box needs. Across the Maladeta bounds the parallel radius changes by about 0.2 percent, below one GLO-30 posting.
+
+Heights are orthometric metres on the DEM vertical datum (EGM2008 for WorldDEM-30), not ellipsoidal heights. The source GeoTIFF is pixel-is-area: the tiepoint is the north-west corner of the north-west pixel. The CLI samples it with bilinear interpolation. The root square is centred on the requested box and sized to the longer side, so the box is covered and the tree stays square. For the default Maladeta box that square still lies inside the single 1° source tile.
+
+## Generate the Maladeta tiles
+
+The default box is longitude 0.50°E to 0.73°E, latitude 42.57°N to 42.71°N. Output goes to `data/tiles/maladeta`, which is gitignored. Regenerate it locally; do not commit it.
+
+The source is the public Cloud Optimized GeoTIFF `Copernicus_DSM_COG_10_N42_00_E000_00_DEM`. Passing `--input` reads a file you already have. Omitting it downloads the tile into `data/cache` (also gitignored) from the AWS open-data bucket.
+
+```sh
+cargo run -p pyren3d-dem --release -- tile \
+  --input /path/to/Copernicus_DSM_COG_10_N42_00_E000_00_DEM.tif
+```
+
+```sh
+cargo run -p pyren3d-dem --release -- tile
+```
+
+Leaf level is chosen so the posting is at most `--target-spacing-m` (default 30 m). `--segments` defaults to 64. `--max-level` overrides the automatic depth.
+
+The CLI prints a sample near Pico de Aneto. GLO-30 posts about 30 m, so the 3404 m summit is rounded off; a reading a little above 3360 m on that posting is expected.
+
+## Run the viewer
+
+Install [Trunk 0.22](https://trunkrs.dev/) (the CI workflow uses 0.22.2) and put it on `PATH`. From the viewer crate:
+
+```sh
+cd crates/pyren3d-viewer
+trunk serve
+```
+
+Open the URL Trunk prints. A `post_build` hook copies `data/tiles/maladeta` to `dist/tiles` when that directory exists, so `trunk build` still succeeds before any tiles have been generated. Without them the page reports that `tiles/index.json` is missing.
+
+```sh
+trunk build --release
+```
+
+The viewer forces the wgpu GL backend, so the page uses WebGL2 even when the browser also exposes WebGPU. If WebGL2 cannot be created, the page shows that message instead of a black canvas. The Copernicus credit is in the page from the start:
+
+> Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.
+
+### Camera
+
+The opening view is 42.712°N, 0.660°E, 4100 m, heading 185° (0 is north, 90 is east), pitch −10°, field of view 55°. It looks south from the north side of the Besurta toward the Aneto.
+
+Keys are physical positions (`KeyboardEvent.code`), so the same keys work on AZERTY and QWERTY.
+
+| Key | Action |
+| --- | --- |
+| W / S, or up / down | Fly along the view direction |
+| A / D, or left / right | Strafe |
+| E or Space / Q or C | Up / down |
+| Shift / Alt | ×3 / ×0.25 speed |
+| H | Return to the opening view |
+| Left drag | Look |
+| Wheel | Dolly along the view |
+
+Speed is `clamp(0.5 × height above ground, 20, 1200)` metres per second. The camera stays at least 25 m above the loaded terrain and at most 7000 m above the local origin. Which tiles are drawn depends on distance to each tile, including height above a reference elevation, so a high viewpoint stays on a coarse level. Every tile is still downloaded up front; the selection only changes the draw set.
+
+Snow in the shader is decorative and on by default. It is not a glacier map.
+
+## Tests
+
+```sh
+cargo test --workspace
+```
+
+The GeoTIFF integration test runs only when `PYREN3D_DEM` points at the N42 E000 tile. CI does not download that tile.
+
+```sh
+PYREN3D_DEM=/path/to/Copernicus_DSM_COG_10_N42_00_E000_00_DEM.tif cargo test -p pyren3d-dem --lib
+```
+
+## Not in this pass
+
+Peak labels, the peak card, ground walking, browser-stored photos, GPX draping, and the designed HUD come later. Ground speed, when that mode arrives, is 1.4 m/s with Shift to speed up. Labels will show the official Spanish name first and the local name under it. Where altitude sources disagree, the UIAA figure wins.

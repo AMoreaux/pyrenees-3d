@@ -1,0 +1,19 @@
+[package]
+name = "pyren3d-dem"
+description = "Crop a Copernicus GLO-30 tile into a static heightmap quadtree"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "pyren3d-dem"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+pyren3d-terrain = { path = "../pyren3d-terrain" }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+serde_json = "1"
+tiff = "0.11"
