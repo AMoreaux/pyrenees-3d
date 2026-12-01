@@ -27,6 +27,7 @@
       }
       #status { left: 12px; max-width: 46%; }
       #credits { right: 12px; max-width: 48%; text-align: right; opacity: 0.9; }
+      #credit-mdt05[hidden] { display: none; }
       #fatal[hidden] { display: none; }
       #fatal {
         position: fixed;
@@ -51,6 +52,7 @@
     <link data-trunk rel="css" href="ground.css" />
     <link data-trunk rel="css" href="tracks.css" />
     <link data-trunk rel="css" href="photos.css" />
+    <link data-trunk rel="css" href="relief.css" />
     <link data-trunk rel="copy-dir" href="assets" />
   </head>
   <body>
@@ -121,9 +123,20 @@
         <span id="drop-count" class="dz-count" hidden></span>
       </div>
     </div>
+    <div id="relief-detail" role="group" aria-labelledby="relief-title" lang="fr">
+      <div class="rd-head">
+        <label id="relief-title" for="relief-range" class="rd-title">Détail du relief</label>
+        <output id="relief-label" class="rd-value" for="relief-range" aria-live="polite">Équilibré</output>
+      </div>
+      <input id="relief-range" class="rd-range" type="range" min="0" max="3" step="1" value="1" list="relief-steps" aria-valuetext="Équilibré" title="Détail du relief : moins de tuiles fines et un maillage plus lâche à gauche, plus de détail près de la caméra à droite" />
+      <datalist id="relief-steps"><option value="0" label="Économe"></option><option value="1" label="Équilibré"></option><option value="2" label="Détaillé"></option><option value="3" label="Maximal"></option></datalist>
+      <div class="rd-ticks" aria-hidden="true"><span>Économe</span><span>Équilibré</span><span>Détaillé</span><span>Maximal</span></div>
+      <p id="relief-note" class="rd-note"></p>
+    </div>
     <div id="status">Chargement du relief de la Maladeta…</div>
     <div id="credits">
-      Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.
+      <div id="credit-glo30">Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.</div>
+      <div id="credit-mdt05" lang="es" hidden>Obra derivada de MDT05 (1.ª cobertura PNOA-LiDAR) © Instituto Geográfico Nacional / CNIG.</div>
     </div>
     <div id="fatal" hidden><p></p></div>
     <link data-trunk rel="rust" />

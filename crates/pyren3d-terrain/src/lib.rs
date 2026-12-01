@@ -6,6 +6,7 @@
 mod card;
 mod encoding;
 mod exif;
+mod fine;
 mod gpx;
 mod ground;
 mod labels;
@@ -19,6 +20,7 @@ mod placement;
 mod projection;
 mod quadtree;
 mod raster;
+mod relief;
 mod search;
 mod tileindex;
 mod track;
@@ -31,6 +33,10 @@ pub use card::{
 };
 pub use encoding::{decode_u16_le, encode_u16_le, meters_to_u16, u16_to_meters, NODATA_U16};
 pub use exif::{parse_exif_date, read_exif, sniff_image, ExifInfo, ImageKind};
+pub use fine::{
+    blend_toward_parent, encode_fine_tile, feather_weight, inside_distance_m, level_ranges,
+    tiles_in, DEFAULT_FEATHER_M, FINE_MAX_LEVEL, FINE_MIN_LEVEL,
+};
 pub use gpx::{
     check_size, format_megabytes, group_digits, is_gpx_name, name_from_file, parse_gpx,
     parse_iso8601, GpxError, GpxFile, GpxPoint, GpxTrack, MAX_GPX_BYTES, MAX_GPX_POINTS,
@@ -47,8 +53,8 @@ pub use labels::{
     altitude_tooltip, format_distance_km, visibility, LabelInput, LabelLayout, LabelMember,
     LabelMode, LeaderStyle, PlacedLabel,
 };
-pub use lod::select_tiles;
-pub use mesh::{build_mesh, MeshError, TerrainMesh, TerrainVertex};
+pub use lod::{select_gated, select_tiles, Selection, SplitPolicy};
+pub use mesh::{build_mesh, build_mesh_strided, MeshError, TerrainMesh, TerrainVertex};
 pub use occlusion::{anchor_metres, occluded_by_ridge};
 pub use peaks::{
     format_metres, peaks_from_geojson, peaks_from_overpass, peaks_to_geojson, tier_of, Peak, Tier,
@@ -72,10 +78,15 @@ pub use placement::{
 pub use projection::LocalProjection;
 pub use quadtree::{LayoutError, QuadtreeLayout, TileId, DEFAULT_SEGMENTS, TARGET_SPACING_M};
 pub use raster::{DemRaster, RasterError};
+pub use relief::{
+    classify_renderer, default_level, fine_credit_visible, initial_level, parse_stored,
+    relief_detail, step_down, stored_value, FrameGovernor, GpuClass, ReliefDetail,
+    CONSERVATIVE_LEVEL, RELIEF_LEVELS, RELIEF_STORAGE_KEY, SLOW_FRAME_MS,
+};
 pub use search::{fold_name, search_peaks, SEARCH_LIMIT};
 pub use tileindex::{
-    IndexMeta, TileIndex, Wgs84Bounds, ATTRIBUTION_WORLDDEM30, ENCODING_U16_DECIMETERS,
-    FORMAT_NAME, FORMAT_VERSION,
+    DetailMeta, IndexMeta, LevelRange, TileIndex, Wgs84Bounds, ATTRIBUTION_MDT05,
+    ATTRIBUTION_WORLDDEM30, ENCODING_U16_DECIMETERS, FORMAT_NAME, FORMAT_VERSION,
 };
 pub use track::{
     clip_to_box, densify, distance_to_projected, drape_track, elevation_gain, frame_box, grade_at,

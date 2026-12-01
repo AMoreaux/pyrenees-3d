@@ -43,26 +43,48 @@ pub fn build_mesh(
     id: TileId,
     heights: &[u16],
 ) -> Result<TerrainMesh, MeshError> {
+    build_mesh_strided(layout, id, heights, 1)
+}
+
+/// Like [`build_mesh`], keeping one post in `stride` along each axis (US-15,
+/// the « Détail du relief » mesh density). A stride that does not divide the
+/// segment count is lowered until it does, so the tile still ends on its edge
+/// posts and shares them with its neighbours.
+pub fn build_mesh_strided(
+    layout: &QuadtreeLayout,
+    id: TileId,
+    heights: &[u16],
+    stride: u32,
+) -> Result<TerrainMesh, MeshError> {
     if !layout.contains_tile(id) {
         return Err(MeshError::UnknownTile);
     }
-    let samples = layout.samples();
-    let expected = (samples * samples) as usize;
-    if heights.len() != expected {
+    let full_samples = layout.samples();
+    let expected_full = (full_samples * full_samples) as usize;
+    if heights.len() != expected_full {
         return Err(MeshError::Length {
-            expected,
+            expected: expected_full,
             actual: heights.len(),
         });
     }
-    let segments = layout.segments;
+    let mut stride = stride.clamp(1, layout.segments.max(1));
+    while stride > 1 && (layout.segments / stride) * stride != layout.segments {
+        stride -= 1;
+    }
+    let segments = layout.segments / stride;
+    let samples = segments + 1;
+    let expected = (samples * samples) as usize;
     let (origin_x, origin_y) = layout.tile_origin(id);
     let size = layout.tile_size(id.level);
     let step = (size / f64::from(segments)) as f32;
     let skirt = skirt_depth(size);
 
     let mut height_m = vec![None; expected];
-    for (index, encoded) in heights.iter().copied().enumerate() {
-        height_m[index] = u16_to_meters(encoded);
+    for row in 0..samples {
+        for col in 0..samples {
+            let source = (row * stride * full_samples + col * stride) as usize;
+            height_m[(row * samples + col) as usize] = u16_to_meters(heights[source]);
+        }
     }
 
     let mut vertices = Vec::with_capacity(expected + (samples as usize) * 4);
@@ -298,6 +320,40 @@ mod tests {
             mesh.vertices[centre].normal
         );
         assert!(mesh.vertices[centre].normal[1] > 0.5);
+    }
+
+    #[test]
+    fn a_stride_halves_the_grid_and_keeps_the_corners() {
+        let layout = flat_layout();
+        let n = layout.samples();
+        let mut heights = Vec::with_capacity((n * n) as usize);
+        for row in 0..n {
+            for col in 0..n {
+                heights.push(meters_to_u16(1_000.0 + (col * 10 + row) as f32));
+            }
+        }
+        let id = TileId {
+            level: 0,
+            x: 0,
+            y: 0,
+        };
+        let full = build_mesh(&layout, id, &heights).unwrap();
+        let half = build_mesh_strided(&layout, id, &heights, 2).unwrap();
+        let grid = |m: &TerrainMesh, side: u32| m.vertices[..(side * side) as usize].to_vec();
+        let f = grid(&full, 5);
+        let h = grid(&half, 3);
+        assert_eq!(h.len(), 9);
+        // The four corners of the tile are the same posts.
+        for (hi, fi) in [(0usize, 0usize), (2, 4), (6, 20), (8, 24)] {
+            assert_eq!(h[hi].position, f[fi].position);
+        }
+        assert!(half.indices.len() < full.indices.len());
+        // A stride that does not divide the segments is lowered to 2, not 3.
+        let odd = build_mesh_strided(&layout, id, &heights, 3).unwrap();
+        assert_eq!(odd.vertices.len(), half.vertices.len());
+        // Stride 1 is the plain mesh.
+        let one = build_mesh_strided(&layout, id, &heights, 1).unwrap();
+        assert_eq!(one.indices, full.indices);
     }
 
     #[test]

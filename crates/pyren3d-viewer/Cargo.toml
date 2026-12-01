@@ -66,6 +66,7 @@ web-sys = { version = "0.3", features = [
     "Performance",
     "PointerEvent",
     "Response",
+    "Storage",
     "WheelEvent",
     "Window",
 ] }

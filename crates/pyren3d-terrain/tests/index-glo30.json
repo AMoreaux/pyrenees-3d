@@ -1,0 +1,39 @@
+{
+  "format": "pyren3d-height-quadtree",
+  "format_version": 1,
+  "name": "maladeta",
+  "attribution": "Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.",
+  "source": {
+    "product": "Copernicus DEM GLO-30",
+    "tile": "Copernicus_DSM_COG_10_N42_00_E000_00_DEM",
+    "url": "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com/Copernicus_DSM_COG_10_N42_00_E000_00_DEM/Copernicus_DSM_COG_10_N42_00_E000_00_DEM.tif"
+  },
+  "vertical_datum": "EGM2008",
+  "bounds_wgs84": {
+    "west": 0.5,
+    "south": 42.57,
+    "east": 0.73,
+    "north": 42.71
+  },
+  "projection": {
+    "kind": "local_equirectangular",
+    "center_lon_deg": 0.615,
+    "center_lat_deg": 42.64,
+    "meters_per_deg_lon": 82015.39183845183,
+    "meters_per_deg_lat": 111085.72588799622,
+    "note": "X east and Y north in metres, origin at the projection centre. Heights are orthometric metres on the DEM vertical datum, not ellipsoidal."
+  },
+  "origin_x_m": -9431.77006142196,
+  "origin_y_m": -9431.77006142196,
+  "root_size_m": 18863.54012284392,
+  "max_level": 4,
+  "segments": 64,
+  "samples": 65,
+  "encoding": "u16le_decimeters",
+  "nodata": 65535,
+  "elevation_min_m": 941.7,
+  "elevation_max_m": 3364.1,
+  "row_order": "north_to_south",
+  "tile_axes": "x_east_y_north",
+  "tile_url_pattern": "{level}/{x}/{y}.u16"
+}

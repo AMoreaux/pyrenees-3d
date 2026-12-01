@@ -194,7 +194,11 @@ pub fn pointer_on_mode_ui(event: &web_sys::PointerEvent) -> bool {
     event
         .target()
         .and_then(|target| target.dyn_into::<Element>().ok())
-        .is_some_and(|el| ancestor_id(&el, "mode-switch") || ancestor_id(&el, "ground-hud"))
+        .is_some_and(|el| {
+            ancestor_id(&el, "mode-switch")
+                || ancestor_id(&el, "ground-hud")
+                || ancestor_id(&el, "relief-detail")
+        })
 }
 
 /// Mode asked for by a click on the pill, consumed by the next frame.
