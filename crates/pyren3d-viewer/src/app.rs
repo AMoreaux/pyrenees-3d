@@ -1,7 +1,8 @@
-//! Load the quadtree, fly the camera, draw, and place summit labels.
+//! Load the quadtree, fly or walk the camera, draw, and place summit labels.
 //!
 //! This file keeps the canvas, the labels, the summit card, desktop search,
-//! the mandatory attribution, and a readable failure state. The catalogue is
+//! the ground mode (US-05), the mandatory attribution, and a readable failure
+//! state. The walking arithmetic lives in `pyren3d_terrain::ground`. The catalogue is
 //! compiled in from `data/peaks.geojson`, so the Vercel build does not grow a
 //! second step.
 
@@ -12,9 +13,12 @@ use std::rc::Rc;
 use futures_util::future::join_all;
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
-    anchor_metres, build_mesh, decode_u16_le, key_closes_card, occluded_by_ridge, panel_rect,
-    peak_card, peaks_from_geojson, select_tiles, LabelInput, LabelLayout, Peak, QuadtreeLayout,
-    Tier, TileId, TileIndex, ENCODING_U16_DECIMETERS, FORMAT_NAME, FORMAT_VERSION,
+    anchor_metres, apply_mode_command, build_mesh, clamp_ground_pitch, decode_u16_le,
+    ground_height, ground_hud_lines, is_walk_key, key_closes_card, mode_command, occluded_by_ridge,
+    panel_rect, peak_card, peaks_from_geojson, select_tiles, slope_at, walk_step, AreaBounds,
+    CameraMode, EyeFollower, LabelInput, LabelLayout, ModeCommand, Peak, QuadtreeLayout, Tier,
+    TileId, TileIndex, WalkKeys, ENCODING_U16_DECIMETERS, EYE_HEIGHT_M, FLIGHT_LIFT_M,
+    FLIGHT_RETURN_PITCH_DEG, FORMAT_NAME, FORMAT_VERSION, GROUND_FOV_DEG,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -28,6 +32,14 @@ const PEAKS_GEOJSON: &str = include_str!("../../../data/peaks.geojson");
 
 const LOD_SPLIT: f64 = 4.0;
 const EYE_CLEARANCE_M: f32 = 25.0;
+const FLIGHT_FOV_DEG: f32 = 55.0;
+const MAX_FLIGHT_ALTITUDE_M: f32 = 7_000.0;
+/// Flight → ground: descent onto the terrain under the camera.
+const LANDING_S: f32 = 1.5;
+/// Ground → flight: vertical lift to `FLIGHT_LIFT_M` above the ground.
+const TAKE_OFF_S: f32 = 1.2;
+/// Mouse look under pointer lock, degrees per pixel.
+const LOOK_DEG_PER_PX: f32 = 0.12;
 
 #[derive(Clone, Copy)]
 struct Camera {
@@ -62,14 +74,33 @@ struct App {
     press_x: f32,
     press_y: f32,
     flight: Option<SummitFlight>,
+    mode: CameraMode,
+    pending_mode: Option<ModeCommand>,
+    bounds: AreaBounds,
+    eye: EyeFollower,
+    /// Walker position in f64 local metres (X east, Y north). The f32 camera
+    /// would round a 2 cm step at 9 km from the origin.
+    walker: Option<(f64, f64)>,
+    refused_deg: Option<f32>,
 }
 
+/// Animated camera move: a summit flight from search, or a mode change.
 #[derive(Clone, Copy)]
 struct SummitFlight {
     from: Camera,
     to: Camera,
     elapsed: f32,
     duration: f32,
+    kind: FlightKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FlightKind {
+    /// Flight to a summit. Any flight input interrupts it.
+    Summit,
+    /// Landing or take-off between Vol and Au sol. Not interruptible; the
+    /// camera is kept above the terrain throughout.
+    Mode,
 }
 
 pub async fn run() {
@@ -100,6 +131,7 @@ async fn boot() -> Result<(), String> {
         return Err(format!("unsupported height encoding {}", index.encoding));
     }
     let layout = index.layout();
+    let bounds = AreaBounds::for_layout(&layout, index.bounds_wgs84);
     let (heights, meshes) = load_tiles(&gpu, &layout, index.samples).await?;
     let mut home = initial_camera(&layout);
     if let Some(posed) = camera_from_hash(&layout) {
@@ -113,12 +145,14 @@ async fn boot() -> Result<(), String> {
         .collect();
     let reference = f64::from((index.elevation_min_m + index.elevation_max_m) * 0.5);
     set_status(&format!(
-        "Maladeta · {:.0}–{:.0} m · drag to look · WASD to fly · search or click a summit · H reset",
+        "Maladeta · {:.0}–{:.0} m · drag to look · WASD to fly · G to walk · search or click a summit · H reset",
         index.elevation_min_m, index.elevation_max_m
     ));
     if let Some(document) = web_sys::window().and_then(|window| window.document()) {
         overlay::wire(&document);
         overlay::wire_search(&document, &peaks);
+        overlay::wire_mode_switch(&document);
+        overlay::sync_mode(CameraMode::Flight);
     }
     let app = App {
         canvas,
@@ -145,6 +179,12 @@ async fn boot() -> Result<(), String> {
         press_x: 0.0,
         press_y: 0.0,
         flight: None,
+        mode: CameraMode::Flight,
+        pending_mode: None,
+        bounds,
+        eye: EyeFollower::new(),
+        walker: None,
+        refused_deg: None,
     };
     start_loop(app);
     Ok(())
@@ -157,7 +197,7 @@ fn initial_camera(layout: &QuadtreeLayout) -> Camera {
         position: Vec3::new(x as f32, 4_100.0, z as f32),
         heading_deg: 185.0,
         pitch_deg: -10.0,
-        fov_y_deg: 55.0,
+        fov_y_deg: FLIGHT_FOV_DEG,
     }
 }
 
@@ -178,7 +218,7 @@ fn camera_from_hash(layout: &QuadtreeLayout) -> Option<Camera> {
         position: Vec3::new(x as f32, height, z as f32),
         heading_deg: heading,
         pitch_deg: pitch,
-        fov_y_deg: 55.0,
+        fov_y_deg: FLIGHT_FOV_DEG,
     })
 }
 
@@ -238,12 +278,19 @@ fn listen(state: &Rc<RefCell<App>>) {
 
     let keys = state.clone();
     let keydown = Closure::wrap(Box::new(move |event: KeyboardEvent| {
-        // Letters typed in the search field must not fly the camera. Outside
-        // that field, flight keys stay on KeyboardEvent.code.
-        if overlay::keyboard_in_search(&event) {
+        // Letters typed in the search field (or any other text field) must
+        // not move the camera. Outside it, keys stay on KeyboardEvent.code.
+        if overlay::keyboard_in_text_field(&event) {
             return;
         }
         let code = event.code();
+        if let Some(command) = mode_command(&code) {
+            if !event.repeat() && !event.ctrl_key() && !event.meta_key() && !event.alt_key() {
+                event.prevent_default();
+                keys.borrow_mut().pending_mode = Some(command);
+            }
+            return;
+        }
         if key_closes_card(&code) {
             event.prevent_default();
             if keys.borrow().label_layout.selected().is_some() {
@@ -266,12 +313,40 @@ fn listen(state: &Rc<RefCell<App>>) {
     let _ = window.add_event_listener_with_callback("keyup", keyup.as_ref().unchecked_ref());
     keyup.forget();
 
+    // A key released while the tab is in the background never sends keyup.
+    let keys = state.clone();
+    let blur = Closure::wrap(Box::new(move |_event: web_sys::Event| {
+        keys.borrow_mut().keys.clear();
+    }) as Box<dyn FnMut(_)>);
+    let _ = window.add_event_listener_with_callback("blur", blur.as_ref().unchecked_ref());
+    blur.forget();
+
+    if let Some(document) = window.document() {
+        let lock_canvas = canvas.clone();
+        let lock = Closure::wrap(Box::new(move |_event: web_sys::Event| {
+            let locked = overlay::pointer_locked_to(&lock_canvas);
+            if let Some(body) = web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.body())
+            {
+                let _ = body.set_attribute("data-pointer", if locked { "locked" } else { "free" });
+            }
+        }) as Box<dyn FnMut(_)>);
+        let _ = document
+            .add_event_listener_with_callback("pointerlockchange", lock.as_ref().unchecked_ref());
+        lock.forget();
+    }
+
     let pointer = state.clone();
     let down = Closure::wrap(Box::new(move |event: PointerEvent| {
         if event.button() != 0 {
             return;
         }
         let mut app = pointer.borrow_mut();
+        if app.mode == CameraMode::Ground && !overlay::pointer_locked_to(&app.canvas) {
+            // Mouse look on foot: capture the pointer. Escape releases it.
+            app.canvas.request_pointer_lock();
+        }
         app.dragging = true;
         app.pointer_moved = false;
         app.press_x = event.client_x() as f32;
@@ -286,6 +361,12 @@ fn listen(state: &Rc<RefCell<App>>) {
     let pointer = state.clone();
     let move_cb = Closure::wrap(Box::new(move |event: PointerEvent| {
         let mut app = pointer.borrow_mut();
+        if overlay::pointer_locked_to(&app.canvas) {
+            let dx = event.movement_x() as f32;
+            let dy = event.movement_y() as f32;
+            app.look(dx * LOOK_DEG_PER_PX, dy * LOOK_DEG_PER_PX);
+            return;
+        }
         if !app.dragging {
             return;
         }
@@ -298,8 +379,7 @@ fn listen(state: &Rc<RefCell<App>>) {
         if (x - app.press_x).hypot(y - app.press_y) > 5.0 {
             app.pointer_moved = true;
         }
-        app.camera.heading_deg -= dx * 0.12;
-        app.camera.pitch_deg = (app.camera.pitch_deg - dy * 0.10).clamp(-85.0, 80.0);
+        app.look(dx * 0.12, dy * 0.10);
     }) as Box<dyn FnMut(_)>);
     let _ =
         canvas.add_event_listener_with_callback("pointermove", move_cb.as_ref().unchecked_ref());
@@ -309,10 +389,15 @@ fn listen(state: &Rc<RefCell<App>>) {
     let up = Closure::wrap(Box::new(move |event: PointerEvent| {
         let mut app = pointer.borrow_mut();
         let moved = app.pointer_moved;
+        let walking = app.mode == CameraMode::Ground;
         app.dragging = false;
         app.pointer_moved = false;
         drop(app);
+        // On foot a click on the terrain captures the pointer; it does not
+        // close the card. Escape still does.
         if !moved
+            && !walking
+            && !overlay::pointer_on_mode_ui(&event)
             && !overlay::pointer_on_label(&event)
             && !overlay::pointer_on_card(&event)
             && !overlay::pointer_on_search(&event)
@@ -326,7 +411,10 @@ fn listen(state: &Rc<RefCell<App>>) {
     let wheel_state = state.clone();
     let wheel = Closure::wrap(Box::new(move |event: WheelEvent| {
         event.prevent_default();
-        wheel_state.borrow_mut().wheel += event.delta_y() as f32;
+        let mut app = wheel_state.borrow_mut();
+        if app.mode == CameraMode::Flight {
+            app.wheel += event.delta_y() as f32;
+        }
     }) as Box<dyn FnMut(_)>);
     let options = web_sys::AddEventListenerOptions::new();
     options.set_passive(false);
@@ -343,11 +431,28 @@ impl App {
         let dt = ((time_ms - self.last_time) / 1000.0).clamp(0.0, 0.1) as f32;
         self.last_time = time_ms;
         self.resize_if_needed();
+        if let Some(command) = self.pending_mode.take() {
+            self.switch_mode(apply_mode_command(self.mode, command));
+        }
+        if let Some(mode) = overlay::take_mode_request() {
+            self.switch_mode(mode);
+        }
         if let Some(id) = overlay::take_fly() {
             self.start_summit_flight(id);
         }
         self.advance_summit_flight(dt);
-        self.fly(dt);
+        let changing_mode = self
+            .flight
+            .is_some_and(|flight| flight.kind == FlightKind::Mode);
+        if !changing_mode {
+            match self.mode {
+                CameraMode::Flight => self.fly(dt),
+                CameraMode::Ground => self.walk(dt),
+            }
+        }
+        if self.mode == CameraMode::Ground {
+            self.update_ground_hud();
+        }
         let aspect = self.gpu_aspect();
         let ground = self.ground_at(self.camera.position.x, self.camera.position.z);
         let (view_proj, inv_view_proj) = self.camera.matrices(aspect, ground);
@@ -421,11 +526,16 @@ impl App {
         let summit = Vec3::new(east as f32, anchor, north as f32);
         let to = viewpoint_for(summit);
         let distance = self.camera.position.distance(to.position);
+        // A summit chosen on foot is flown to: the viewpoint is in the air.
+        if self.mode == CameraMode::Ground {
+            self.set_mode(CameraMode::Flight);
+        }
         self.flight = Some(SummitFlight {
             from: self.camera,
             to,
             elapsed: 0.0,
             duration: (distance / 1_200.0).clamp(1.15, 3.4),
+            kind: FlightKind::Summit,
         });
         set_fly_state("going");
     }
@@ -439,25 +549,189 @@ impl App {
             set_fly_state("idle");
             return;
         }
-        let (from, to, eased, done) = {
+        let (from, to, eased, done, kind) = {
             let flight = self.flight.as_mut().expect("flight");
             flight.elapsed += dt;
             let t = (flight.elapsed / flight.duration).min(1.0);
             let eased = t * t * (3.0 - 2.0 * t);
-            (flight.from, flight.to, eased, t >= 1.0)
+            (flight.from, flight.to, eased, t >= 1.0, flight.kind)
         };
         self.camera.position = from.position.lerp(to.position, eased);
         self.camera.heading_deg = lerp_deg(from.heading_deg, to.heading_deg, eased);
         self.camera.pitch_deg = from.pitch_deg + (to.pitch_deg - from.pitch_deg) * eased;
+        self.camera.fov_y_deg = from.fov_y_deg + (to.fov_y_deg - from.fov_y_deg) * eased;
         if done {
             self.camera = to;
             self.flight = None;
-            set_fly_state("done");
+        }
+        match kind {
+            FlightKind::Summit if done => set_fly_state("done"),
+            FlightKind::Summit => {}
+            FlightKind::Mode => {
+                // The straight line may graze a slope: never below the eye.
+                let floor =
+                    self.walk_ground(self.camera.position.x, self.camera.position.z) + EYE_HEIGHT_M;
+                self.camera.position.y = self.camera.position.y.max(floor);
+            }
         }
     }
 
     fn flight_interrupted(&self) -> bool {
-        self.dragging || self.wheel.abs() > 0.0 || self.keys.iter().any(|code| is_flight_key(code))
+        let summit = self
+            .flight
+            .is_some_and(|flight| flight.kind == FlightKind::Summit);
+        summit
+            && (self.dragging
+                || self.wheel.abs() > 0.0
+                || self.keys.iter().any(|code| is_flight_key(code)))
+    }
+
+    /// Yaw and pitch from a mouse delta, in degrees. Pitch limits depend on
+    /// the mode: flight keeps its −85…80°, on foot ±85°.
+    fn look(&mut self, yaw_deg: f32, pitch_deg: f32) {
+        self.camera.heading_deg -= yaw_deg;
+        let pitch = self.camera.pitch_deg - pitch_deg;
+        self.camera.pitch_deg = match self.mode {
+            CameraMode::Flight => pitch.clamp(-85.0, 80.0),
+            CameraMode::Ground => clamp_ground_pitch(pitch),
+        };
+    }
+
+    /// Records the mode and mirrors it into the page.
+    fn set_mode(&mut self, mode: CameraMode) {
+        self.mode = mode;
+        if mode == CameraMode::Flight {
+            overlay::release_pointer_lock();
+            self.walker = None;
+            self.refused_deg = None;
+        }
+        overlay::sync_mode(mode);
+    }
+
+    /// Flight → ground lands on the terrain under the camera (clamped into
+    /// the tileset box), pitch level, field of view 70°. Ground → flight lifts
+    /// straight up to 300 m above the ground, pitch −20°, field of view 55°.
+    fn switch_mode(&mut self, target: CameraMode) {
+        let busy = self
+            .flight
+            .is_some_and(|flight| flight.kind == FlightKind::Mode);
+        if target == self.mode && !busy {
+            return;
+        }
+        if self
+            .flight
+            .is_some_and(|flight| flight.kind == FlightKind::Summit)
+        {
+            set_fly_state("idle");
+        }
+        let position = self.camera.position;
+        let to = match target {
+            CameraMode::Ground => {
+                let (x, z) = self
+                    .bounds
+                    .clamp(f64::from(position.x), f64::from(position.z));
+                let ground = self.walk_ground(x as f32, z as f32);
+                self.eye.reset();
+                self.walker = Some((x, z));
+                Camera {
+                    position: Vec3::new(x as f32, ground + EYE_HEIGHT_M, z as f32),
+                    heading_deg: self.camera.heading_deg,
+                    pitch_deg: 0.0,
+                    fov_y_deg: GROUND_FOV_DEG,
+                }
+            }
+            CameraMode::Flight => {
+                let ground = self.walk_ground(position.x, position.z);
+                let y = (ground + FLIGHT_LIFT_M)
+                    .max(position.y)
+                    .min(MAX_FLIGHT_ALTITUDE_M);
+                Camera {
+                    position: Vec3::new(position.x, y, position.z),
+                    heading_deg: self.camera.heading_deg,
+                    pitch_deg: FLIGHT_RETURN_PITCH_DEG,
+                    fov_y_deg: FLIGHT_FOV_DEG,
+                }
+            }
+        };
+        let duration = match target {
+            CameraMode::Ground => LANDING_S,
+            CameraMode::Flight => TAKE_OFF_S,
+        };
+        self.set_mode(target);
+        self.flight = Some(SummitFlight {
+            from: self.camera,
+            to,
+            elapsed: 0.0,
+            duration,
+            kind: FlightKind::Mode,
+        });
+    }
+
+    /// Ground under `(x, z)` for walking: finest loaded tile, nodata posts
+    /// skipped, then the last ground the walker stood on, then the DEM minimum.
+    fn walk_ground(&self, x: f32, z: f32) -> f32 {
+        let sampled = ground_height(&self.layout, &self.heights, f64::from(x), f64::from(z));
+        self.eye.resolve_ground(sampled, self.elevation_min)
+    }
+
+    fn walk(&mut self, dt: f32) {
+        if self.keys.contains("KeyH") {
+            // Opening view is a flight pose.
+            self.set_mode(CameraMode::Flight);
+            self.camera = self.home;
+            return;
+        }
+        let keys = WalkKeys::from_codes(self.keys.iter().map(String::as_str));
+        let (x, z) = match self.walker {
+            Some((x, z))
+                if (x as f32 - self.camera.position.x).abs() < 0.05
+                    && (z as f32 - self.camera.position.z).abs() < 0.05 =>
+            {
+                (x, z)
+            }
+            _ => (
+                f64::from(self.camera.position.x),
+                f64::from(self.camera.position.z),
+            ),
+        };
+        let layout = &self.layout;
+        let heights = &self.heights;
+        let sample = |sx: f64, sy: f64| ground_height(layout, heights, sx, sy);
+        let step = walk_step(
+            x,
+            z,
+            keys,
+            self.camera.heading_deg,
+            dt,
+            &self.bounds,
+            sample,
+        );
+        self.refused_deg = step.refused_deg;
+        self.walker = Some((step.x, step.y));
+        let eye = self
+            .eye
+            .update(sample(step.x, step.y), self.elevation_min, dt);
+        self.camera.position = Vec3::new(step.x as f32, eye, step.y as f32);
+        self.camera.pitch_deg = clamp_ground_pitch(self.camera.pitch_deg);
+        self.camera.fov_y_deg = GROUND_FOV_DEG;
+        self.wheel = 0.0;
+    }
+
+    /// Position, ground altitude, slope and pace, also during the landing.
+    fn update_ground_hud(&self) {
+        let (x, z) = self.walker.unwrap_or((
+            f64::from(self.camera.position.x),
+            f64::from(self.camera.position.z),
+        ));
+        let layout = &self.layout;
+        let heights = &self.heights;
+        let sample = |sx: f64, sy: f64| ground_height(layout, heights, sx, sy);
+        let (lon, lat) = layout.projection.to_wgs84(x, z);
+        let slope = slope_at(x, z, self.camera.heading_deg, sample);
+        let ground = self.eye.resolve_ground(sample(x, z), self.elevation_min);
+        let run = WalkKeys::from_codes(self.keys.iter().map(String::as_str)).run;
+        let lines = ground_hud_lines(lon, lat, ground, slope, run, self.refused_deg);
+        overlay::sync_hud(&lines);
     }
 
     fn fly(&mut self, dt: f32) {
@@ -513,8 +787,8 @@ impl App {
         if self.camera.position.y < floor {
             self.camera.position.y = floor;
         }
-        if self.camera.position.y > 7_000.0 {
-            self.camera.position.y = 7_000.0;
+        if self.camera.position.y > MAX_FLIGHT_ALTITUDE_M {
+            self.camera.position.y = MAX_FLIGHT_ALTITUDE_M;
         }
     }
 
@@ -744,7 +1018,7 @@ fn viewpoint_for(summit: Vec3) -> Camera {
         position: eye,
         heading_deg: heading,
         pitch_deg: pitch,
-        fov_y_deg: 55.0,
+        fov_y_deg: FLIGHT_FOV_DEG,
     }
 }
 
@@ -768,20 +1042,21 @@ fn set_fly_state(state: &str) {
 }
 
 fn is_flight_key(code: &str) -> bool {
-    matches!(
-        code,
-        "KeyW"
-            | "KeyA"
-            | "KeyS"
-            | "KeyD"
-            | "KeyQ"
-            | "KeyE"
-            | "KeyC"
-            | "KeyH"
-            | "Space"
-            | "ArrowUp"
-            | "ArrowDown"
-            | "ArrowLeft"
-            | "ArrowRight"
-    )
+    is_walk_key(code)
+        || matches!(
+            code,
+            "KeyW"
+                | "KeyA"
+                | "KeyS"
+                | "KeyD"
+                | "KeyQ"
+                | "KeyE"
+                | "KeyC"
+                | "KeyH"
+                | "Space"
+                | "ArrowUp"
+                | "ArrowDown"
+                | "ArrowLeft"
+                | "ArrowRight"
+        )
 }

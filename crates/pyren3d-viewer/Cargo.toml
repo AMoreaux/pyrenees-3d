@@ -37,6 +37,7 @@ web-sys = { version = "0.3", features = [
     "Location",
     "MouseEvent",
     "Node",
+    "NodeList",
     "Performance",
     "PointerEvent",
     "Response",

@@ -7,14 +7,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use pyren3d_terrain::{
-    altitude_tooltip, card_markup, peak_card, search_peaks, LabelMode, LeaderStyle, Peak,
-    PlacedLabel,
+    altitude_tooltip, card_markup, is_text_entry, peak_card, search_peaks, CameraMode, LabelMode,
+    LeaderStyle, Peak, PlacedLabel,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{
-    CustomEvent, CustomEventInit, Document, Element, Event, HtmlInputElement, KeyboardEvent,
-    MouseEvent,
+    CustomEvent, CustomEventInit, Document, Element, Event, HtmlElement, HtmlInputElement,
+    KeyboardEvent, MouseEvent,
 };
 
 struct Ui {
@@ -29,6 +29,8 @@ thread_local! {
     static SELECTED_JSON: RefCell<String> = RefCell::new(String::from("{\"id\":null}"));
     static SEARCH_PEAKS: RefCell<Vec<Peak>> = const { RefCell::new(Vec::new()) };
     static SEARCH_HL: Cell<usize> = const { Cell::new(0) };
+    static MODE_REQUEST: Cell<Option<CameraMode>> = const { Cell::new(None) };
+    static HUD_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 pub fn selected_json() -> String {
@@ -172,11 +174,136 @@ pub fn wire_search(document: &Document, peaks: &[Peak]) {
     paint_search();
 }
 
-pub fn keyboard_in_search(event: &KeyboardEvent) -> bool {
+/// Keys typed into the summit search, or any other input, textarea, select,
+/// or editable element. Camera shortcuts ignore them.
+pub fn keyboard_in_text_field(event: &KeyboardEvent) -> bool {
+    let Some(el) = event
+        .target()
+        .and_then(|target| target.dyn_into::<Element>().ok())
+    else {
+        return false;
+    };
+    let editable = el
+        .dyn_ref::<HtmlElement>()
+        .is_some_and(|html| html.is_content_editable());
+    is_text_entry(&el.tag_name(), editable) || ancestor_id(&el, "summit-search")
+}
+
+/// The Vol | Au sol pill and the ground HUD.
+pub fn pointer_on_mode_ui(event: &web_sys::PointerEvent) -> bool {
     event
         .target()
         .and_then(|target| target.dyn_into::<Element>().ok())
-        .is_some_and(|el| ancestor_id(&el, "summit-search"))
+        .is_some_and(|el| ancestor_id(&el, "mode-switch") || ancestor_id(&el, "ground-hud"))
+}
+
+/// Mode asked for by a click on the pill, consumed by the next frame.
+pub fn take_mode_request() -> Option<CameraMode> {
+    MODE_REQUEST.with(Cell::take)
+}
+
+/// Clicks on `#mode-switch` buttons request their `data-mode`.
+pub fn wire_mode_switch(document: &Document) {
+    let Some(host) = document.get_element_by_id("mode-switch") else {
+        return;
+    };
+    let click = Closure::<dyn FnMut(MouseEvent)>::new(|event: MouseEvent| {
+        let Some(button) = event
+            .target()
+            .and_then(|target| target.dyn_into::<Element>().ok())
+            .and_then(|el| el.closest("[data-mode]").ok().flatten())
+        else {
+            return;
+        };
+        event.prevent_default();
+        event.stop_propagation();
+        if let Some(mode) = button
+            .get_attribute("data-mode")
+            .and_then(|text| CameraMode::parse(&text))
+        {
+            MODE_REQUEST.with(|cell| cell.set(Some(mode)));
+        }
+        // A mouse click should not leave focus on the button: Space and
+        // Enter would press it again instead of reaching the camera.
+        if event.detail() > 0 {
+            if let Some(html) = button.dyn_ref::<HtmlElement>() {
+                let _ = html.blur();
+            }
+        }
+    });
+    let _ = host.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
+    click.forget();
+}
+
+/// Mirrors the camera mode into `body[data-mode]`, the pill and the HUD.
+pub fn sync_mode(mode: CameraMode) {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    if let Some(body) = document.body() {
+        let _ = body.set_attribute("data-mode", mode.as_str());
+    }
+    if let Ok(buttons) = document.query_selector_all("#mode-switch [data-mode]") {
+        for index in 0..buttons.length() {
+            let Some(button) = buttons
+                .item(index)
+                .and_then(|node| node.dyn_into::<Element>().ok())
+            else {
+                continue;
+            };
+            let on = button.get_attribute("data-mode").as_deref() == Some(mode.as_str());
+            let _ = button.set_attribute("aria-pressed", if on { "true" } else { "false" });
+        }
+    }
+    if let Some(hud) = document.get_element_by_id("ground-hud") {
+        if mode == CameraMode::Ground {
+            let _ = hud.remove_attribute("hidden");
+        } else {
+            let _ = hud.set_attribute("hidden", "");
+            HUD_TEXT.with(|slot| slot.borrow_mut().clear());
+        }
+    }
+}
+
+/// Writes the ground HUD lines, only when they change.
+pub fn sync_hud(lines: &[String; 3]) {
+    let joined = lines.join("\n");
+    let changed = HUD_TEXT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if *slot == joined {
+            false
+        } else {
+            *slot = joined;
+            true
+        }
+    });
+    if !changed {
+        return;
+    }
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    for (index, line) in lines.iter().enumerate() {
+        if let Some(el) = document.get_element_by_id(&format!("ground-line-{}", index + 1)) {
+            el.set_text_content(Some(line));
+        }
+    }
+}
+
+/// Element that holds the pointer lock, if any.
+pub fn pointer_locked_to(element: &Element) -> bool {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.pointer_lock_element())
+        .is_some_and(|locked| &locked == element)
+}
+
+pub fn release_pointer_lock() {
+    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+        if document.pointer_lock_element().is_some() {
+            document.exit_pointer_lock();
+        }
+    }
 }
 
 pub fn pointer_on_search(event: &web_sys::PointerEvent) -> bool {
