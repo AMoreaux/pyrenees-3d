@@ -118,8 +118,12 @@ The GeoTIFF integration test runs only when `PYREN3D_DEM` points at the N42 E000
 PYREN3D_DEM=/path/to/Copernicus_DSM_COG_10_N42_00_E000_00_DEM.tif cargo test -p pyren3d-dem --lib
 ```
 
+## Summits
+
+Summit labels are drawn over this terrain. The official Spanish name comes first, with the UIAA altitude, and the local Aragonese or Catalan name underneath. The catalogue and the name overrides are in `data/ALTITUDES.md`. The marker sits on the heightfield (the highest sample within 45 m of the OSM point, plus 4 m), not at the official altitude. A ridge between the camera and that anchor ghosts a tier-A label and hides a tier-C one. Clicking a marker or its label dispatches `pyren3d-peak-selected` on `window`, updates `selectedPeak()`, and opens the summit card. The selected label turns orange (`#FF7A3D`, ink `#1A1206`) and the terrain draws an orange ring at the summit.
+
+The card is the glass panel on the right. The title is the official Spanish name, with the local name underneath when it differs. The large figure is the UIAA altitude. The OSM `ele` and the gap between the two, in metres, sit under it. Each figure names its source (the December 1995 UIAA bulletin, or the OpenStreetMap `ele` tag), and the OSM node links to openstreetmap.org. Escape (`KeyboardEvent.code`), the close button, or a click on empty terrain closes the card and leaves the camera where it is. Clicking another summit switches the card. Flight keys keep working while it is open. The empty photos slot is where a later story will attach pictures of that summit.
+
 ## Not in this pass
 
-The peak card, ground walking, browser-stored photos, GPX draping, and the designed HUD come later. Ground speed, when that mode arrives, is 1.4 m/s with Shift to speed up.
-
-Summit labels are drawn over this terrain. The official Spanish name comes first, with the UIAA altitude, and the local Aragonese or Catalan name underneath. The catalogue and the name overrides are in `data/ALTITUDES.md`. The marker sits on the heightfield (the highest sample within 45 m of the OSM point, plus 4 m), not at the official altitude. A ridge between the camera and that anchor ghosts a tier-A label and hides a tier-C one. Clicking a label dispatches `pyren3d-peak-selected` on `window` and updates `selectedPeak()`; the card itself is not built.
+Ground walking, browser-stored photos, GPX draping, and the designed HUD come later. Ground speed, when that mode arrives, is 1.4 m/s with Shift to speed up.

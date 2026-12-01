@@ -207,3 +207,6 @@
 }
 
 .row:hover .tip { display: inline-block; }
+
+/* The open card already shows both altitudes. Keep the selected pill readable. */
+.row.selected .tip { display: none; }

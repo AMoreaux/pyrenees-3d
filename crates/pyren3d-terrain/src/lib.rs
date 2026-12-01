@@ -3,6 +3,7 @@
 //! The native CLI writes this format. The wasm viewer reads it. Neither side
 //! owns a second copy of the projection, the tile indexing, or the mesh build.
 
+mod card;
 mod encoding;
 mod labels;
 mod lod;
@@ -14,6 +15,10 @@ mod quadtree;
 mod raster;
 mod tileindex;
 
+pub use card::{
+    card_markup, key_closes_card, panel_rect, peak_card, Figure, PeakCard, OSM_ELE_SOURCE,
+    OSM_NODE_SOURCE, PANEL_MARGIN_PX, PANEL_WIDTH_PX, UIAA_SOURCE,
+};
 pub use encoding::{decode_u16_le, encode_u16_le, meters_to_u16, u16_to_meters, NODATA_U16};
 pub use labels::{
     altitude_tooltip, format_distance_km, visibility, LabelInput, LabelLayout, LabelMember,
