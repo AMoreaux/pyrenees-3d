@@ -14,7 +14,7 @@ was decided about heights, and how to rebuild it.
 | Coverage | `CoverageId=Elevacion4258_5`, `format=image/tiff` |
 | Capabilities | `https://servicios.idee.es/wcs-inspire/mdt?request=GetCapabilities&service=WCS&version=2.0.1` |
 | Raster | signed 16-bit integer metres, tagged EPSG:4326 (the coverage name says ETRS89 / 4258; horizontally the two agree to centimetres and no shift is applied) |
-| Grid | about 0.000045° (4.5045e-05°, 5.00 m of latitude) |
+| Grid | 1/22 200° (4.5045…e-05°, 5.00 m of latitude at 111 km/°). `wcs-plan` snaps subsets to this grid so strips share pixel edges |
 | MTN50 sheets | 180 « Benasque » (32-09), E 0°28′45″–0°48′45″ / N 42°30′–42°40′; 148 « Vielha » (32-08), same longitudes, N 42°40′–42°50′ (the fringe north of 42.667°) |
 | Official sheet files | `PNOA_MDT05_ETRS89_HU31_0180_LID.TIF` and `…_0148_LID.TIF` at <https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt05-primera-cobertura>. They are UTM 31N, which the CLI refuses (it reads geographic rasters). The WCS was used instead because it needs no account |
 | Licence | Orden FOM/2807/2015, IGN data policy (<https://www.ign.es/web/ign/portal/politica-datos>): compatible with CC-BY 4.0, attribution required, « Obra derivada de » for a derived work |
@@ -22,9 +22,12 @@ was decided about heights, and how to rebuild it.
 
 The WCS refuses a raster wider or taller than 4096 px. The box 0.50–0.73° E,
 42.57–42.71° N is 5 106 × 3 108 px, so it is fetched in two longitude strips
-that overlap by 0.005° (111 columns). The overlap is pixel-identical (largest
-difference 0 m), and the CLI joins the strips in memory. The planning is
-`pyren3d-dem wcs-plan`; the download is `scripts/fetch-mdt05.sh`.
+that overlap by 0.005° (111 columns). Subset edges are snapped to the native
+grid (an odd overlap is split 55 / 56 px, never on a half-pixel); otherwise
+the service stretches each strip and they will not join. The overlap is
+pixel-identical (largest difference 0 m), and the CLI joins the strips in
+memory. The planning is `pyren3d-dem wcs-plan`; the download is
+`scripts/fetch-mdt05.sh`.
 
 ## Rebuild
 
