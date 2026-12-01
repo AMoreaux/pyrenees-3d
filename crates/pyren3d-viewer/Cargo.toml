@@ -1,0 +1,41 @@
+[package]
+name = "pyren3d-viewer"
+description = "WebGL2 viewer for the Maladeta massif"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyren3d-dem = { path = "../pyren3d-dem" }
+glam = "0.29"
+bytemuck = { version = "1.16", features = ["derive"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.100"
+wasm-bindgen-futures = "=0.4.50"
+console_error_panic_hook = "0.1.7"
+js-sys = "=0.3.77"
+web-sys = { version = "=0.3.77", features = [
+    "Window",
+    "Document",
+    "Element",
+    "HtmlElement",
+    "HtmlCanvasElement",
+    "Node",
+    "EventTarget",
+    "Event",
+    "MouseEvent",
+    "CustomEvent",
+    "CustomEventInit",
+    "Location",
+    "Performance",
+    "DomTokenList",
+    "CssStyleDeclaration",
+    "console",
+] }
+wgpu = { version = "=23.0.1", default-features = false, features = ["webgl", "wgsl"] }
+winit = "=0.29.15"

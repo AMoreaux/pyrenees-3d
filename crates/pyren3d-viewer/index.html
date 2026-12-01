@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pyrénées 3D — Maladeta</title>
+    <link data-trunk rel="css" href="style.css" />
+    <link data-trunk rel="copy-dir" href="assets" data-target-path="assets" />
+    <link data-trunk rel="rust" data-wasm-opt="z" />
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="terrain"></canvas>
+      <svg id="leaders" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div id="labels"></div>
+      <p id="credits">
+        Copernicus WorldDEM-30 © DLR e.V. (2010–2014) et Airbus Defence and Space GmbH (2014–2018)
+        · sommets © les contributeurs d’OpenStreetMap (ODbL)
+        · altitudes catalogue UIAA 1995
+      </p>
+      <div id="fallback" hidden>
+        <div class="panel">
+          <p>WebGL2 est indisponible.</p>
+          <p class="reason">Mettez le navigateur à jour pour voir le massif de la Maladeta.</p>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

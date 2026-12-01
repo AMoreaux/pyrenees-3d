@@ -1,0 +1,17 @@
+[package]
+name = "pyren3d-dem"
+description = "Maladeta heightmap quadtree and peak catalogue for Pyrénées 3D"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "pyren3d-dem"
+path = "src/main.rs"
+
+[dependencies]
+glam = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiff = "0.9"
