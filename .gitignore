@@ -3,3 +3,4 @@ data/
 crates/pyren3d-viewer/dist
 *.wasm
 .DS_Store
+.vercel/
