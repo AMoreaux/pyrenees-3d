@@ -42,6 +42,94 @@ pub const FLIGHT_RETURN_PITCH_DEG: f32 = -20.0;
 /// about 18 m, so 10 m either side spans the local cell.
 const SLOPE_PROBE_M: f64 = 10.0;
 
+/// Landing is refused on slopes at or above this, degrees.
+pub const LANDING_MAX_SLOPE_DEG: f32 = 22.0;
+/// Default landing spot: Plan de la Besurta (about 1900 m, nearly flat),
+/// the spot used in the Designer spec for the ground screen.
+pub const DEFAULT_LANDING_LON: f64 = 0.6499;
+pub const DEFAULT_LANDING_LAT: f64 = 42.6788;
+/// Summit the default landing faces (Aneto).
+pub const DEFAULT_FACING_LON: f64 = 0.65665;
+pub const DEFAULT_FACING_LAT: f64 = 42.63115;
+/// Search for a gentle cell around the default spot: ring spacing and reach.
+const LANDING_SEARCH_STEP_M: f64 = 30.0;
+const LANDING_SEARCH_MAX_M: f64 = 3000.0;
+
+/// Where flight → ground puts the walker.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Landing {
+    pub x: f64,
+    pub y: f64,
+    /// `Some` when the default spot was used: face this heading (degrees).
+    pub heading_deg: Option<f32>,
+}
+
+/// Heading (0° north, 90° east) from `from` to `to`, local metres.
+pub fn heading_towards(from: (f64, f64), to: (f64, f64)) -> f32 {
+    let deg = (to.0 - from.0).atan2(to.1 - from.1).to_degrees();
+    deg.rem_euclid(360.0) as f32
+}
+
+fn is_walkable(x: f64, y: f64, sample: &impl Fn(f64, f64) -> Option<f32>) -> bool {
+    slope_at(x, y, 0.0, sample).is_some_and(|reading| reading.slope_deg < LANDING_MAX_SLOPE_DEG)
+}
+
+/// Pick the landing spot. The camera's own ground point is used when it is
+/// inside `bounds` and gentle; otherwise the nearest gentle cell around
+/// `default` (searched in rings), facing `facing`.
+pub fn choose_landing(
+    camera: (f64, f64),
+    default: (f64, f64),
+    facing: (f64, f64),
+    bounds: &AreaBounds,
+    sample: impl Fn(f64, f64) -> Option<f32>,
+) -> Landing {
+    if camera.0.is_finite()
+        && camera.1.is_finite()
+        && bounds.contains(camera.0, camera.1)
+        && is_walkable(camera.0, camera.1, &sample)
+    {
+        return Landing {
+            x: camera.0,
+            y: camera.1,
+            heading_deg: None,
+        };
+    }
+    let (dx, dy) = bounds.clamp(default.0, default.1);
+    let mut spot = (dx, dy);
+    if !is_walkable(dx, dy, &sample) {
+        let rings = (LANDING_SEARCH_MAX_M / LANDING_SEARCH_STEP_M) as i32;
+        'search: for ring in 1..=rings {
+            let mut best: Option<(f64, f64, f64)> = None;
+            for j in -ring..=ring {
+                for i in -ring..=ring {
+                    if i.abs().max(j.abs()) != ring {
+                        continue;
+                    }
+                    let x = dx + f64::from(i) * LANDING_SEARCH_STEP_M;
+                    let y = dy + f64::from(j) * LANDING_SEARCH_STEP_M;
+                    if !bounds.contains(x, y) || !is_walkable(x, y, &sample) {
+                        continue;
+                    }
+                    let d = (x - dx).hypot(y - dy);
+                    if best.is_none_or(|(_, _, bd)| d < bd) {
+                        best = Some((x, y, d));
+                    }
+                }
+            }
+            if let Some((x, y, _)) = best {
+                spot = (x, y);
+                break 'search;
+            }
+        }
+    }
+    Landing {
+        x: spot.0,
+        y: spot.1,
+        heading_deg: Some(heading_towards(spot, facing)),
+    }
+}
+
 /// Camera mode. `Flight` is free flight (US-04), `Ground` walks (US-05).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CameraMode {
@@ -556,6 +644,74 @@ fn decimal_fr(value: f64, places: usize) -> String {
 mod tests {
     use super::*;
     use crate::encoding::{meters_to_u16, NODATA_U16};
+
+    fn landing_bounds() -> AreaBounds {
+        AreaBounds {
+            min_x: -5000.0,
+            max_x: 5000.0,
+            min_y: -5000.0,
+            max_y: 5000.0,
+        }
+    }
+
+    #[test]
+    fn landing_keeps_a_gentle_spot_inside_the_area() {
+        let l = choose_landing(
+            (100.0, 200.0),
+            (0.0, 0.0),
+            (0.0, 1000.0),
+            &landing_bounds(),
+            |_, _| Some(1500.0),
+        );
+        assert_eq!((l.x, l.y, l.heading_deg), (100.0, 200.0, None));
+    }
+
+    #[test]
+    fn landing_leaves_a_steep_or_outside_spot_for_the_default() {
+        // 45° slope towards the north for y > 1000, flat otherwise.
+        let sample = |_: f64, y: f64| Some(if y > 1000.0 { y as f32 } else { 1000.0 });
+        let steep = choose_landing(
+            (0.0, 3000.0),
+            (0.0, 0.0),
+            (1000.0, 0.0),
+            &landing_bounds(),
+            sample,
+        );
+        assert_eq!((steep.x, steep.y), (0.0, 0.0));
+        assert!((steep.heading_deg.unwrap() - 90.0).abs() < 1e-3);
+        let outside = choose_landing(
+            (9000.0, 0.0),
+            (0.0, 0.0),
+            (0.0, 1000.0),
+            &landing_bounds(),
+            |_, _| Some(1000.0),
+        );
+        assert_eq!((outside.x, outside.y), (0.0, 0.0));
+        assert!(outside.heading_deg.unwrap().abs() < 1e-3);
+    }
+
+    #[test]
+    fn landing_searches_for_the_nearest_gentle_cell_around_the_default() {
+        // Steep everywhere with |x| < 100 (45°), flat beyond.
+        let sample = |x: f64, _: f64| Some(if x.abs() < 100.0 { x as f32 } else { 1000.0 });
+        let l = choose_landing(
+            (50.0, 50.0),
+            (0.0, 0.0),
+            (0.0, 1000.0),
+            &landing_bounds(),
+            sample,
+        );
+        assert!(l.x.abs() >= 90.0 && l.x.abs() <= 150.0, "x {}", l.x);
+        assert!(l.heading_deg.is_some());
+    }
+
+    #[test]
+    fn heading_towards_uses_north_zero_east_ninety() {
+        assert!(heading_towards((0.0, 0.0), (0.0, 10.0)).abs() < 1e-4);
+        assert!((heading_towards((0.0, 0.0), (10.0, 0.0)) - 90.0).abs() < 1e-4);
+        assert!((heading_towards((0.0, 0.0), (0.0, -10.0)) - 180.0).abs() < 1e-4);
+        assert!((heading_towards((0.0, 0.0), (-10.0, 0.0)) - 270.0).abs() < 1e-4);
+    }
 
     fn flat(_: f64, _: f64) -> Option<f32> {
         Some(2_000.0)

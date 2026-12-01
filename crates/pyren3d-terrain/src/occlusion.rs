@@ -34,6 +34,9 @@ pub fn anchor_metres(
     best.map(|height| height + 4.0)
 }
 
+/// Leading part of the ray that is ignored, metres.
+const NEAR_SKIP_M: f32 = 25.0;
+
 /// `camera` is X east, Y up, Z north. The summit is in the same local frame.
 /// `anchor_m` is the label height, not the official altitude.
 pub fn occluded_by_ridge(
@@ -55,7 +58,9 @@ pub fn occluded_by_ridge(
     let n = ((dist / step).ceil() as i32).clamp(8, 4000);
     for i in 1..n {
         let t = i as f32 / n as f32;
-        if !(0.06..0.90).contains(&t) {
+        // Skip the camera's own ground by distance, not by fraction: 6 % of a
+        // 10 km ray is 600 m, which let hillsides in front of a walker through.
+        if t * dist < NEAR_SKIP_M || t >= 0.90 {
             continue;
         }
         let point = lerp3(camera, target, t);
@@ -106,6 +111,20 @@ mod tests {
             occluded_by_ridge(camera, 1000.0, 0.0, anchor, ridge),
             "the ray crosses a 2800 m ridge"
         );
+    }
+
+    #[test]
+    fn a_hill_just_in_front_of_a_walker_hides_a_distant_summit() {
+        let hill = |x: f64, y: f64| {
+            if (150.0..260.0).contains(&x) && y.abs() < 400.0 {
+                Some(1100.0)
+            } else {
+                Some(1000.0)
+            }
+        };
+        let anchor = anchor_metres(20_000.0, 0.0, hill).unwrap();
+        let eye = [0.0, 1001.7, 0.0];
+        assert!(occluded_by_ridge(eye, 20_000.0, 0.0, anchor, hill));
     }
 
     #[test]

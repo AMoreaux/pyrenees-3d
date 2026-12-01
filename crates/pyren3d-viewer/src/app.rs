@@ -13,11 +13,12 @@ use std::rc::Rc;
 use futures_util::future::join_all;
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
-    anchor_metres, apply_mode_command, build_mesh, clamp_ground_pitch, decode_u16_le,
-    ground_height, ground_hud_lines, is_walk_key, key_closes_card, mode_command, occluded_by_ridge,
-    panel_rect, peak_card, peaks_from_geojson, select_tiles, slope_at, walk_step, AreaBounds,
-    CameraMode, EyeFollower, LabelInput, LabelLayout, ModeCommand, Peak, QuadtreeLayout, Tier,
-    TileId, TileIndex, WalkKeys, ENCODING_U16_DECIMETERS, EYE_HEIGHT_M, FLIGHT_LIFT_M,
+    anchor_metres, apply_mode_command, build_mesh, choose_landing, clamp_ground_pitch,
+    decode_u16_le, ground_height, ground_hud_lines, is_walk_key, key_closes_card, mode_command,
+    occluded_by_ridge, panel_rect, peak_card, peaks_from_geojson, select_tiles, slope_at,
+    walk_step, AreaBounds, CameraMode, EyeFollower, LabelInput, LabelLayout, ModeCommand, Peak,
+    QuadtreeLayout, Tier, TileId, TileIndex, WalkKeys, DEFAULT_FACING_LAT, DEFAULT_FACING_LON,
+    DEFAULT_LANDING_LAT, DEFAULT_LANDING_LON, ENCODING_U16_DECIMETERS, EYE_HEIGHT_M, FLIGHT_LIFT_M,
     FLIGHT_RETURN_PITCH_DEG, FORMAT_NAME, FORMAT_VERSION, GROUND_FOV_DEG,
 };
 use wasm_bindgen::prelude::*;
@@ -113,13 +114,13 @@ pub async fn run() {
 async fn boot() -> Result<(), String> {
     if !webgl2_available() {
         return Err(
-            "WebGL2 is not available in this browser. Pyrénées 3D needs WebGL2. Update the browser or enable hardware acceleration.".into(),
+            "WebGL2 n’est pas disponible dans ce navigateur. Pyrénées 3D en a besoin : mettez le navigateur à jour ou activez l’accélération matérielle.".into(),
         );
     }
     let canvas = canvas()?;
-    set_status("Starting WebGL2…");
+    set_status("Démarrage de WebGL2…");
     let gpu = gpu::init(canvas.clone()).await?;
-    set_status("Loading the Maladeta quadtree…");
+    set_status("Chargement de la Maladeta…");
     let index = load_index().await?;
     if index.format != FORMAT_NAME || index.format_version != FORMAT_VERSION {
         return Err(format!(
@@ -145,7 +146,7 @@ async fn boot() -> Result<(), String> {
         .collect();
     let reference = f64::from((index.elevation_min_m + index.elevation_max_m) * 0.5);
     set_status(&format!(
-        "Maladeta · {:.0}–{:.0} m · drag to look · WASD to fly · G to walk · search or click a summit · H reset",
+        "Maladeta · {:.0}–{:.0} m · glisser pour regarder · ZQSD/WASD pour voler · G pour marcher · H pour revenir",
         index.elevation_min_m, index.elevation_max_m
     ));
     if let Some(document) = web_sys::window().and_then(|window| window.document()) {
@@ -627,15 +628,23 @@ impl App {
         let position = self.camera.position;
         let to = match target {
             CameraMode::Ground => {
-                let (x, z) = self
-                    .bounds
-                    .clamp(f64::from(position.x), f64::from(position.z));
+                let projection = &self.layout.projection;
+                let layout = &self.layout;
+                let heights = &self.heights;
+                let landing = choose_landing(
+                    (f64::from(position.x), f64::from(position.z)),
+                    projection.to_local(DEFAULT_LANDING_LON, DEFAULT_LANDING_LAT),
+                    projection.to_local(DEFAULT_FACING_LON, DEFAULT_FACING_LAT),
+                    &self.bounds,
+                    |sx, sy| ground_height(layout, heights, sx, sy),
+                );
+                let (x, z) = (landing.x, landing.y);
                 let ground = self.walk_ground(x as f32, z as f32);
                 self.eye.reset();
                 self.walker = Some((x, z));
                 Camera {
                     position: Vec3::new(x as f32, ground + EYE_HEIGHT_M, z as f32),
-                    heading_deg: self.camera.heading_deg,
+                    heading_deg: landing.heading_deg.unwrap_or(self.camera.heading_deg),
                     pitch_deg: 0.0,
                     fov_y_deg: GROUND_FOV_DEG,
                 }
@@ -907,9 +916,9 @@ async fn load_tiles(
             heights.insert(id, decoded);
         }
         done += chunk.len();
-        set_status(&format!("Loading terrain {done}/{total}"));
+        set_status(&format!("Chargement du relief {done}/{total}"));
     }
-    set_status("Building terrain meshes…");
+    set_status("Construction du relief…");
     let mut meshes = HashMap::with_capacity(total);
     for id in &ids {
         let tile = heights
