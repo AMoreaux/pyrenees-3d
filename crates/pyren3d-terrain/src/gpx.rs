@@ -80,7 +80,9 @@ impl GpxError {
             GpxError::NotGpx => format!("{file_name} n’est pas un fichier GPX lisible."),
             GpxError::NoPoints => format!("{file_name} ne contient aucun point de trace."),
             GpxError::TooManyPoints { .. } => {
-                format!("{file_name} compte plus de 100\u{202f}000 points : il n’est pas importé.")
+                format!(
+                    "{file_name} compte plus de 100\u{202f}000 points. Simplifiez la trace (par ex. avec GPSBabel ou votre appli) puis réimportez-la."
+                )
             }
             GpxError::OutsideArea => {
                 format!("{file_name} est hors de la zone Maladeta (0,50–0,73° E, 42,57–42,71° N).")
@@ -521,7 +523,7 @@ mod tests {
         );
         assert_eq!(
             GpxError::TooManyPoints { count: 100_001 }.message("x.gpx"),
-            "x.gpx compte plus de 100\u{202f}000 points : il n’est pas importé."
+            "x.gpx compte plus de 100\u{202f}000 points. Simplifiez la trace (par ex. avec GPSBabel ou votre appli) puis réimportez-la."
         );
         assert_eq!(group_digits(1_234_567), "1\u{202f}234\u{202f}567");
     }

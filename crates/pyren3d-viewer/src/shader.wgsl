@@ -143,6 +143,8 @@ struct TrackOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) color: vec4<f32>,
     @location(1) world: vec3<f32>,
+    // 1 for the wide halo of the selected track, which pulses.
+    @location(2) halo: f32,
 }
 
 fn pull_toward_camera(p: vec3<f32>) -> vec3<f32> {
@@ -182,6 +184,7 @@ fn vs_track(in: TrackIn) -> TrackOut {
     out.clip = vec4<f32>(p.xy + offset_px / half_vp * p.w, p.z, p.w);
     out.color = in.color;
     out.world = in.position;
+    out.halo = select(0.0, 1.0, in.width_px >= 14.0);
     return out;
 }
 
@@ -191,5 +194,7 @@ fn fs_track(in: TrackOut) -> @location(0) vec4<f32> {
     let sigma = 4.5e-5 * exp(-(in.world.y - 1500.0) / 1600.0);
     let fog = clamp(1.0 - exp(-distance(in.world, frame.camera_pos.xyz) * sigma), 0.0, 0.92) * 0.55;
     let horizon = vec3<f32>(0.914, 0.827, 0.722);
-    return vec4<f32>(mix(in.color.rgb, horizon, fog), in.color.a);
+    // Slow, slight pulse on the selected track's halo (period 1.6 s).
+    let pulse = 1.0 + in.halo * 0.28 * sin(frame.params.x * 3.9270);
+    return vec4<f32>(mix(in.color.rgb, horizon, fog), clamp(in.color.a * pulse, 0.0, 1.0));
 }

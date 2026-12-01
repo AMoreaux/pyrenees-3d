@@ -5,6 +5,7 @@
 
 mod card;
 mod encoding;
+mod exif;
 mod gpx;
 mod ground;
 mod labels;
@@ -12,6 +13,9 @@ mod lod;
 mod mesh;
 mod occlusion;
 mod peaks;
+mod photo_store;
+mod photo_ui;
+mod placement;
 mod projection;
 mod quadtree;
 mod raster;
@@ -26,6 +30,7 @@ pub use card::{
     OSM_NODE_SOURCE, PANEL_MARGIN_PX, PANEL_WIDTH_PX, UIAA_SOURCE,
 };
 pub use encoding::{decode_u16_le, encode_u16_le, meters_to_u16, u16_to_meters, NODATA_U16};
+pub use exif::{parse_exif_date, read_exif, sniff_image, ExifInfo, ImageKind};
 pub use gpx::{
     check_size, format_megabytes, group_digits, is_gpx_name, name_from_file, parse_gpx,
     parse_iso8601, GpxError, GpxFile, GpxPoint, GpxTrack, MAX_GPX_BYTES, MAX_GPX_POINTS,
@@ -47,6 +52,22 @@ pub use mesh::{build_mesh, MeshError, TerrainMesh, TerrainVertex};
 pub use occlusion::{anchor_metres, occluded_by_ridge};
 pub use peaks::{
     format_metres, peaks_from_geojson, peaks_from_overpass, peaks_to_geojson, tier_of, Peak, Tier,
+};
+pub use photo_store::{
+    check_image_kind, check_photo_size, initial_placement, nearest_summit, photos_near, route_file,
+    stores_to_create, FileRoute, InitialPlacement, PhotoError, PhotoSource, PlacementSource,
+    StoredPhoto, SupabasePhotoRow, DB_VERSION, MAX_PHOTOS, MAX_PHOTO_BYTES, NEAR_SUMMIT_M,
+    STORED_PHOTO_VERSION, STORE_PHOTOS, STORE_PHOTO_FILES, STORE_PHOTO_THUMBS, STORE_TRACKS,
+};
+pub use photo_ui::{
+    cluster_pins, count_text, format_coordinates, format_taken, photo_card_markup, photo_meta,
+    photos_panel_markup, summit_photos_markup, tabs_markup, NearSummit, PanelTab, PanelTabs,
+    PhotoCardView, PhotoRow, PinCluster, PinInput, CLUSTER_RADIUS_PX, PHOTO_CARD_WIDTH_PX,
+    PIN_ICON,
+};
+pub use placement::{
+    intersect_terrain, place_from_ray, preview_lines, screen_ray, unproject, PlaceError,
+    PlacedPoint, PlacementRequest, PoiKind, TerrainHit, BANNER_HINT, MAX_RAY_M, PIN_LIFT_M,
 };
 pub use projection::LocalProjection;
 pub use quadtree::{LayoutError, QuadtreeLayout, TileId, DEFAULT_SEGMENTS, TARGET_SPACING_M};

@@ -118,8 +118,9 @@ impl LabelInput {
 pub struct LabelLayout {
     pub selected: Option<u64>,
     visible_since: HashMap<u64, f32>,
-    /// CSS rectangle `(x, y, width, height)` covered by the open card.
-    blocked: Option<[f32; 4]>,
+    /// CSS rectangles `(x, y, width, height)` covered by open UI: the left
+    /// panel, the right card, the placement banner, the search field.
+    blocked: Vec<[f32; 4]>,
 }
 
 impl LabelLayout {
@@ -135,9 +136,11 @@ impl LabelLayout {
         self.selected
     }
 
-    /// Labels whose text would sit under the open card stay dots.
-    pub fn set_blocked(&mut self, rect: Option<[f32; 4]>) {
-        self.blocked = rect;
+    /// Every rectangle covered by open UI. A label whose text box would
+    /// touch one is moved or reduced to its dot, and a summit whose anchor
+    /// lies under one is not drawn at all.
+    pub fn set_blocked(&mut self, rects: &[[f32; 4]]) {
+        self.blocked = rects.to_vec();
     }
 
     pub fn place(
@@ -150,6 +153,7 @@ impl LabelLayout {
         let mut items: Vec<Item> = inputs
             .iter()
             .filter(|p| p.on_screen)
+            .filter(|p| !anchor_is_blocked(p.x, p.y, &self.blocked))
             .filter_map(|p| {
                 let selected = self.selected == Some(p.id);
                 let hovered = hovered == Some(p.id);
@@ -214,7 +218,7 @@ impl LabelLayout {
                     &occupied,
                     &anchors,
                     viewport,
-                    self.blocked,
+                    &self.blocked,
                 ) {
                     let since = self
                         .visible_since
@@ -441,7 +445,7 @@ fn try_place(
     occupied: &[Rect],
     anchors: &[(f32, f32)],
     viewport: (f32, f32),
-    blocked: Option<[f32; 4]>,
+    blocked: &[[f32; 4]],
 ) -> Option<PlacedLabel> {
     let (font, alt_px, local_px) = font_px(anchor.input.tier, anchor.input.distance_m);
     let (tw, th) = measure(members, font, alt_px, local_px, show_local);
@@ -569,11 +573,26 @@ impl Attempt {
     }
 }
 
-fn overlaps_blocked(rect: Rect, blocked: Option<[f32; 4]>) -> bool {
-    let Some([x, y, w, h]) = blocked else {
-        return false;
-    };
-    rect.intersects(Rect { x, y, w, h })
+/// Breathing room kept around open UI, CSS pixels.
+const BLOCKED_MARGIN: f32 = 6.0;
+
+fn overlaps_blocked(rect: Rect, blocked: &[[f32; 4]]) -> bool {
+    blocked
+        .iter()
+        .any(|&[x, y, w, h]| rect.intersects(Rect { x, y, w, h }.inflate(BLOCKED_MARGIN)))
+}
+
+/// The summit's own anchor point is under open UI.
+fn anchor_is_blocked(x: f32, y: f32, blocked: &[[f32; 4]]) -> bool {
+    blocked.iter().any(|&[bx, by, bw, bh]| {
+        Rect {
+            x: bx,
+            y: by,
+            w: bw,
+            h: bh,
+        }
+        .contains(x, y)
+    })
 }
 
 fn inside(rect: Rect, viewport: (f32, f32)) -> bool {
@@ -676,7 +695,7 @@ fn measure(members: &[Item<'_>], font: f32, alt: f32, local: f32, show_local: bo
     (w + 18.0, h + 8.0)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Rect {
     x: f32,
     y: f32,
@@ -881,19 +900,70 @@ mod tests {
     }
 
     #[test]
-    fn a_label_under_the_open_card_stays_a_dot() {
+    fn a_summit_under_the_open_card_is_not_drawn() {
         let mut layout = LabelLayout::new();
-        layout.set_blocked(Some([588.0, 16.0, 356.0, 280.0]));
+        layout.set_blocked(&[[588.0, 16.0, 356.0, 280.0]]);
         let covered = vec![peak(1, 760.0, 140.0, Tier::A, 3404.0, 2000.0)];
         let _ = layout.place(&covered, (960.0, 540.0), 0.0, None);
         let placed = layout.place(&covered, (960.0, 540.0), 200.0, None);
-        assert_eq!(placed[0].mode, LabelMode::Dot);
+        // The anchor itself is under the card: nothing is drawn for it.
+        assert!(placed.is_empty(), "{placed:?}");
 
         let mut open = LabelLayout::new();
         let clear = vec![peak(2, 200.0, 240.0, Tier::A, 3404.0, 2000.0)];
         let _ = open.place(&clear, (960.0, 540.0), 0.0, None);
         let placed = open.place(&clear, (960.0, 540.0), 200.0, None);
         assert_eq!(placed[0].mode, LabelMode::Label);
+    }
+
+    #[test]
+    fn every_open_panel_keeps_labels_clear() {
+        let viewport = (960.0, 540.0);
+        let left_panel = [16.0, 72.0, 290.0, 320.0];
+        let banner = [262.0, 14.0, 436.0, 50.0];
+        let card = [560.0, 16.0, 384.0, 400.0];
+        let mut layout = LabelLayout::new();
+        layout.set_blocked(&[left_panel, banner, card]);
+        let inputs = vec![
+            // Anchor under the left panel: not drawn at all.
+            peak(1, 120.0, 200.0, Tier::A, 3404.0, 2000.0),
+            // Anchor under the banner.
+            peak(2, 400.0, 30.0, Tier::A, 3300.0, 2000.0),
+            // Anchor under the right card.
+            peak(3, 800.0, 200.0, Tier::A, 3200.0, 2000.0),
+            // Anchor just right of the left panel: its text would run into
+            // the panel on the left, so it must go right or above.
+            peak(4, 330.0, 300.0, Tier::A, 3100.0, 2000.0),
+            // Free space.
+            peak(5, 440.0, 470.0, Tier::A, 3000.0, 2000.0),
+        ];
+        let _ = layout.place(&inputs, viewport, 0.0, None);
+        let placed = layout.place(&inputs, viewport, 200.0, None);
+        let ids: Vec<u64> = placed.iter().map(|p| p.anchor_id).collect();
+        assert!(
+            !ids.contains(&1) && !ids.contains(&2) && !ids.contains(&3),
+            "{ids:?}"
+        );
+        for label in placed.iter().filter(|p| p.box_w > 0.0) {
+            let rect = Rect {
+                x: label.box_x,
+                y: label.box_y,
+                w: label.box_w,
+                h: label.box_h,
+            };
+            for &[x, y, w, h] in &[left_panel, banner, card] {
+                assert!(
+                    !rect.intersects(Rect { x, y, w, h }),
+                    "label {} overlaps a panel: {rect:?}",
+                    label.anchor_id
+                );
+            }
+        }
+        assert!(ids.contains(&4) && ids.contains(&5));
+        // Closing everything brings the hidden summits back.
+        layout.set_blocked(&[]);
+        let placed = layout.place(&inputs, viewport, 400.0, None);
+        assert_eq!(placed.len(), 5);
     }
 
     #[test]

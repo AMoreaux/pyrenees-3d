@@ -1,0 +1,483 @@
+/* Personal photos, US-10: pins on the terrain (cyan, square), photo card,
+   placement banner, Photos tab of the panel. Same glass as the other panels. */
+
+#photo-pins {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.pp {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 22px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  transform: translate(-50%, -100%);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.pp svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.pp-body {
+  fill: #5fd4e6;
+  stroke: #0b1018;
+  stroke-width: 1.5;
+}
+
+.pp-lens-body {
+  fill: #0b1018;
+}
+
+.pp-lens {
+  fill: #5fd4e6;
+}
+
+.pp-stem {
+  position: absolute;
+  left: 10px;
+  top: 22px;
+  width: 2px;
+  height: 10px;
+  background: #0b1018;
+}
+
+.pp.is-selected::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  border: 2px solid #5fd4e6;
+  border-radius: 11px;
+}
+
+.pp:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+.pp-count {
+  position: absolute;
+  right: -8px;
+  top: -8px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border: 1px solid #0b1018;
+  border-radius: 8px;
+  background: #f3f5f7;
+  color: #0b1018;
+  font: 700 10px/12px Inter, "Segoe UI", sans-serif;
+  text-align: center;
+}
+
+body[data-placing] .pp:not(.is-ghost) {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+body[data-placing] #labels *,
+body[data-placing] #fiche,
+body[data-placing] #track-markers {
+  pointer-events: none !important;
+}
+
+body[data-placing] #viewport {
+  cursor: crosshair;
+}
+
+/* Placement mode: top banner and the ghost pin under the pointer. */
+#placement-banner {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  max-width: calc(100vw - 32px);
+  padding: 8px 10px 8px 18px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(14, 20, 30, 0.78);
+  color: #f3f5f7;
+  font-family: Inter, "Segoe UI", sans-serif;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+#placement-banner[hidden],
+#photo-card[hidden],
+#photo-ghost[hidden] {
+  display: none;
+}
+
+.pb-title {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.pb-hint {
+  margin: 0;
+  color: #b7c0cc;
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.pb-cancel {
+  height: 28px;
+  padding: 0 14px;
+  border: 1px solid #8592a3;
+  border-radius: 14px;
+  background: none;
+  color: #f3f5f7;
+  font: 500 12px/26px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+#photo-ghost {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+#photo-ghost .pp.is-ghost {
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+#photo-ghost .pp-body {
+  fill: rgba(95, 212, 230, 0.35);
+  stroke: #5fd4e6;
+  stroke-dasharray: 3 2;
+}
+
+#photo-ghost .pp-stem {
+  background: #5fd4e6;
+}
+
+.pg-read {
+  position: absolute;
+  left: calc(var(--x) + 22px);
+  top: calc(var(--y) - 6px);
+  display: flex;
+  flex-direction: column;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(14, 20, 30, 0.78);
+  color: #f3f5f7;
+  font: 600 11.5px/16px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.pg-read span + span {
+  color: #b7c0cc;
+  font-size: 9.5px;
+  font-weight: 400;
+}
+
+/* Photo card: right edge, glass, replaces the summit and track cards. */
+#photo-card {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 6;
+  box-sizing: border-box;
+  width: 384px;
+  max-height: calc(100vh - 72px);
+  overflow: auto;
+  margin: 0;
+  padding: 12px 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  color: #f3f5f7;
+  font-family: Inter, "Segoe UI", sans-serif;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+#photo-card .tc-close {
+  z-index: 2;
+}
+
+#photo-card button:focus-visible,
+#traces-panel .tp-tab:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+.pc-media {
+  position: relative;
+  min-height: 120px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(8, 12, 18, 0.55);
+}
+
+.pc-img {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+}
+
+.pc-img.is-empty {
+  height: 160px;
+}
+
+.pc-count {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  padding: 1px 8px;
+  border-radius: 9px;
+  background: rgba(8, 12, 18, 0.65);
+  color: #b7c0cc;
+  font: 10px/16px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+.pc-nav {
+  position: absolute;
+  top: 50%;
+  width: 32px;
+  height: 32px;
+  margin-top: -16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(14, 20, 30, 0.7);
+  color: #f3f5f7;
+  font: 600 20px/30px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.pc-nav.is-prev {
+  left: 8px;
+}
+
+.pc-nav.is-next {
+  right: 8px;
+}
+
+.pc-title {
+  margin: 12px 10px 0;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+#photo-card .tc-pills,
+#photo-card .pc-rows,
+#photo-card .tc-actions,
+#photo-card .tc-hint,
+#photo-card .tp-confirm {
+  margin-left: 10px;
+  margin-right: 10px;
+}
+
+.tc-pill.is-unplaced {
+  background: rgba(95, 212, 230, 0.16);
+  color: #5fd4e6;
+}
+
+.pc-rows {
+  margin-top: 12px;
+  margin-bottom: 0;
+}
+
+.pc-row {
+  display: flex;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.pc-row dt {
+  flex: none;
+  width: 78px;
+  color: #8592a3;
+  font-size: 9px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pc-row dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.pc-summit {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #5fd4e6;
+  font: 600 12px/16px Inter, "Segoe UI", sans-serif;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pc-dist {
+  color: #b7c0cc;
+}
+
+.pc-primary {
+  height: 30px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 15px;
+  background: #5fd4e6;
+  color: #0b1018;
+  font: 600 12px/28px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+/* Photos tab of the left panel. */
+.tp-tabs {
+  gap: 14px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.tp-tab {
+  position: relative;
+  padding: 0 0 6px;
+  border: 0;
+  background: none;
+  color: #b7c0cc;
+  font: 600 12px/18px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.tp-tab.is-active {
+  color: #f3f5f7;
+  box-shadow: 0 2px 0 #f3f5f7;
+}
+
+.tp-tab-n {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-tabs .tp-close {
+  margin: 0 0 4px auto;
+}
+
+.tp-pastille {
+  display: inline-block;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: #5fd4e6;
+  color: #0b1018;
+  font: 700 9.5px/16px Inter, "Segoe UI", sans-serif;
+  text-align: center;
+  vertical-align: 1px;
+}
+
+.tp-sub {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 2px 4px;
+}
+
+.tp-section {
+  margin: 10px 2px 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.tp-thumb {
+  flex: none;
+  width: 36px;
+  height: 26px;
+  border-radius: 5px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.tp-photo .tp-main {
+  flex: 1 1 90px;
+}
+
+.tp-place {
+  flex: none;
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid #5fd4e6;
+  border-radius: 11px;
+  background: none;
+  color: #5fd4e6;
+  font: 600 10.5px/20px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+/* Thumbnails of the summit card. */
+#fiche .fiche-photos:not([hidden]) {
+  display: block;
+}
+
+.fiche-photos-k {
+  margin-bottom: 6px;
+  color: #8592a3;
+  font-size: 9px;
+  line-height: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.fiche-photos-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fiche-photo {
+  width: 64px;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(95, 212, 230, 0.5);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+
+.fiche-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
