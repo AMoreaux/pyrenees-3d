@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
 use pyren3d_dem::{read_dem, write_tileset, GLO30_TILE_NAME, GLO30_URL};
-use pyren3d_terrain::Wgs84Bounds;
+use pyren3d_terrain::{peaks_from_overpass, peaks_to_geojson, Wgs84Bounds};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -25,6 +25,8 @@ struct Cli {
 enum Command {
     /// Crop a GLO-30 tile and write a static heightmap quadtree.
     Tile(TileArgs),
+    /// Turn an Overpass `natural=peak` snapshot into the catalogue GeoJSON.
+    Peaks(PeaksArgs),
 }
 
 #[derive(Args, Debug)]
@@ -64,6 +66,16 @@ struct TileArgs {
     name: String,
 }
 
+#[derive(Args, Debug)]
+struct PeaksArgs {
+    /// Overpass JSON (`node[natural=peak]` inside the Maladeta box).
+    #[arg(long)]
+    overpass: PathBuf,
+    /// Catalogue written for the viewer. Compiled in from `data/peaks.geojson`.
+    #[arg(long, default_value = "data/peaks.geojson")]
+    output: PathBuf,
+}
+
 fn main() {
     if let Err(err) = run() {
         eprintln!("error: {err:#}");
@@ -75,7 +87,29 @@ fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Tile(args) => tile(args),
+        Command::Peaks(args) => peaks(args),
     }
+}
+
+fn peaks(args: PeaksArgs) -> Result<()> {
+    let text = fs::read_to_string(&args.overpass)
+        .with_context(|| format!("read {}", args.overpass.display()))?;
+    let peaks = peaks_from_overpass(&text).map_err(|err| anyhow::anyhow!(err))?;
+    if let Some(parent) = args.output.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+        }
+    }
+    let json = peaks_to_geojson(&peaks);
+    fs::write(&args.output, json).with_context(|| format!("write {}", args.output.display()))?;
+    let catalog = peaks.iter().filter(|peak| peak.catalog).count();
+    eprintln!(
+        "{} peaks ({} in the catalogue) -> {}",
+        peaks.len(),
+        catalog,
+        args.output.display()
+    );
+    Ok(())
 }
 
 fn tile(args: TileArgs) -> Result<()> {

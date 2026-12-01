@@ -120,4 +120,6 @@ PYREN3D_DEM=/path/to/Copernicus_DSM_COG_10_N42_00_E000_00_DEM.tif cargo test -p 
 
 ## Not in this pass
 
-Peak labels, the peak card, ground walking, browser-stored photos, GPX draping, and the designed HUD come later. Ground speed, when that mode arrives, is 1.4 m/s with Shift to speed up. Labels will show the official Spanish name first and the local name under it. Where altitude sources disagree, the UIAA figure wins.
+The peak card, ground walking, browser-stored photos, GPX draping, and the designed HUD come later. Ground speed, when that mode arrives, is 1.4 m/s with Shift to speed up.
+
+Summit labels are drawn over this terrain. The official Spanish name comes first, with the UIAA altitude, and the local Aragonese or Catalan name underneath. The catalogue and the name overrides are in `data/ALTITUDES.md`. The marker sits on the heightfield (the highest sample within 45 m of the OSM point, plus 4 m), not at the official altitude. A ridge between the camera and that anchor ghosts a tier-A label and hides a tier-C one. Clicking a label dispatches `pyren3d-peak-selected` on `window` and updates `selectedPeak()`; the card itself is not built.

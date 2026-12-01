@@ -8,6 +8,7 @@ struct Frame {
     camera_pos: vec4<f32>,
     sun_dir: vec4<f32>,
     params: vec4<f32>,
+    // Selected summit: x east, z north, radius in metres, 1 when a summit is selected.
     pad0: vec4<f32>,
     pad1: vec4<f32>,
     pad2: vec4<f32>,
@@ -112,6 +113,10 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let ambient = vec3<f32>(0.27, 0.31, 0.38) * 0.55
         + vec3<f32>(0.42, 0.39, 0.35) * 0.22 * clamp(n.y, 0.0, 1.0);
     var lit = color * (ambient + vec3<f32>(1.0, 0.93, 0.82) * wrap);
+
+    let radial = length(vec2<f32>(in.world.x - frame.pad0.x, in.world.z - frame.pad0.y));
+    let ring = (1.0 - smoothstep(0.0, 18.0, abs(radial - frame.pad0.z))) * frame.pad0.w;
+    lit = mix(lit, vec3<f32>(1.0, 0.478, 0.239), clamp(ring, 0.0, 0.85));
 
     let sigma = 4.5e-5 * exp(-(height - 1500.0) / 1600.0);
     let fog = clamp(1.0 - exp(-distance(in.world, frame.camera_pos.xyz) * sigma), 0.0, 0.92);

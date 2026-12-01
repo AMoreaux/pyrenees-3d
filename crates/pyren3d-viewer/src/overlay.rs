@@ -1,0 +1,374 @@
+//! DOM labels over the terrain canvas.
+//!
+//! The layout crate decides what is drawn. This module only mirrors that into
+//! buttons and an SVG leader, and keeps the selection the peak card will read.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use pyren3d_terrain::{altitude_tooltip, LabelMode, LeaderStyle, Peak, PlacedLabel};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+use web_sys::{CustomEvent, CustomEventInit, Document, Element, MouseEvent};
+
+struct Ui {
+    hover: Option<u64>,
+    select: Option<u64>,
+    select_dirty: bool,
+}
+
+thread_local! {
+    static UI: RefCell<Ui> = const { RefCell::new(Ui { hover: None, select: None, select_dirty: false }) };
+    static SELECTED_JSON: RefCell<String> = RefCell::new(String::from("{\"id\":null}"));
+}
+
+pub fn selected_json() -> String {
+    SELECTED_JSON.with(|slot| slot.borrow().clone())
+}
+
+pub fn hover() -> Option<u64> {
+    UI.with(|ui| ui.borrow().hover)
+}
+
+pub fn take_selection() -> Option<Option<u64>> {
+    UI.with(|ui| {
+        let mut ui = ui.borrow_mut();
+        if ui.select_dirty {
+            ui.select_dirty = false;
+            Some(ui.select)
+        } else {
+            None
+        }
+    })
+}
+
+pub fn request_select(id: Option<u64>) {
+    UI.with(|ui| {
+        let mut ui = ui.borrow_mut();
+        ui.select = id;
+        ui.select_dirty = true;
+    });
+}
+
+pub fn wire(document: &Document) {
+    let Some(host) = document.get_element_by_id("labels") else {
+        return;
+    };
+    let click = Closure::<dyn FnMut(MouseEvent)>::new(|ev: MouseEvent| {
+        ev.stop_propagation();
+        if let Some(id) = id_from_event(&ev) {
+            request_select(Some(id));
+        }
+    });
+    let _ = host.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
+    click.forget();
+
+    let over = Closure::<dyn FnMut(MouseEvent)>::new(|ev: MouseEvent| {
+        let id = id_from_event(&ev);
+        UI.with(|ui| ui.borrow_mut().hover = id);
+    });
+    let _ = host.add_event_listener_with_callback("pointerover", over.as_ref().unchecked_ref());
+    over.forget();
+
+    let out = Closure::<dyn FnMut(MouseEvent)>::new(|ev: MouseEvent| {
+        if id_from_event(&ev).is_none() {
+            return;
+        }
+        let still = ev
+            .related_target()
+            .and_then(|target| target.dyn_into::<Element>().ok())
+            .and_then(|el| nearest_id(&el));
+        UI.with(|ui| ui.borrow_mut().hover = still);
+    });
+    let _ = host.add_event_listener_with_callback("pointerout", out.as_ref().unchecked_ref());
+    out.forget();
+}
+
+pub fn pointer_on_label(event: &web_sys::PointerEvent) -> bool {
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<Element>().ok())
+        .and_then(|el| nearest_id(&el))
+        .is_some()
+}
+
+pub fn sync(placed: &[PlacedLabel], selected: Option<u64>, nodes: &mut HashMap<u64, Element>) {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Some(host) = document.get_element_by_id("labels") else {
+        return;
+    };
+    let mut live = Vec::new();
+    let mut svg = String::new();
+    for label in placed {
+        live.push(label.anchor_id);
+        let el = nodes.entry(label.anchor_id).or_insert_with(|| {
+            let el = document.create_element("div").expect("div");
+            el.set_inner_html(
+                r#"<button class="dot" type="button"><span class="mark"></span><span class="ring"></span></button><div class="card"></div>"#,
+            );
+            let _ = host.append_child(&el);
+            el
+        });
+        paint_label(el, label, selected);
+        if matches!(label.mode, LabelMode::Label | LabelMode::Ghost) {
+            svg.push_str(&leader_path(label));
+        }
+    }
+    nodes.retain(|id, el| {
+        if live.contains(id) {
+            true
+        } else {
+            el.remove();
+            false
+        }
+    });
+    if let Some(leaders) = document.get_element_by_id("leaders") {
+        let (width, height) = css_size(&document);
+        let _ = leaders.set_attribute("width", &width.to_string());
+        let _ = leaders.set_attribute("height", &height.to_string());
+        let _ = leaders.set_attribute("viewBox", &format!("0 0 {width} {height}"));
+        leaders.set_inner_html(&svg);
+    }
+    let ready = placed
+        .iter()
+        .any(|label| matches!(label.mode, LabelMode::Label | LabelMode::Ghost));
+    if ready {
+        if let Some(body) = document.body() {
+            let _ = body.set_attribute("data-labels", "ready");
+        }
+    }
+}
+
+pub fn publish(peaks: &[Peak], id: Option<u64>) {
+    let peak = id.and_then(|id| peaks.iter().find(|peak| peak.id == id));
+    let json = selection_json(peak);
+    SELECTED_JSON.with(|slot| *slot.borrow_mut() = json.clone());
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let init = CustomEventInit::new();
+    init.set_detail(&JsValue::from_str(&json));
+    if let Ok(event) = CustomEvent::new_with_event_init_dict("pyren3d-peak-selected", &init) {
+        let _ = window.dispatch_event(&event);
+    }
+}
+
+fn paint_label(el: &Element, label: &PlacedLabel, selected: Option<u64>) {
+    let tier = label
+        .members
+        .first()
+        .map(|member| member.tier.as_str())
+        .unwrap_or("D");
+    let mode = match label.mode {
+        LabelMode::Label => "mode-label",
+        LabelMode::Ghost => "mode-ghost",
+        LabelMode::GhostDot => "mode-ghostdot",
+        LabelMode::Dot | LabelMode::Hidden => "mode-dot",
+    };
+    let selected_here = label
+        .members
+        .iter()
+        .any(|member| selected == Some(member.id));
+    let mut class = format!("peak tier-{} {mode}", tier.to_lowercase());
+    if selected_here {
+        class.push_str(" is-selected");
+    }
+    if label.show_local {
+        class.push_str(" show-local");
+    }
+    if label.members.len() > 1 {
+        class.push_str(" stack");
+    }
+    let _ = el.set_attribute("class", &class);
+    let _ = el.set_attribute(
+        "style",
+        &format!(
+            "opacity:{:.3};--x:{:.1}px;--y:{:.1}px;--d:{:.1}px;--name:{:.1}px;--alt:{:.1}px;--local:{:.1}px",
+            label.opacity,
+            label.x,
+            label.y,
+            label.dot_radius * 2.0,
+            label.font_px,
+            label.alt_px,
+            label.local_px,
+        ),
+    );
+    if let Some(dot) = el.query_selector(".dot").ok().flatten() {
+        let _ = dot.set_attribute("data-id", &label.anchor_id.to_string());
+    }
+    let sig = signature(label, selected);
+    let prev = el.get_attribute("data-sig").unwrap_or_default();
+    if prev != sig {
+        if let Some(card) = el.query_selector(".card").ok().flatten() {
+            card.set_inner_html(&card_html(label, selected));
+        }
+        let _ = el.set_attribute("data-sig", &sig);
+    }
+    if let Some(card) = el.query_selector(".card").ok().flatten() {
+        let style = if matches!(label.mode, LabelMode::Label | LabelMode::Ghost) {
+            format!(
+                "left:{:.1}px;top:{:.1}px;width:{:.1}px",
+                label.box_x,
+                label.box_y,
+                label.box_w.max(1.0)
+            )
+        } else {
+            format!(
+                "left:{:.1}px;top:{:.1}px;transform:translate(-50%, calc(-100% - 14px));width:max-content",
+                label.x, label.y
+            )
+        };
+        let _ = card.set_attribute("style", &style);
+    }
+}
+
+fn signature(label: &PlacedLabel, selected: Option<u64>) -> String {
+    let mut text = format!("{:?} {} {}", label.mode, label.show_local, label.font_px);
+    for member in &label.members {
+        let on = selected == Some(member.id);
+        text.push_str(&format!("|{}:{}:{on}", member.id, member.altitude_text));
+    }
+    text
+}
+
+fn card_html(label: &PlacedLabel, selected: Option<u64>) -> String {
+    let mut html = String::new();
+    for member in &label.members {
+        let sel = if selected == Some(member.id) {
+            " selected"
+        } else {
+            ""
+        };
+        let local = member
+            .name_local
+            .as_ref()
+            .map(|name| format!(r#"<span class="local">{}</span>"#, esc(name)))
+            .unwrap_or_default();
+        let tip = esc(&altitude_tooltip(
+            member.ele_uiaa,
+            member.ele_osm,
+            label.distance_m,
+        ));
+        html.push_str(&format!(
+            r#"<button type="button" class="row{sel}" data-id="{id}"><span class="line1"><span class="name">{name}</span><span class="alt">{alt}</span></span>{local}<span class="tip">{tip}</span></button>"#,
+            id = member.id,
+            name = esc(&member.name_es),
+            alt = esc(&member.altitude_text),
+        ));
+    }
+    html
+}
+
+fn leader_path(label: &PlacedLabel) -> String {
+    let (x2, y2) = match label.leader {
+        LeaderStyle::Vertical { below: false, .. } => (label.x, label.box_y + label.box_h),
+        LeaderStyle::Vertical { below: true, .. } => (label.x, label.box_y),
+        LeaderStyle::Bent { side, .. } if side < 0.0 => {
+            (label.box_x + label.box_w, label.box_y + label.box_h)
+        }
+        LeaderStyle::Bent { .. } => (label.box_x, label.box_y + label.box_h),
+        LeaderStyle::None => return String::new(),
+    };
+    let (x1, y1) = match label.leader {
+        LeaderStyle::Vertical { below: false, .. } => (label.x, label.y - label.dot_radius),
+        LeaderStyle::Vertical { below: true, .. } => (label.x, label.y + label.dot_radius),
+        LeaderStyle::Bent { side, .. } => {
+            let side = if side < 0.0 { -1.0 } else { 1.0 };
+            (
+                label.x + side * label.dot_radius * 0.7,
+                label.y - label.dot_radius * 0.7,
+            )
+        }
+        LeaderStyle::None => return String::new(),
+    };
+    let dash = if label.mode == LabelMode::Ghost {
+        r#" stroke-dasharray="3 3""#
+    } else {
+        ""
+    };
+    format!(
+        r##"<line x1="{x1:.1}" y1="{y1:.1}" x2="{x2:.1}" y2="{y2:.1}" stroke="#F3F5F7" stroke-width="1.2" stroke-linecap="round"{dash}/>"##
+    )
+}
+
+fn id_from_event(ev: &MouseEvent) -> Option<u64> {
+    ev.target()
+        .and_then(|target| target.dyn_into::<Element>().ok())
+        .and_then(|el| nearest_id(&el))
+}
+
+fn nearest_id(el: &Element) -> Option<u64> {
+    let mut cur = Some(el.clone());
+    while let Some(node) = cur {
+        if let Some(id) = node.get_attribute("data-id") {
+            if let Ok(id) = id.parse::<u64>() {
+                return Some(id);
+            }
+        }
+        if node.id() == "labels" {
+            break;
+        }
+        cur = node.parent_element();
+    }
+    None
+}
+
+fn selection_json(peak: Option<&Peak>) -> String {
+    let Some(peak) = peak else {
+        return "{\"id\":null}".to_string();
+    };
+    let local = peak
+        .name_local
+        .as_ref()
+        .map(|name| js_string(name))
+        .unwrap_or_else(|| "null".to_string());
+    let alt = peak
+        .display_altitude_m()
+        .map(|altitude| altitude.to_string())
+        .unwrap_or_else(|| "null".to_string());
+    let source = peak
+        .altitude_source()
+        .map(|source| format!("\"{source}\""))
+        .unwrap_or_else(|| "null".to_string());
+    format!(
+        "{{\"id\":{},\"nameEs\":{},\"nameLocal\":{local},\"altitudeM\":{alt},\"altitudeSource\":{source},\"tier\":\"{}\"}}",
+        peak.id,
+        js_string(&peak.name_es),
+        peak.tier.as_str()
+    )
+}
+
+fn css_size(document: &Document) -> (u32, u32) {
+    document
+        .get_element_by_id("viewport")
+        .and_then(|el| el.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+        .map(|canvas| {
+            (
+                canvas.client_width().max(1) as u32,
+                canvas.client_height().max(1) as u32,
+            )
+        })
+        .unwrap_or((1280, 720))
+}
+
+fn esc(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn js_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            ch if (ch as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", ch as u32)),
+            ch => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}

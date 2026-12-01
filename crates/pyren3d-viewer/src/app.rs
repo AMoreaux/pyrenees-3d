@@ -1,6 +1,9 @@
-//! Load the quadtree, fly the camera, and draw. The product chrome (search,
-//! peak cards, credits panel) is a separate UI track; this file only keeps the
-//! canvas, the mandatory attribution, and a readable failure state.
+//! Load the quadtree, fly the camera, draw, and place summit labels.
+//!
+//! Search and the peak card stay a separate UI track. This file keeps the
+//! canvas, the labels, the mandatory attribution, and a readable failure state.
+//! The catalogue is compiled in from `data/peaks.geojson`, so the Vercel build
+//! does not grow a second step.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -9,7 +12,8 @@ use std::rc::Rc;
 use futures_util::future::join_all;
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
-    build_mesh, decode_u16_le, select_tiles, QuadtreeLayout, TileId, TileIndex,
+    anchor_metres, build_mesh, decode_u16_le, occluded_by_ridge, peaks_from_geojson, select_tiles,
+    LabelInput, LabelLayout, Peak, QuadtreeLayout, Tier, TileId, TileIndex,
     ENCODING_U16_DECIMETERS, FORMAT_NAME, FORMAT_VERSION,
 };
 use wasm_bindgen::prelude::*;
@@ -17,6 +21,10 @@ use wasm_bindgen::JsCast;
 use web_sys::{HtmlCanvasElement, KeyboardEvent, PointerEvent, WheelEvent};
 
 use crate::gpu::{self, Gpu, GpuMesh};
+use crate::overlay;
+use crate::project::project_css;
+
+const PEAKS_GEOJSON: &str = include_str!("../../../data/peaks.geojson");
 
 const LOD_SPLIT: f64 = 4.0;
 const EYE_CLEARANCE_M: f32 = 25.0;
@@ -46,6 +54,13 @@ struct App {
     last_time: f64,
     presented: bool,
     elevation_min: f32,
+    peaks: Vec<Peak>,
+    anchors: Vec<f32>,
+    label_layout: LabelLayout,
+    label_nodes: HashMap<u64, web_sys::Element>,
+    pointer_moved: bool,
+    press_x: f32,
+    press_y: f32,
 }
 
 pub async fn run() {
@@ -77,7 +92,16 @@ async fn boot() -> Result<(), String> {
     }
     let layout = index.layout();
     let (heights, meshes) = load_tiles(&gpu, &layout, index.samples).await?;
-    let home = initial_camera(&layout);
+    let mut home = initial_camera(&layout);
+    if let Some(posed) = camera_from_hash(&layout) {
+        home = posed;
+    }
+    let peaks =
+        peaks_from_geojson(PEAKS_GEOJSON).map_err(|err| format!("peaks catalogue: {err}"))?;
+    let anchors = peaks
+        .iter()
+        .map(|peak| anchor_for(&layout, &heights, peak.lon, peak.lat, index.elevation_min_m))
+        .collect();
     let reference = f64::from((index.elevation_min_m + index.elevation_max_m) * 0.5);
     set_status(&format!(
         "Maladeta · {:.0}–{:.0} m · drag to look · WASD to fly · Shift faster · H reset",
@@ -100,7 +124,17 @@ async fn boot() -> Result<(), String> {
         last_time: now_ms(),
         presented: false,
         elevation_min: index.elevation_min_m,
+        peaks,
+        anchors,
+        label_layout: LabelLayout::new(),
+        label_nodes: HashMap::new(),
+        pointer_moved: false,
+        press_x: 0.0,
+        press_y: 0.0,
     };
+    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+        overlay::wire(&document);
+    }
     start_loop(app);
     Ok(())
 }
@@ -113,6 +147,47 @@ fn initial_camera(layout: &QuadtreeLayout) -> Camera {
         heading_deg: 185.0,
         pitch_deg: -10.0,
         fov_y_deg: 55.0,
+    }
+}
+
+fn camera_from_hash(layout: &QuadtreeLayout) -> Option<Camera> {
+    let hash = web_sys::window()?.location().hash().ok()?;
+    let rest = hash.strip_prefix("#cam=")?;
+    let mut nums = rest.split(',');
+    let lon: f64 = nums.next()?.parse().ok()?;
+    let lat: f64 = nums.next()?.parse().ok()?;
+    let height: f32 = nums.next()?.parse().ok()?;
+    let heading: f32 = nums.next()?.parse().ok()?;
+    let pitch: f32 = nums.next()?.parse().ok()?;
+    if ![lon, lat].iter().all(|value| value.is_finite()) || !height.is_finite() {
+        return None;
+    }
+    let (x, z) = layout.projection.to_local(lon, lat);
+    Some(Camera {
+        position: Vec3::new(x as f32, height, z as f32),
+        heading_deg: heading,
+        pitch_deg: pitch,
+        fov_y_deg: 55.0,
+    })
+}
+
+fn anchor_for(
+    layout: &QuadtreeLayout,
+    heights: &HashMap<TileId, Vec<u16>>,
+    lon: f64,
+    lat: f64,
+    fallback: f32,
+) -> f32 {
+    let (east, north) = layout.projection.to_local(lon, lat);
+    anchor_metres(east, north, |x, y| layout.sample_elevation(heights, x, y)).unwrap_or(fallback)
+}
+
+fn occlusion_matters(tier: Tier, distance: f32) -> bool {
+    match tier {
+        Tier::A => true,
+        Tier::B => distance < 19_500.0,
+        Tier::C => distance < 11_500.0,
+        Tier::D => distance < 3_500.0,
     }
 }
 
@@ -175,8 +250,11 @@ fn listen(state: &Rc<RefCell<App>>) {
         }
         let mut app = pointer.borrow_mut();
         app.dragging = true;
-        app.last_x = event.client_x() as f32;
-        app.last_y = event.client_y() as f32;
+        app.pointer_moved = false;
+        app.press_x = event.client_x() as f32;
+        app.press_y = event.client_y() as f32;
+        app.last_x = app.press_x;
+        app.last_y = app.press_y;
         let _ = app.canvas.set_pointer_capture(event.pointer_id());
     }) as Box<dyn FnMut(_)>);
     let _ = canvas.add_event_listener_with_callback("pointerdown", down.as_ref().unchecked_ref());
@@ -194,6 +272,9 @@ fn listen(state: &Rc<RefCell<App>>) {
         let dy = y - app.last_y;
         app.last_x = x;
         app.last_y = y;
+        if (x - app.press_x).hypot(y - app.press_y) > 5.0 {
+            app.pointer_moved = true;
+        }
         app.camera.heading_deg -= dx * 0.12;
         app.camera.pitch_deg = (app.camera.pitch_deg - dy * 0.10).clamp(-85.0, 80.0);
     }) as Box<dyn FnMut(_)>);
@@ -202,8 +283,15 @@ fn listen(state: &Rc<RefCell<App>>) {
     move_cb.forget();
 
     let pointer = state.clone();
-    let up = Closure::wrap(Box::new(move |_event: PointerEvent| {
-        pointer.borrow_mut().dragging = false;
+    let up = Closure::wrap(Box::new(move |event: PointerEvent| {
+        let mut app = pointer.borrow_mut();
+        let moved = app.pointer_moved;
+        app.dragging = false;
+        app.pointer_moved = false;
+        drop(app);
+        if !moved && !overlay::pointer_on_label(&event) {
+            overlay::request_select(None);
+        }
     }) as Box<dyn FnMut(_)>);
     let _ = window.add_event_listener_with_callback("pointerup", up.as_ref().unchecked_ref());
     up.forget();
@@ -240,14 +328,24 @@ impl App {
             self.reference_elevation,
             LOD_SPLIT,
         );
+        if let Some(id) = overlay::take_selection() {
+            self.label_layout.select(id);
+            overlay::publish(&self.peaks, id);
+        }
+        let hover = overlay::hover();
+        self.place_labels(view_proj, hover);
+        let ring = self.selection_ring();
         let meshes: Vec<&GpuMesh> = selected
             .iter()
             .filter_map(|id| self.meshes.get(id))
             .collect();
-        if self
-            .gpu
-            .render(view_proj, inv_view_proj, self.camera.position, &meshes)
-            && !self.presented
+        if self.gpu.render(
+            view_proj,
+            inv_view_proj,
+            self.camera.position,
+            &meshes,
+            ring,
+        ) && !self.presented
         {
             self.presented = true;
             if let Some(window) = web_sys::window() {
@@ -343,6 +441,50 @@ impl App {
         self.layout
             .sample_elevation(&self.heights, f64::from(x), f64::from(z))
             .unwrap_or(self.elevation_min)
+    }
+
+    fn place_labels(&mut self, view_proj: Mat4, hover: Option<u64>) {
+        let css_w = self.canvas.client_width().max(1) as f32;
+        let css_h = self.canvas.client_height().max(1) as f32;
+        let eye = self.camera.position;
+        let mut inputs = Vec::with_capacity(self.peaks.len());
+        for (peak, &anchor) in self.peaks.iter().zip(self.anchors.iter()) {
+            let (east, north) = self.layout.projection.to_local(peak.lon, peak.lat);
+            let world = Vec3::new(east as f32, anchor, north as f32);
+            let distance = eye.distance(world);
+            let (x, y, on_screen) = match project_css(view_proj, world, css_w, css_h) {
+                Some((px, py))
+                    if px > -80.0 && py > -80.0 && px < css_w + 80.0 && py < css_h + 80.0 =>
+                {
+                    (px, py, true)
+                }
+                Some((px, py)) => (px, py, false),
+                None => (0.0, 0.0, false),
+            };
+            let occluded = on_screen && occlusion_matters(peak.tier, distance) && {
+                let sample = |sx: f64, sy: f64| self.layout.sample_elevation(&self.heights, sx, sy);
+                occluded_by_ridge([eye.x, eye.y, eye.z], east, north, anchor, sample)
+            };
+            inputs.push(LabelInput::from_peak(
+                peak, x, y, distance, occluded, on_screen,
+            ));
+        }
+        let placed = self
+            .label_layout
+            .place(&inputs, (css_w, css_h), now_ms() as f32, hover);
+        let selected = self.label_layout.selected();
+        overlay::sync(&placed, selected, &mut self.label_nodes);
+    }
+
+    fn selection_ring(&self) -> [f32; 4] {
+        let Some(id) = self.label_layout.selected() else {
+            return [0.0, 0.0, 150.0, 0.0];
+        };
+        let Some(peak) = self.peaks.iter().find(|peak| peak.id == id) else {
+            return [0.0, 0.0, 150.0, 0.0];
+        };
+        let (east, north) = self.layout.projection.to_local(peak.lon, peak.lat);
+        [east as f32, north as f32, 150.0, 1.0]
     }
 }
 
