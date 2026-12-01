@@ -50,11 +50,13 @@
     <link data-trunk rel="css" href="search.css" />
     <link data-trunk rel="css" href="ground.css" />
     <link data-trunk rel="css" href="tracks.css" />
+    <link data-trunk rel="css" href="photos.css" />
     <link data-trunk rel="copy-dir" href="assets" />
   </head>
   <body>
     <canvas id="viewport"></canvas>
     <svg id="leaders" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="photo-pins"></div>
     <div id="labels"></div>
     <div id="summit-search" role="search">
       <input id="summit-query" type="text" role="searchbox" autocomplete="off" spellcheck="false" placeholder="Rechercher un sommet" aria-label="Rechercher un sommet" aria-autocomplete="list" aria-controls="summit-results" aria-expanded="false" />
@@ -65,8 +67,9 @@
       <span id="track-end" class="tm tm-end" hidden><span>A</span></span>
       <span id="track-cursor" class="tm tm-cursor" hidden></span>
     </div>
-    <button type="button" id="traces-toggle" lang="fr" aria-controls="traces-panel" aria-expanded="false" title="Traces GPX (touche T)">Traces (0)</button>
-    <aside id="traces-panel" hidden lang="fr" aria-label="Traces GPX"></aside>
+    <button type="button" id="traces-toggle" lang="fr" aria-controls="traces-panel" aria-expanded="false" title="Traces et photos (touche T)">Traces · Photos</button>
+    <aside id="traces-panel" hidden lang="fr" aria-label="Traces et photos"></aside>
+    <input type="file" id="photo-input" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple hidden />
     <input type="file" id="gpx-input" accept=".gpx,application/gpx+xml" multiple hidden />
     <aside id="fiche" hidden lang="fr">
       <button type="button" id="fiche-close" aria-label="Fermer la fiche">×</button>
@@ -76,6 +79,21 @@
       <button type="button" class="tc-close" data-action="close" aria-label="Fermer la fiche de la trace">×</button>
       <div id="track-card-body"></div>
     </aside>
+    <aside id="photo-card" hidden lang="fr" aria-labelledby="photo-card-title">
+      <button type="button" class="tc-close" data-action="close" aria-label="Fermer la photo">×</button>
+      <div id="photo-card-body"></div>
+    </aside>
+    <div id="placement-banner" hidden lang="fr" role="status">
+      <div class="pb-text">
+        <p id="placement-title" class="pb-title"></p>
+        <p class="pb-hint"><span id="placement-hint"></span></p>
+      </div>
+      <button type="button" class="pb-cancel" data-action="cancel">Annuler</button>
+    </div>
+    <div id="photo-ghost" hidden aria-hidden="true">
+      <div class="pp is-ghost"></div>
+      <div class="pg-read"><span id="photo-ghost-alt"></span><span id="photo-ghost-coords"></span></div>
+    </div>
     <div id="mode-switch" role="group" aria-label="Mode de caméra" lang="fr">
       <button type="button" class="mode-seg" data-mode="vol" aria-pressed="true" title="Vol libre (touche 1 ou G)">Vol</button>
       <button type="button" class="mode-seg" data-mode="sol" aria-pressed="false" title="Marcher au sol (touche 2 ou G)">Au sol</button>
@@ -96,10 +114,10 @@
           <polyline points="14,48 24,32 32,40 42,20 54,30" fill="none" stroke="#F0509B" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
           <circle cx="14" cy="48" r="3.5" fill="#F0509B" />
         </svg>
-        <p class="dz-title">Déposez vos traces GPX</p>
-        <p class="dz-sub">Traces drapées sur le relief 3D</p>
+        <p class="dz-title">Déposez vos traces GPX ou vos photos</p>
+        <p class="dz-sub">Traces drapées sur le relief · photos placées par leur GPS EXIF</p>
         <p class="dz-sub">Gardées en local dans ce navigateur (pas encore de compte)</p>
-        <p class="dz-limits">GPX : 20 Mo max par fichier · emprise 0,50–0,73° E, 42,57–42,71° N</p>
+        <p class="dz-limits">GPX : 20 Mo max · Photos JPEG, PNG, WebP : 25 Mo max, 200 au plus · emprise 0,50–0,73° E, 42,57–42,71° N</p>
         <span id="drop-count" class="dz-count" hidden></span>
       </div>
     </div>

@@ -1,5 +1,6 @@
-//! Page side of the GPX import (US-11): the drop zone, the file picker, the
-//! Traces panel, the track card, the notifications, and two dev hooks.
+//! Page side of the GPX import (US-11): the drop zone (shared with photos,
+//! US-10: the file type decides), the file picker, the Traces · Photos
+//! panel, the track card, the notifications, and two dev hooks.
 //!
 //! Like `overlay`, this module never touches the app state. It turns DOM
 //! events into [`TrackAction`]s and import texts that the next frame
@@ -117,6 +118,7 @@ pub fn wire(document: &web_sys::Document) {
     wire_file_input(document);
     wire_drop_zone();
     wire_toasts(document);
+    crate::photos::wire(document);
     if let Some(toggle) = document.get_element_by_id("traces-toggle") {
         listen(&toggle, "click", |event: MouseEvent| {
             event.prevent_default();
@@ -151,6 +153,11 @@ fn wire_panel(document: &web_sys::Document) {
         };
         event.stop_propagation();
         let action = button.get_attribute("data-action").unwrap_or_default();
+        // Tabs and the Photos tab belong to photos.
+        if crate::photos::panel_click(&action, &button) {
+            blur_after_click(&event);
+            return;
+        }
         let id = button
             .closest("[data-track]")
             .ok()
@@ -393,21 +400,20 @@ fn hide_drop_zone() {
     }
 }
 
-/// Checks name and size, then reads each file in the background. Files that
-/// pass are queued for the next frame; the others get a notification.
+/// Routes each file by type: `.gpx` is read here, anything else goes to the
+/// photo pipeline, which imports JPEG, PNG and WebP and refuses the rest with
+/// a clear message. GPX files that pass are queued for the next frame; the
+/// others get a notification.
 fn import_files(files: &web_sys::FileList) {
     let mut reads = Vec::new();
+    let mut others = Vec::new();
     for index in 0..files.length() {
         let Some(file) = files.item(index) else {
             continue;
         };
         let name = file.name();
         if !is_gpx_name(&name) && file.type_() != "application/gpx+xml" {
-            toast_error(
-                &name,
-                "pas un fichier .gpx",
-                Some("Seules les traces GPX (.gpx) sont importées pour l’instant."),
-            );
+            others.push((name, file.type_(), file.into()));
             continue;
         }
         if let Err(err) = check_size(file.size() as u64) {
@@ -427,6 +433,7 @@ fn import_files(files: &web_sys::FileList) {
             }
         });
     }
+    crate::photos::import_routed(others);
     if reads.is_empty() {
         return;
     }
@@ -539,13 +546,10 @@ pub fn pointer_on_track_ui(event: &web_sys::PointerEvent) -> bool {
         })
 }
 
-/// Paints the panel only when its markup changed (keeps focus and hover).
-pub fn paint_panel(open: bool, count: usize, html: &str) {
+/// Paints the Traces · Photos panel only when its markup changed (keeps focus
+/// and hover). The pill that opens it hides while the panel is open.
+pub fn paint_panel(open: bool, html: &str) {
     if let Some(toggle) = element("traces-toggle") {
-        let label = format!("Traces ({count})");
-        if toggle.text_content().as_deref() != Some(label.as_str()) {
-            toggle.set_text_content(Some(&label));
-        }
         set_hidden(&toggle, open);
         let _ = toggle.set_attribute("aria-expanded", if open { "true" } else { "false" });
     }
@@ -659,21 +663,6 @@ pub fn set_marker_text(id: &str, text: &str) {
     }
 }
 
-/// Card rectangle in CSS pixels when it is open, for the label layout.
-pub fn card_rect() -> Option<[f32; 4]> {
-    let card = element("track-card")?;
-    if card.has_attribute("hidden") {
-        return None;
-    }
-    let rect = card.get_bounding_client_rect();
-    Some([
-        rect.left() as f32,
-        rect.top() as f32,
-        rect.width() as f32,
-        rect.height() as f32,
-    ])
-}
-
 fn set_hidden(el: &Element, hidden: bool) {
     if hidden && !el.has_attribute("hidden") {
         let _ = el.set_attribute("hidden", "");
@@ -690,4 +679,34 @@ fn signature(html: &str) -> String {
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
     format!("{hash:016x}:{}", html.len())
+}
+
+/// `crypto.randomUUID()`, or a v4 UUID from `Math.random` where it is missing
+/// (plain-HTTP pages other than localhost).
+pub fn new_uuid() -> String {
+    let from_crypto = web_sys::window()
+        .and_then(|window| js_sys::Reflect::get(&window, &"crypto".into()).ok())
+        .and_then(|crypto| {
+            let f = js_sys::Reflect::get(&crypto, &"randomUUID".into()).ok()?;
+            let f: js_sys::Function = f.dyn_into().ok()?;
+            f.call0(&crypto).ok()?.as_string()
+        });
+    if let Some(uuid) = from_crypto {
+        return uuid;
+    }
+    let mut bytes = [0u8; 16];
+    for byte in &mut bytes {
+        *byte = (js_sys::Math::random() * 256.0) as u8;
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
 }

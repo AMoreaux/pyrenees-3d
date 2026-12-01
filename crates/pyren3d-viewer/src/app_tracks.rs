@@ -14,7 +14,7 @@ use pyren3d_terrain::{
     ProfileScale, RibbonVertex, RowMode, StoredTrack, TrackCardView, TrackRow, TrackStats,
     PICK_RADIUS_PX, RIBBON_LIFT_M, TRACK_PALETTE,
 };
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::JsValue;
 
 use super::{
     set_fly_state, App, Camera, FlightKind, SummitFlight, EYE_CLEARANCE_M, FLIGHT_FOV_DEG,
@@ -24,11 +24,20 @@ use crate::project::project_css;
 use crate::store;
 use crate::tracks::{self, PendingImport, TrackAction};
 
-/// Ribbon widths in CSS pixels (Designer: 3 at rest, 5 selected, 1 px dark
-/// edge on each side, 11 px halo at 25 % when selected).
+/// Ribbon widths in CSS pixels. At rest 3 px with a 1 px dark edge. The open
+/// track (PO request after US-11) is 6 px, with a white outline, a dark edge,
+/// a brighter tint of its own colour and a 16 px halo at 35 % that pulses in
+/// the shader (`vs_track` treats a width of 14 px or more as the halo).
 const WIDTH_REST_PX: f32 = 3.0;
-const WIDTH_SELECTED_PX: f32 = 5.0;
-const WIDTH_HALO_PX: f32 = 11.0;
+const WIDTH_SELECTED_PX: f32 = 6.0;
+const WIDTH_HALO_PX: f32 = 16.0;
+const WIDTH_OUTLINE_PX: f32 = WIDTH_SELECTED_PX + 3.0;
+const WIDTH_EDGE_PX: f32 = WIDTH_OUTLINE_PX + 2.0;
+/// Opacity of the other tracks while one is open.
+const OTHERS_FADE: f32 = 0.3;
+/// Share of white mixed into the open track's colour.
+const SELECTED_TINT: f32 = 0.18;
+const OUTLINE_COLOR: &str = "#F3F5F7";
 const EDGE_COLOR: &str = "#0B1018";
 /// Start and end closer than this read as a loop: one « D/A » marker.
 const LOOP_M: f64 = 50.0;
@@ -210,7 +219,7 @@ impl App {
                     }
                 });
             let stored = StoredTrack::from_geometry(
-                new_uuid(),
+                tracks::new_uuid(),
                 name,
                 file_name.clone(),
                 self.track_state.next_color(),
@@ -277,6 +286,7 @@ impl App {
         if id.is_some() {
             // One panel per edge: the track card replaces the summit card.
             crate::overlay::request_select(None);
+            self.open_photo(None);
             if let Some(track) = id.as_deref().and_then(|id| self.track_state.get_mut(id)) {
                 if !track.stored.visible {
                     track.stored.visible = true;
@@ -409,8 +419,8 @@ impl App {
         let state = &self.track_state;
         let mut out = Vec::new();
         let selected = state.selected.as_deref();
-        // Other tracks fade to half when one is open (Designer).
-        let fade = if selected.is_some() { 0.5 } else { 1.0 };
+        // Other tracks fade back when one is open.
+        let fade = if selected.is_some() { OTHERS_FADE } else { 1.0 };
         let edge = |alpha: f32| hex_to_linear_rgba(EDGE_COLOR, alpha);
         for track in state
             .tracks
@@ -430,15 +440,20 @@ impl App {
                     &mut out,
                     part,
                     WIDTH_HALO_PX,
-                    hex_to_linear_rgba(color, 0.25),
+                    hex_to_linear_rgba(color, 0.35),
                 );
-                push_ribbon(&mut out, part, WIDTH_SELECTED_PX + 2.0, edge(0.6));
+                push_ribbon(&mut out, part, WIDTH_EDGE_PX, edge(0.7));
                 push_ribbon(
                     &mut out,
                     part,
-                    WIDTH_SELECTED_PX,
-                    hex_to_linear_rgba(color, 1.0),
+                    WIDTH_OUTLINE_PX,
+                    hex_to_linear_rgba(OUTLINE_COLOR, 0.95),
                 );
+                let mut tinted = hex_to_linear_rgba(color, 1.0);
+                for channel in &mut tinted[..3] {
+                    *channel += (1.0 - *channel) * SELECTED_TINT;
+                }
+                push_ribbon(&mut out, part, WIDTH_SELECTED_PX, tinted);
             }
         }
         out
@@ -466,11 +481,12 @@ impl App {
             .row_mode
             .as_ref()
             .map(|(id, mode)| (id.as_str(), *mode));
-        tracks::paint_panel(
-            state.panel_open,
-            rows.len(),
-            &panel_markup(&rows, active, bytes),
-        );
+        let tabs = self.panel_tabs();
+        let html = match tabs.active {
+            pyren3d_terrain::PanelTab::Tracks => panel_markup(&tabs, &rows, active, bytes),
+            pyren3d_terrain::PanelTab::Photos => self.photos_panel_html(&tabs),
+        };
+        tracks::paint_panel(state.panel_open, &html);
         match state.selected_track() {
             Some(track) => {
                 let s = &track.stored;
@@ -705,36 +721,6 @@ fn set_ghost(id: &str, ghost: bool) {
             let _ = el.class_list().toggle_with_force("is-ghost", ghost);
         }
     }
-}
-
-/// `crypto.randomUUID()`, or a v4 UUID from `Math.random` where it is missing
-/// (plain-HTTP pages other than localhost).
-fn new_uuid() -> String {
-    let from_crypto = web_sys::window()
-        .and_then(|window| js_sys::Reflect::get(&window, &"crypto".into()).ok())
-        .and_then(|crypto| {
-            let f = js_sys::Reflect::get(&crypto, &"randomUUID".into()).ok()?;
-            let f: js_sys::Function = f.dyn_into().ok()?;
-            f.call0(&crypto).ok()?.as_string()
-        });
-    if let Some(uuid) = from_crypto {
-        return uuid;
-    }
-    let mut bytes = [0u8; 16];
-    for byte in &mut bytes {
-        *byte = (js_sys::Math::random() * 256.0) as u8;
-    }
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
 }
 
 /// Reads the stored tracks once the store is open.

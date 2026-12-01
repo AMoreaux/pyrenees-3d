@@ -4,6 +4,7 @@
 
 use crate::gpx::group_digits;
 use crate::peaks::format_metres;
+use crate::photo_ui::{tabs_markup, PanelTabs};
 use crate::track::{ProfileSample, TrackStats};
 use crate::track_store::{format_storage, SyncStatus};
 
@@ -66,6 +67,7 @@ pub fn row_summary(distance_m: f64, ascent_m: f64) -> String {
 }
 
 pub fn panel_markup(
+    tabs: &PanelTabs,
     rows: &[TrackRow],
     active: Option<(&str, RowMode)>,
     storage_bytes: usize,
@@ -81,13 +83,13 @@ pub fn panel_markup(
         r#"<button type="button" class="tp-link" data-action="show-all">Tout afficher</button>"#
             .to_string()
     };
-    html.push_str(&format!(
-        r#"<div class="tp-head"><h2 class="tp-title">Traces ({})</h2>{toggle}<button type="button" class="tp-close" data-action="close-panel" aria-label="Fermer le panneau Traces (T)">×</button></div>"#,
-        rows.len()
-    ));
+    html.push_str(&tabs_markup(tabs));
     html.push_str(
         r#"<button type="button" class="tp-import" data-action="import">+ Importer un GPX</button>"#,
     );
+    if !toggle.is_empty() {
+        html.push_str(&format!(r#"<div class="tp-sub">{toggle}</div>"#));
+    }
     if rows.is_empty() {
         html.push_str(r#"<p class="tp-empty">Aucune trace. Glissez un fichier .gpx sur la vue, ou importez-le avec le bouton ci-dessus.</p>"#);
     } else {
@@ -498,10 +500,20 @@ mod tests {
         );
     }
 
+    fn tabs(tracks: usize) -> PanelTabs {
+        use crate::photo_ui::PanelTab;
+        PanelTabs {
+            active: PanelTab::Tracks,
+            tracks,
+            photos: 0,
+            unplaced: 0,
+        }
+    }
+
     #[test]
     fn panel_lists_tracks_with_badge_and_escapes_names() {
-        let html = panel_markup(&[row("a", true), row("b", false)], None, 943_718);
-        assert!(html.contains("Traces (2)"));
+        let html = panel_markup(&tabs(2), &[row("a", true), row("b", false)], None, 943_718);
+        assert!(html.contains(r#"data-action="tab-tracks""#) && html.contains("(2)"));
         assert!(html.contains("Tout masquer"));
         assert!(html.contains("+ Importer un GPX"));
         assert!(html.contains("Aneto &lt;par&gt; la Renclusa"));
@@ -509,9 +521,9 @@ mod tests {
         assert!(html.contains(r#"<span class="tp-badge">Local</span>"#));
         assert!(html.contains("masquée"));
         assert!(html.contains("2 traces locales · 0,9\u{a0}Mo dans ce navigateur"));
-        let hidden = panel_markup(&[row("b", false)], None, 10);
+        let hidden = panel_markup(&tabs(1), &[row("b", false)], None, 10);
         assert!(hidden.contains("Tout afficher"));
-        let empty = panel_markup(&[], None, 0);
+        let empty = panel_markup(&tabs(0), &[], None, 0);
         assert!(empty.contains("Aucune trace"));
         assert!(!empty.contains("Tout masquer"));
     }
@@ -519,15 +531,16 @@ mod tests {
     #[test]
     fn row_modes() {
         let rows = [row("a", true)];
-        assert!(
-            panel_markup(&rows, Some(("a", RowMode::Menu)), 0).contains(r#"data-action="rename""#)
-        );
-        let rename = panel_markup(&rows, Some(("a", RowMode::Rename)), 0);
+        assert!(panel_markup(&tabs(1), &rows, Some(("a", RowMode::Menu)), 0)
+            .contains(r#"data-action="rename""#));
+        let rename = panel_markup(&tabs(1), &rows, Some(("a", RowMode::Rename)), 0);
         assert!(rename.contains(r#"class="tp-rename""#));
         assert!(rename.contains(r#"value="Aneto &lt;par&gt; la Renclusa""#));
-        let confirm = panel_markup(&rows, Some(("a", RowMode::ConfirmDelete)), 0);
+        let confirm = panel_markup(&tabs(1), &rows, Some(("a", RowMode::ConfirmDelete)), 0);
         assert!(confirm.contains("Supprimer définitivement « Aneto &lt;par&gt; la Renclusa » ? Elle n’existe que dans ce navigateur."));
-        assert!(!panel_markup(&rows, Some(("other", RowMode::Menu)), 0).contains("tp-menu"));
+        assert!(
+            !panel_markup(&tabs(1), &rows, Some(("other", RowMode::Menu)), 0).contains("tp-menu")
+        );
     }
 
     #[test]

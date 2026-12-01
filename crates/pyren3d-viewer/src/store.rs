@@ -16,7 +16,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 use js_sys::{Array, Promise};
-use pyren3d_terrain::StoredTrack;
+use pyren3d_terrain::{stores_to_create, StoredTrack, DB_VERSION, STORE_TRACKS};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -37,48 +37,107 @@ pub trait TrackStore {
 }
 
 const DB_NAME: &str = "pyren3d";
-const DB_VERSION: u32 = 1;
-const TRACKS: &str = "tracks";
+
+/// The IndexedDB handle shared by the track and photo stores.
+///
+/// Version 2 adds the photo object stores. The upgrade handler only creates
+/// the stores that are missing (`stores_to_create`), so a version 1 database
+/// keeps its `tracks` records untouched.
+pub async fn open_db() -> Result<IdbDatabase, String> {
+    let window = web_sys::window().ok_or("no window")?;
+    let factory = window
+        .indexed_db()
+        .map_err(|err| format!("IndexedDB: {err:?}"))?
+        .ok_or("IndexedDB indisponible")?;
+    let request: IdbOpenDbRequest = factory
+        .open_with_u32(DB_NAME, DB_VERSION)
+        .map_err(|err| format!("IndexedDB open: {err:?}"))?;
+    let upgrade = Closure::once_into_js(move |event: web_sys::Event| {
+        let Some(db) = event
+            .target()
+            .and_then(|target| target.dyn_into::<IdbRequest>().ok())
+            .and_then(|request| request.result().ok())
+            .and_then(|value| value.dyn_into::<IdbDatabase>().ok())
+        else {
+            return;
+        };
+        let names = db.object_store_names();
+        let existing: Vec<String> = (0..names.length()).filter_map(|i| names.item(i)).collect();
+        for name in stores_to_create(&existing) {
+            let _ = db.create_object_store(name);
+        }
+    });
+    request.set_onupgradeneeded(Some(upgrade.unchecked_ref()));
+    let db = open_request_done(&request)
+        .await?
+        .dyn_into::<IdbDatabase>()
+        .map_err(|_| "IndexedDB open returned no database".to_string())?;
+    // A newer page asking to upgrade must not wait for this tab.
+    let closing = db.clone();
+    let on_change = Closure::<dyn FnMut(web_sys::Event)>::new(move |_event: web_sys::Event| {
+        closing.close();
+    });
+    db.set_onversionchange(Some(on_change.as_ref().unchecked_ref()));
+    on_change.forget();
+    Ok(db)
+}
+
+/// Like [`request_done`], and rejects when another tab keeps an older
+/// version of the database open (the upgrade would wait for it forever).
+/// How long an upgrade may stay blocked before falling back to memory.
+const BLOCKED_GRACE_MS: i32 = 5_000;
+
+async fn open_request_done(request: &IdbOpenDbRequest) -> Result<JsValue, String> {
+    let blocked_request = request.clone();
+    let promise = Promise::new(&mut |_resolve, reject| {
+        // `blocked` is often transient: the older connection usually closes
+        // on `versionchange` (or is a page that is just going away), and the
+        // open then succeeds by itself. Only give up after a grace period.
+        let blocked = Closure::once_into_js(move |_event: web_sys::Event| {
+            let reject = reject.clone();
+            let give_up = Closure::once_into_js(move || {
+                let _ = reject.call1(
+                    &JsValue::NULL,
+                    &JsValue::from_str(
+                        "un autre onglet Pyrénées 3D garde l’ancienne version ouverte : fermez-le puis rechargez",
+                    ),
+                );
+            });
+            if let Some(window) = web_sys::window() {
+                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+                    give_up.unchecked_ref(),
+                    BLOCKED_GRACE_MS,
+                );
+            }
+        });
+        blocked_request.set_onblocked(Some(blocked.unchecked_ref()));
+    });
+    let opened = request_done(request);
+    futures_util::pin_mut!(opened);
+    let blocked = JsFuture::from(promise);
+    futures_util::pin_mut!(blocked);
+    match futures_util::future::select(opened, blocked).await {
+        futures_util::future::Either::Left((result, _)) => result,
+        futures_util::future::Either::Right((blocked, _)) => Err(blocked
+            .err()
+            .and_then(|err| err.as_string())
+            .unwrap_or_else(|| "IndexedDB bloqué".to_string())),
+    }
+}
 
 pub struct IndexedDbStore {
     db: IdbDatabase,
 }
 
 impl IndexedDbStore {
-    pub async fn open() -> Result<Self, String> {
-        let window = web_sys::window().ok_or("no window")?;
-        let factory = window
-            .indexed_db()
-            .map_err(|err| format!("IndexedDB: {err:?}"))?
-            .ok_or("IndexedDB indisponible")?;
-        let request: IdbOpenDbRequest = factory
-            .open_with_u32(DB_NAME, DB_VERSION)
-            .map_err(|err| format!("IndexedDB open: {err:?}"))?;
-        let upgrade = Closure::once_into_js(move |event: web_sys::Event| {
-            let Some(db) = event
-                .target()
-                .and_then(|target| target.dyn_into::<IdbRequest>().ok())
-                .and_then(|request| request.result().ok())
-                .and_then(|value| value.dyn_into::<IdbDatabase>().ok())
-            else {
-                return;
-            };
-            if !db.object_store_names().contains(TRACKS) {
-                let _ = db.create_object_store(TRACKS);
-            }
-        });
-        request.set_onupgradeneeded(Some(upgrade.unchecked_ref()));
-        let db = request_done(&request)
-            .await?
-            .dyn_into::<IdbDatabase>()
-            .map_err(|_| "IndexedDB open returned no database".to_string())?;
-        Ok(Self { db })
+    pub fn new(db: IdbDatabase) -> Self {
+        Self { db }
     }
 
     fn store(&self, mode: IdbTransactionMode) -> Result<web_sys::IdbObjectStore, String> {
         self.db
-            .transaction_with_str_and_mode(TRACKS, mode)
-            .and_then(|tx| tx.object_store(TRACKS))
+            .transaction_with_str_and_mode(STORE_TRACKS, mode)
+            .and_then(|tx| tx.object_store(STORE_TRACKS))
             .map_err(|err| format!("IndexedDB transaction: {err:?}"))
     }
 }
@@ -128,7 +187,7 @@ impl TrackStore for IndexedDbStore {
 }
 
 /// Resolves with `request.result` on `success`, rejects on `error`.
-async fn request_done(request: &IdbRequest) -> Result<JsValue, String> {
+pub(crate) async fn request_done(request: &IdbRequest) -> Result<JsValue, String> {
     let request = request.clone();
     let promise = Promise::new(&mut |resolve, reject| {
         let done = request.clone();
@@ -260,19 +319,33 @@ thread_local! {
     static STORE: RefCell<Option<Rc<dyn TrackStore>>> = const { RefCell::new(None) };
 }
 
-/// Opens IndexedDB, or the memory fallback. Returns whether storage persists.
-pub async fn open() -> bool {
-    let (store, persistent): (Rc<dyn TrackStore>, bool) = match IndexedDbStore::open().await {
-        Ok(store) => (Rc::new(store), true),
+/// Opens IndexedDB for tracks and photos, or the memory fallbacks. `Ok`
+/// means storage persists; `Err` carries the reason it does not.
+pub async fn open() -> Result<(), String> {
+    let (tracks, photos, result): (
+        Rc<dyn TrackStore>,
+        Rc<dyn crate::photo_store::PhotoStore>,
+        _,
+    ) = match open_db().await {
+        Ok(db) => (
+            Rc::new(IndexedDbStore::new(db.clone())),
+            Rc::new(crate::photo_store::IndexedDbPhotoStore::new(db)),
+            Ok(()),
+        ),
         Err(err) => {
             web_sys::console::warn_1(&JsValue::from_str(&format!(
-                "IndexedDB unavailable, tracks are kept for this session only: {err}"
+                "IndexedDB unavailable, data is kept for this session only: {err}"
             )));
-            (Rc::new(MemoryStore::default()), false)
+            (
+                Rc::new(MemoryStore::default()),
+                Rc::new(crate::photo_store::MemoryPhotoStore::default()),
+                Err(err),
+            )
         }
     };
-    STORE.with(|slot| *slot.borrow_mut() = Some(store));
-    persistent
+    STORE.with(|slot| *slot.borrow_mut() = Some(tracks));
+    crate::photo_store::set_store(photos);
+    result
 }
 
 fn current() -> Option<Rc<dyn TrackStore>> {

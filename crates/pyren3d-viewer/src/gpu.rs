@@ -16,7 +16,8 @@ struct FrameUniforms {
     inv_view_proj: [[f32; 4]; 4],
     camera_pos: [f32; 4],
     sun_dir: [f32; 4],
-    /// x unused (1), y and z drawing-buffer size in pixels, w device pixel ratio.
+    /// x time in seconds (the selected track's halo pulses), y and z
+    /// drawing-buffer size in pixels, w device pixel ratio.
     params: [f32; 4],
     /// x east, z north, radius metres, 1 when a summit is selected.
     selected: [f32; 4],
@@ -43,6 +44,8 @@ pub struct Gpu {
     track: wgpu::RenderPipeline,
     ribbons: Option<wgpu::Buffer>,
     ribbon_count: u32,
+    /// Seconds, wrapped; drives the pulse of the selected track.
+    pub time_s: f32,
 }
 
 pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
@@ -304,6 +307,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         track,
         ribbons: None,
         ribbon_count: 0,
+        time_s: 0.0,
     })
 }
 
@@ -405,7 +409,7 @@ impl Gpu {
             camera_pos: [camera.x, camera.y, camera.z, 1.0],
             sun_dir: sun,
             params: [
-                1.0,
+                self.time_s,
                 self.config.width as f32,
                 self.config.height as f32,
                 device_pixel_ratio,
