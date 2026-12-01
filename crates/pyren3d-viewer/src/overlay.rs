@@ -6,7 +6,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use pyren3d_terrain::{altitude_tooltip, LabelMode, LeaderStyle, Peak, PlacedLabel};
+use pyren3d_terrain::{
+    altitude_tooltip, card_markup, peak_card, LabelMode, LeaderStyle, Peak, PlacedLabel,
+};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{CustomEvent, CustomEventInit, Document, Element, MouseEvent};
@@ -82,6 +84,16 @@ pub fn wire(document: &Document) {
     });
     let _ = host.add_event_listener_with_callback("pointerout", out.as_ref().unchecked_ref());
     out.forget();
+
+    if let Some(close) = document.get_element_by_id("fiche-close") {
+        let click = Closure::<dyn FnMut(MouseEvent)>::new(|ev: MouseEvent| {
+            ev.prevent_default();
+            ev.stop_propagation();
+            request_select(None);
+        });
+        let _ = close.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
+        click.forget();
+    }
 }
 
 pub fn pointer_on_label(event: &web_sys::PointerEvent) -> bool {
@@ -90,6 +102,38 @@ pub fn pointer_on_label(event: &web_sys::PointerEvent) -> bool {
         .and_then(|target| target.dyn_into::<Element>().ok())
         .and_then(|el| nearest_id(&el))
         .is_some()
+}
+
+pub fn pointer_on_card(event: &web_sys::PointerEvent) -> bool {
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<Element>().ok())
+        .is_some_and(|el| ancestor_id(&el, "fiche"))
+}
+
+/// Mirrors the selected summit into the glass panel. `None` closes it.
+/// The photos slot in the markup stays empty until a later story fills it.
+pub fn sync_card(peaks: &[Peak], id: Option<u64>) {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Some(host) = document.get_element_by_id("fiche") else {
+        return;
+    };
+    let Some(body) = document.get_element_by_id("fiche-body") else {
+        return;
+    };
+    let Some(id) = id else {
+        let _ = host.set_attribute("hidden", "");
+        return;
+    };
+    let Some(peak) = peaks.iter().find(|peak| peak.id == id) else {
+        let _ = host.set_attribute("hidden", "");
+        return;
+    };
+    body.set_inner_html(&card_markup(&peak_card(peak)));
+    let _ = host.set_attribute("data-id", &id.to_string());
+    let _ = host.remove_attribute("hidden");
 }
 
 pub fn sync(placed: &[PlacedLabel], selected: Option<u64>, nodes: &mut HashMap<u64, Element>) {
@@ -297,6 +341,17 @@ fn id_from_event(ev: &MouseEvent) -> Option<u64> {
     ev.target()
         .and_then(|target| target.dyn_into::<Element>().ok())
         .and_then(|el| nearest_id(&el))
+}
+
+fn ancestor_id(el: &Element, id: &str) -> bool {
+    let mut cur = Some(el.clone());
+    while let Some(node) = cur {
+        if node.id() == id {
+            return true;
+        }
+        cur = node.parent_element();
+    }
+    false
 }
 
 fn nearest_id(el: &Element) -> Option<u64> {

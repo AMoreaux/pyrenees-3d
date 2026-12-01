@@ -1,7 +1,7 @@
 //! Load the quadtree, fly the camera, draw, and place summit labels.
 //!
-//! Search and the peak card stay a separate UI track. This file keeps the
-//! canvas, the labels, the mandatory attribution, and a readable failure state.
+//! Search stays a separate UI track. This file keeps the canvas, the labels,
+//! the summit card, the mandatory attribution, and a readable failure state.
 //! The catalogue is compiled in from `data/peaks.geojson`, so the Vercel build
 //! does not grow a second step.
 
@@ -12,9 +12,9 @@ use std::rc::Rc;
 use futures_util::future::join_all;
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
-    anchor_metres, build_mesh, decode_u16_le, occluded_by_ridge, peaks_from_geojson, select_tiles,
-    LabelInput, LabelLayout, Peak, QuadtreeLayout, Tier, TileId, TileIndex,
-    ENCODING_U16_DECIMETERS, FORMAT_NAME, FORMAT_VERSION,
+    anchor_metres, build_mesh, decode_u16_le, key_closes_card, occluded_by_ridge, panel_rect,
+    peak_card, peaks_from_geojson, select_tiles, LabelInput, LabelLayout, Peak, QuadtreeLayout,
+    Tier, TileId, TileIndex, ENCODING_U16_DECIMETERS, FORMAT_NAME, FORMAT_VERSION,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -104,7 +104,7 @@ async fn boot() -> Result<(), String> {
         .collect();
     let reference = f64::from((index.elevation_min_m + index.elevation_max_m) * 0.5);
     set_status(&format!(
-        "Maladeta · {:.0}–{:.0} m · drag to look · WASD to fly · Shift faster · H reset",
+        "Maladeta · {:.0}–{:.0} m · drag to look · WASD to fly · click a summit · H reset",
         index.elevation_min_m, index.elevation_max_m
     ));
     let app = App {
@@ -228,6 +228,13 @@ fn listen(state: &Rc<RefCell<App>>) {
     let keys = state.clone();
     let keydown = Closure::wrap(Box::new(move |event: KeyboardEvent| {
         let code = event.code();
+        if key_closes_card(&code) {
+            event.prevent_default();
+            if keys.borrow().label_layout.selected().is_some() {
+                overlay::request_select(None);
+            }
+            return;
+        }
         if is_flight_key(&code) {
             event.prevent_default();
         }
@@ -289,7 +296,7 @@ fn listen(state: &Rc<RefCell<App>>) {
         app.dragging = false;
         app.pointer_moved = false;
         drop(app);
-        if !moved && !overlay::pointer_on_label(&event) {
+        if !moved && !overlay::pointer_on_label(&event) && !overlay::pointer_on_card(&event) {
             overlay::request_select(None);
         }
     }) as Box<dyn FnMut(_)>);
@@ -331,6 +338,7 @@ impl App {
         if let Some(id) = overlay::take_selection() {
             self.label_layout.select(id);
             overlay::publish(&self.peaks, id);
+            overlay::sync_card(&self.peaks, id);
         }
         let hover = overlay::hover();
         self.place_labels(view_proj, hover);
@@ -469,6 +477,13 @@ impl App {
                 peak, x, y, distance, occluded, on_screen,
             ));
         }
+        let blocked = self.label_layout.selected().and_then(|id| {
+            self.peaks.iter().find(|peak| peak.id == id).map(|peak| {
+                let (x, y, w, h) = panel_rect((css_w, css_h), &peak_card(peak));
+                [x, y, w, h]
+            })
+        });
+        self.label_layout.set_blocked(blocked);
         let placed = self
             .label_layout
             .place(&inputs, (css_w, css_h), now_ms() as f32, hover);

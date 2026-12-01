@@ -46,12 +46,17 @@
       }
     </style>
     <link data-trunk rel="css" href="labels.css" />
+    <link data-trunk rel="css" href="fiche.css" />
     <link data-trunk rel="copy-dir" href="assets" />
   </head>
   <body>
     <canvas id="viewport"></canvas>
     <svg id="leaders" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="labels"></div>
+    <aside id="fiche" hidden lang="fr">
+      <button type="button" id="fiche-close" aria-label="Fermer la fiche">×</button>
+      <div id="fiche-body"></div>
+    </aside>
     <div id="status">Loading the Maladeta terrain…</div>
     <div id="credits">
       Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.

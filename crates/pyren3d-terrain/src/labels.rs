@@ -118,6 +118,8 @@ impl LabelInput {
 pub struct LabelLayout {
     pub selected: Option<u64>,
     visible_since: HashMap<u64, f32>,
+    /// CSS rectangle `(x, y, width, height)` covered by the open card.
+    blocked: Option<[f32; 4]>,
 }
 
 impl LabelLayout {
@@ -131,6 +133,11 @@ impl LabelLayout {
 
     pub fn selected(&self) -> Option<u64> {
         self.selected
+    }
+
+    /// Labels whose text would sit under the open card stay dots.
+    pub fn set_blocked(&mut self, rect: Option<[f32; 4]>) {
+        self.blocked = rect;
     }
 
     pub fn place(
@@ -199,7 +206,15 @@ impl LabelLayout {
 
             if wants_text {
                 if let Some(mut placed) = try_place(
-                    &members, anchor, show_local, text_mode, opacity, &occupied, &anchors, viewport,
+                    &members,
+                    anchor,
+                    show_local,
+                    text_mode,
+                    opacity,
+                    &occupied,
+                    &anchors,
+                    viewport,
+                    self.blocked,
                 ) {
                     let since = self
                         .visible_since
@@ -426,6 +441,7 @@ fn try_place(
     occupied: &[Rect],
     anchors: &[(f32, f32)],
     viewport: (f32, f32),
+    blocked: Option<[f32; 4]>,
 ) -> Option<PlacedLabel> {
     let (font, alt_px, local_px) = font_px(anchor.input.tier, anchor.input.distance_m);
     let (tw, th) = measure(members, font, alt_px, local_px, show_local);
@@ -462,6 +478,9 @@ fn try_place(
             h: th,
         };
         if !inside(rect, viewport) {
+            continue;
+        }
+        if overlaps_blocked(rect, blocked) {
             continue;
         }
         if collides(rect, occupied, anchors, anchor.input.x, anchor.input.y) {
@@ -548,6 +567,13 @@ impl Attempt {
             ),
         }
     }
+}
+
+fn overlaps_blocked(rect: Rect, blocked: Option<[f32; 4]>) -> bool {
+    let Some([x, y, w, h]) = blocked else {
+        return false;
+    };
+    rect.intersects(Rect { x, y, w, h })
 }
 
 fn inside(rect: Rect, viewport: (f32, f32)) -> bool {
@@ -852,6 +878,22 @@ mod tests {
         assert_eq!(layout.selected(), Some(4_252_339_778));
         layout.select(None);
         assert_eq!(layout.selected(), None);
+    }
+
+    #[test]
+    fn a_label_under_the_open_card_stays_a_dot() {
+        let mut layout = LabelLayout::new();
+        layout.set_blocked(Some([588.0, 16.0, 356.0, 280.0]));
+        let covered = vec![peak(1, 760.0, 140.0, Tier::A, 3404.0, 2000.0)];
+        let _ = layout.place(&covered, (960.0, 540.0), 0.0, None);
+        let placed = layout.place(&covered, (960.0, 540.0), 200.0, None);
+        assert_eq!(placed[0].mode, LabelMode::Dot);
+
+        let mut open = LabelLayout::new();
+        let clear = vec![peak(2, 200.0, 240.0, Tier::A, 3404.0, 2000.0)];
+        let _ = open.place(&clear, (960.0, 540.0), 0.0, None);
+        let placed = open.place(&clear, (960.0, 540.0), 200.0, None);
+        assert_eq!(placed[0].mode, LabelMode::Label);
     }
 
     #[test]
