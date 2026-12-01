@@ -47,12 +47,17 @@
     </style>
     <link data-trunk rel="css" href="labels.css" />
     <link data-trunk rel="css" href="fiche.css" />
+    <link data-trunk rel="css" href="search.css" />
     <link data-trunk rel="copy-dir" href="assets" />
   </head>
   <body>
     <canvas id="viewport"></canvas>
     <svg id="leaders" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="labels"></div>
+    <div id="summit-search" role="search">
+      <input id="summit-query" type="text" role="searchbox" autocomplete="off" spellcheck="false" placeholder="Rechercher un sommet" aria-label="Rechercher un sommet" aria-autocomplete="list" aria-controls="summit-results" aria-expanded="false" />
+      <ul id="summit-results" role="listbox" hidden></ul>
+    </div>
     <aside id="fiche" hidden lang="fr">
       <button type="button" id="fiche-close" aria-label="Fermer la fiche">×</button>
       <div id="fiche-body"></div>

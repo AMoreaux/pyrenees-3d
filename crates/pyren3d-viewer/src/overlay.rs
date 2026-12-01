@@ -3,25 +3,32 @@
 //! The layout crate decides what is drawn. This module only mirrors that into
 //! buttons and an SVG leader, and keeps the selection the peak card will read.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use pyren3d_terrain::{
-    altitude_tooltip, card_markup, peak_card, LabelMode, LeaderStyle, Peak, PlacedLabel,
+    altitude_tooltip, card_markup, peak_card, search_peaks, LabelMode, LeaderStyle, Peak,
+    PlacedLabel,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
-use web_sys::{CustomEvent, CustomEventInit, Document, Element, MouseEvent};
+use web_sys::{
+    CustomEvent, CustomEventInit, Document, Element, Event, HtmlInputElement, KeyboardEvent,
+    MouseEvent,
+};
 
 struct Ui {
     hover: Option<u64>,
     select: Option<u64>,
     select_dirty: bool,
+    fly_to: Option<u64>,
 }
 
 thread_local! {
-    static UI: RefCell<Ui> = const { RefCell::new(Ui { hover: None, select: None, select_dirty: false }) };
+    static UI: RefCell<Ui> = const { RefCell::new(Ui { hover: None, select: None, select_dirty: false, fly_to: None }) };
     static SELECTED_JSON: RefCell<String> = RefCell::new(String::from("{\"id\":null}"));
+    static SEARCH_PEAKS: RefCell<Vec<Peak>> = const { RefCell::new(Vec::new()) };
+    static SEARCH_HL: Cell<usize> = const { Cell::new(0) };
 }
 
 pub fn selected_json() -> String {
@@ -50,6 +57,14 @@ pub fn request_select(id: Option<u64>) {
         ui.select = id;
         ui.select_dirty = true;
     });
+}
+
+pub fn request_fly(id: u64) {
+    UI.with(|ui| ui.borrow_mut().fly_to = Some(id));
+}
+
+pub fn take_fly() -> Option<u64> {
+    UI.with(|ui| ui.borrow_mut().fly_to.take())
 }
 
 pub fn wire(document: &Document) {
@@ -94,6 +109,81 @@ pub fn wire(document: &Document) {
         let _ = close.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
         click.forget();
     }
+}
+
+/// Desktop summit search. `peaks` is the compiled catalogue.
+pub fn wire_search(document: &Document, peaks: &[Peak]) {
+    SEARCH_PEAKS.with(|slot| *slot.borrow_mut() = peaks.to_vec());
+    let Some(input) = summit_input(document) else {
+        return;
+    };
+    let on_input = Closure::<dyn FnMut(Event)>::new(|_event: Event| {
+        SEARCH_HL.with(|cell| cell.set(0));
+        paint_search();
+    });
+    let _ = input.add_event_listener_with_callback("input", on_input.as_ref().unchecked_ref());
+    on_input.forget();
+
+    let on_key = Closure::<dyn FnMut(KeyboardEvent)>::new(|event: KeyboardEvent| {
+        match event.code().as_str() {
+            "Escape" => {
+                event.prevent_default();
+                event.stop_propagation();
+                clear_or_blur_search();
+            }
+            "ArrowDown" => {
+                event.prevent_default();
+                event.stop_propagation();
+                nudge_highlight(1);
+            }
+            "ArrowUp" => {
+                event.prevent_default();
+                event.stop_propagation();
+                nudge_highlight(-1);
+            }
+            "Enter" | "NumpadEnter" => {
+                event.prevent_default();
+                event.stop_propagation();
+                pick_highlight();
+            }
+            _ => {}
+        }
+    });
+    let _ = input.add_event_listener_with_callback("keydown", on_key.as_ref().unchecked_ref());
+    on_key.forget();
+
+    if let Some(list) = document.get_element_by_id("summit-results") {
+        let down = Closure::<dyn FnMut(MouseEvent)>::new(|event: MouseEvent| {
+            event.prevent_default();
+        });
+        let _ = list.add_event_listener_with_callback("mousedown", down.as_ref().unchecked_ref());
+        down.forget();
+
+        let click = Closure::<dyn FnMut(MouseEvent)>::new(|event: MouseEvent| {
+            event.prevent_default();
+            event.stop_propagation();
+            if let Some(id) = id_from_event(&event) {
+                choose_peak(id);
+            }
+        });
+        let _ = list.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
+        click.forget();
+    }
+    paint_search();
+}
+
+pub fn keyboard_in_search(event: &KeyboardEvent) -> bool {
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<Element>().ok())
+        .is_some_and(|el| ancestor_id(&el, "summit-search"))
+}
+
+pub fn pointer_on_search(event: &web_sys::PointerEvent) -> bool {
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<Element>().ok())
+        .is_some_and(|el| ancestor_id(&el, "summit-search"))
 }
 
 pub fn pointer_on_label(event: &web_sys::PointerEvent) -> bool {
@@ -335,6 +425,156 @@ fn leader_path(label: &PlacedLabel) -> String {
     format!(
         r##"<line x1="{x1:.1}" y1="{y1:.1}" x2="{x2:.1}" y2="{y2:.1}" stroke="#F3F5F7" stroke-width="1.2" stroke-linecap="round"{dash}/>"##
     )
+}
+
+fn summit_input(document: &Document) -> Option<HtmlInputElement> {
+    document
+        .get_element_by_id("summit-query")
+        .and_then(|element| element.dyn_into().ok())
+}
+
+fn paint_search() {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Some(input) = summit_input(&document) else {
+        return;
+    };
+    let Some(list) = document.get_element_by_id("summit-results") else {
+        return;
+    };
+    let query = input.value();
+    let html = SEARCH_PEAKS.with(|peaks| {
+        let peaks = peaks.borrow();
+        let hits = search_peaks(&peaks, &query);
+        if hits.is_empty() {
+            return None;
+        }
+        let highlight = SEARCH_HL.with(|cell| cell.get().min(hits.len() - 1));
+        SEARCH_HL.with(|cell| cell.set(highlight));
+        Some(hits_html(&hits, highlight))
+    });
+    match html {
+        None => {
+            list.set_inner_html("");
+            let _ = list.set_attribute("hidden", "");
+            let _ = input.set_attribute("aria-expanded", "false");
+        }
+        Some(html) => {
+            list.set_inner_html(&html);
+            let _ = list.remove_attribute("hidden");
+            let _ = input.set_attribute("aria-expanded", "true");
+        }
+    }
+}
+
+fn hits_html(hits: &[&Peak], highlight: usize) -> String {
+    let mut html = String::new();
+    for (index, peak) in hits.iter().enumerate() {
+        let active = if index == highlight { " is-active" } else { "" };
+        let altitude = peak
+            .format_altitude()
+            .map(|text| format!(r#"<span class="hit-alt">{}</span>"#, esc(&text)))
+            .unwrap_or_default();
+        let local = peak
+            .name_local
+            .as_ref()
+            .map(|name| format!(r#"<span class="hit-local">{}</span>"#, esc(name)))
+            .unwrap_or_default();
+        html.push_str(&format!(
+            r#"<li role="presentation"><button type="button" role="option" class="hit{active}" data-id="{id}"><span class="hit-name">{name}</span>{altitude}{local}</button></li>"#,
+            id = peak.id,
+            name = esc(&peak.name_es),
+        ));
+    }
+    html
+}
+
+fn nudge_highlight(delta: isize) {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Some(input) = summit_input(&document) else {
+        return;
+    };
+    let len = SEARCH_PEAKS.with(|peaks| {
+        let peaks = peaks.borrow();
+        search_peaks(&peaks, &input.value()).len()
+    });
+    if len == 0 {
+        return;
+    }
+    SEARCH_HL.with(|cell| {
+        let next = (cell.get() as isize + delta).clamp(0, len as isize - 1) as usize;
+        cell.set(next);
+    });
+    paint_search();
+}
+
+fn pick_highlight() {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Some(input) = summit_input(&document) else {
+        return;
+    };
+    let id = SEARCH_PEAKS.with(|peaks| {
+        let peaks = peaks.borrow();
+        let hits = search_peaks(&peaks, &input.value());
+        if hits.is_empty() {
+            return None;
+        }
+        let index = SEARCH_HL.with(|cell| cell.get().min(hits.len() - 1));
+        Some(hits[index].id)
+    });
+    if let Some(id) = id {
+        choose_peak(id);
+    }
+}
+
+fn clear_or_blur_search() {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Some(input) = summit_input(&document) else {
+        return;
+    };
+    let open = document
+        .get_element_by_id("summit-results")
+        .is_some_and(|list| !list.has_attribute("hidden"));
+    if !input.value().trim().is_empty() || open {
+        input.set_value("");
+        SEARCH_HL.with(|cell| cell.set(0));
+        paint_search();
+    } else {
+        let _ = input.blur();
+    }
+}
+
+fn choose_peak(id: u64) {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let name = SEARCH_PEAKS.with(|peaks| {
+        peaks
+            .borrow()
+            .iter()
+            .find(|peak| peak.id == id)
+            .map(|peak| peak.name_es.clone())
+    });
+    let Some(name) = name else {
+        return;
+    };
+    if let Some(input) = summit_input(&document) {
+        input.set_value(&name);
+        let _ = input.set_attribute("aria-expanded", "false");
+    }
+    if let Some(list) = document.get_element_by_id("summit-results") {
+        list.set_inner_html("");
+        let _ = list.set_attribute("hidden", "");
+    }
+    request_select(Some(id));
+    request_fly(id);
 }
 
 fn id_from_event(ev: &MouseEvent) -> Option<u64> {
