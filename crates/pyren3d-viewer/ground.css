@@ -91,7 +91,7 @@
   line-height: 14px;
 }
 
-/* The hint only matters until the pointer is captured. */
+/* The hint is moot while a pointer lock taken earlier is still held. */
 body[data-pointer="locked"] .ground-hint {
   display: none;
 }

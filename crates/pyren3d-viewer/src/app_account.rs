@@ -83,6 +83,7 @@ impl App {
             pitch_deg: camera.pitch_deg,
             fov_deg: camera.fov_y_deg,
             ground: self.mode == CameraMode::Ground,
+            mode: Some(self.mode.as_str().into()),
             panel_open: self.track_state.panel_open,
             panel_tab: match self.photo_state.tab {
                 PanelTab::Tracks => "tracks".into(),
@@ -100,8 +101,13 @@ impl App {
             pitch_deg: view.pitch_deg.clamp(-85.0, 85.0),
             fov_y_deg: view.fov_deg.clamp(20.0, 100.0),
         };
-        if view.ground && self.mode != CameraMode::Ground {
-            self.pending_mode = Some(ModeCommand::Set(CameraMode::Ground));
+        // US-16: the saved mode; a view saved before it has none and keeps
+        // its meaning (flight, or a walk).
+        let mode = view.camera_mode();
+        if mode != self.mode {
+            self.pending_mode = Some(ModeCommand::Set(mode));
+        } else if mode == CameraMode::Map {
+            self.camera.pitch_deg = super::app_map::map_entry_pitch(self.camera.pitch_deg);
         }
         self.track_state.panel_open = view.panel_open;
         self.photo_state.tab = if view.panel_tab == "photos" {

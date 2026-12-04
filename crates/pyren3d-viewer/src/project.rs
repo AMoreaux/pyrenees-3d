@@ -1,6 +1,6 @@
 //! Project a local-frame point into CSS pixels with the same matrix the GPU uses.
 //!
-//! The drawing uses a left-handed view and projection (`look_at_lh`,
+//! The drawing uses a left-handed view and projection (`look_to_lh`, i.e. `look_at_lh`,
 //! `perspective_lh`, wgpu depth range z in `[0, 1]`). The local frame is
 //! (X east, Y up, Z north). A right-handed `look_at` puts the camera's right
 //! at `forward × up`, which is west when looking north: the world came out
@@ -38,7 +38,11 @@ pub fn camera_view_proj(
     far: f32,
 ) -> Mat4 {
     let forward = camera_forward(heading_deg, pitch_deg);
-    let view = Mat4::look_at_lh(position, position + forward, Vec3::Y);
+    // `look_to_lh` is `look_at_lh(position, position + forward, up)` without
+    // forming `position + forward` in f32: ~8 km from the origin that sum
+    // rounds the view direction by ~5e-4 rad (half a pixel), enough to make
+    // a grabbed point slide under the cursor in Map mode (US-16).
+    let view = Mat4::look_to_lh(position, forward, Vec3::Y);
     let proj = Mat4::perspective_lh(fov_y_deg.to_radians(), aspect, near, far);
     proj * view
 }
@@ -230,5 +234,66 @@ mod tests {
         let after = screen(view_proj(eye, 10.0, 0.0), target).0;
         assert!(before > CSS.0 * 0.5);
         assert!(after < before, "before {before} after {after}");
+    }
+
+    /// US-16: the map camera in `pyren3d_terrain::map_camera` solves its
+    /// gestures with closed forms of this projection. They must agree with
+    /// the GPU matrix (and with `screen_ray` on its inverse), or the grabbed
+    /// point would slide under the cursor.
+    #[test]
+    fn map_camera_closed_forms_match_the_gpu_matrix() {
+        use pyren3d_terrain::{project, ray_through, screen_ray, Lens, MapPose};
+        let lens = Lens {
+            fov_y_deg: 55.0,
+            width: f64::from(CSS.0),
+            height: f64::from(CSS.1),
+        };
+        let eye = Vec3::new(3_200.0, 4_100.0, 7_900.0);
+        for (heading, pitch) in [
+            (185.0_f32, -10.0_f32),
+            (0.0, -45.0),
+            (250.0, -80.0),
+            (75.0, -3.0),
+        ] {
+            let vp = view_proj(eye, heading, pitch);
+            let inverse = vp.inverse().to_cols_array_2d();
+            let pose = MapPose {
+                eye: [f64::from(eye.x), f64::from(eye.y), f64::from(eye.z)],
+                heading_deg: f64::from(heading),
+                pitch_deg: f64::from(pitch),
+            };
+            for (x, y) in [
+                (720.0, 450.0),
+                (100.0, 80.0),
+                (1_300.0, 860.0),
+                (400.0, 700.0),
+            ] {
+                let (_, gpu) =
+                    screen_ray(&inverse, pose.eye, x, y, f64::from(CSS.0), f64::from(CSS.1))
+                        .expect("ray");
+                let closed = ray_through(pose.heading_deg, pose.pitch_deg, &lens, x, y);
+                let gap = (0..3)
+                    .map(|i| (gpu[i] - closed[i]).abs())
+                    .fold(0.0, f64::max);
+                assert!(
+                    gap < 1e-3,
+                    "heading {heading} pitch {pitch} ({x}, {y}): {gap}"
+                );
+                let world = [
+                    pose.eye[0] + closed[0] * 2_500.0,
+                    pose.eye[1] + closed[1] * 2_500.0,
+                    pose.eye[2] + closed[2] * 2_500.0,
+                ];
+                let (gx, gy) = screen(
+                    vp,
+                    Vec3::new(world[0] as f32, world[1] as f32, world[2] as f32),
+                );
+                let (cx, cy) = project(&pose, &lens, world).expect("in front");
+                assert!(
+                    (f64::from(gx) - cx).abs() < 0.05 && (f64::from(gy) - cy).abs() < 0.05,
+                    "heading {heading} pitch {pitch}: gpu ({gx}, {gy}) closed ({cx}, {cy})"
+                );
+            }
+        }
     }
 }

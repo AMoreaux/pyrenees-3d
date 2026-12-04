@@ -50,6 +50,7 @@
     <link data-trunk rel="css" href="fiche.css" />
     <link data-trunk rel="css" href="search.css" />
     <link data-trunk rel="css" href="ground.css" />
+    <link data-trunk rel="css" href="nav.css" />
     <link data-trunk rel="css" href="tracks.css" />
     <link data-trunk rel="css" href="photos.css" />
     <link data-trunk rel="css" href="relief.css" />
@@ -100,15 +101,68 @@
       <div class="pg-read"><span id="photo-ghost-alt"></span><span id="photo-ghost-coords"></span></div>
     </div>
     <div id="mode-switch" role="group" aria-label="Mode de caméra" lang="fr">
-      <button type="button" class="mode-seg" data-mode="vol" aria-pressed="true" title="Vol libre (touche 1 ou G)">Vol</button>
+      <button type="button" class="mode-seg" data-mode="carte" aria-pressed="true" title="Carte : déplacer, tourner, zoomer (touche 3 ou G)">Carte</button>
+      <button type="button" class="mode-seg" data-mode="vol" aria-pressed="false" title="Vol libre (touche 1 ou G)">Vol</button>
       <button type="button" class="mode-seg" data-mode="sol" aria-pressed="false" title="Marcher au sol (touche 2 ou G)">Au sol</button>
     </div>
     <div id="ground-hud" hidden lang="fr" aria-live="off">
-      <div class="ground-hint">Clic : capturer la souris · Échap : libérer</div>
+      <div class="ground-hint">Glisser : regarder autour · ZQSD : marcher</div>
       <div class="ground-lines">
         <div id="ground-line-1" class="ground-line is-first"></div>
         <div id="ground-line-2" class="ground-line"></div>
         <div id="ground-line-3" class="ground-line"></div>
+      </div>
+    </div>
+    <div id="nav-tools" lang="fr">
+      <button type="button" id="compass" class="nav-btn" aria-label="Boussole : revenir au nord" title="Revenir au nord (N)">
+        <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true" focusable="false">
+          <g id="compass-rose" transform="rotate(0 22 22)">
+            <polygon points="22,12 26,22 18,22" fill="#ff7a3d" />
+            <polygon points="22,34 26,22 18,22" fill="#b7c0cc" />
+            <circle cx="22" cy="22" r="1.8" fill="#10161f" />
+            <text x="22" y="10.2" text-anchor="middle" font-size="6.5" font-weight="700" fill="#f3f5f7">N</text>
+          </g>
+        </svg>
+      </button>
+      <button type="button" id="help-open" class="nav-btn" aria-label="Commandes" title="Commandes (?)" aria-haspopup="dialog" aria-controls="help" aria-expanded="false">?</button>
+    </div>
+    <div id="help" hidden lang="fr">
+      <div class="help-card" role="dialog" aria-modal="true" aria-labelledby="help-title">
+        <button type="button" id="help-close" class="help-close" data-action="close-help" aria-label="Fermer les commandes">×</button>
+        <h2 id="help-title" class="help-title">Commandes</h2>
+        <p class="help-mode help-carte">Mode <strong>Carte</strong> (par défaut)</p>
+        <p class="help-mode help-vol">Mode <strong>Vol libre</strong></p>
+        <p class="help-mode help-sol">Mode <strong>Au sol</strong></p>
+        <dl class="help-list help-carte">
+          <dt>Glisser</dt><dd>Déplacer la carte</dd>
+          <dt>Glisser clic droit · Maj + glisser</dt><dd>Tourner et incliner autour du point saisi (8° à 80° de la verticale)</dd>
+          <dt>Molette · pincement · + / −</dt><dd>Zoomer vers le curseur</dd>
+          <dt>Double-clic</dt><dd>Voler jusqu’au point</dd>
+          <dt>ZQSD · flèches</dt><dd>Déplacer la carte</dd>
+          <dt>Maj + flèches</dt><dd>Tourner (← →) et incliner (↑ ↓)</dd>
+          <dt>Boussole · N</dt><dd>Revenir au nord</dd>
+        </dl>
+        <dl class="help-list help-vol">
+          <dt>Glisser</dt><dd>Tourner le regard</dd>
+          <dt>Glisser clic droit · Maj + glisser</dt><dd>Déplacer latéralement</dd>
+          <dt>Molette</dt><dd>Avancer ou reculer</dd>
+          <dt>Double-clic</dt><dd>Voler jusqu’au point</dd>
+          <dt>ZQSD · flèches</dt><dd>Se déplacer (Maj : plus vite)</dd>
+          <dt>Espace · C</dt><dd>Monter · descendre</dd>
+          <dt>Boussole · N</dt><dd>Revenir au nord</dd>
+        </dl>
+        <dl class="help-list help-sol">
+          <dt>Glisser</dt><dd>Tourner le regard, sans capture</dd>
+          <dt>ZQSD · flèches</dt><dd>Marcher (Maj : courir)</dd>
+          <dt>Boussole · N</dt><dd>Revenir au nord</dd>
+        </dl>
+        <dl class="help-list help-all">
+          <dt>G</dt><dd>Mode suivant : Carte → Vol → Au sol</dd>
+          <dt>1 · 2 · 3</dt><dd>Vol · Au sol · Carte</dd>
+          <dt>?</dt><dd>Afficher ou masquer ces commandes</dd>
+          <dt>T</dt><dd>Traces et photos</dd>
+          <dt>Échap</dt><dd>Fermer</dd>
+        </dl>
       </div>
     </div>
     <div id="auth-dialog" hidden lang="fr"></div>

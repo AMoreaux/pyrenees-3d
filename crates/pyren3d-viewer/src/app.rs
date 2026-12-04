@@ -1,7 +1,9 @@
-//! Load the quadtree, fly or walk the camera, draw, and place summit labels.
+//! Load the quadtree, move the camera (map, flight or walk), draw, and place
+//! summit labels.
 //!
 //! This file keeps the canvas, the labels, the summit card, desktop search,
-//! the ground mode (US-05), the mandatory attribution, and a readable failure
+//! the Map mode wiring (US-16, gestures in `app_map.rs`), the ground mode
+//! (US-05), the mandatory attribution, and a readable failure
 //! state, and the imported GPX tracks (US-11, in `app_tracks.rs`). The walking
 //! arithmetic lives in `pyren3d_terrain::ground`. The catalogue is
 //! compiled in from `data/peaks.geojson`, so the Vercel build does not grow a
@@ -14,13 +16,14 @@ use std::rc::Rc;
 use futures_util::future::join_all;
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
-    anchor_metres, apply_mode_command, build_mesh_strided, choose_landing, clamp_ground_pitch,
-    decode_u16_le, ground_height, ground_hud_lines, is_walk_key, key_closes_card, mode_command,
-    occluded_by_ridge, peaks_from_geojson, slope_at, walk_step, AreaBounds, CameraMode,
-    EyeFollower, LabelInput, LabelLayout, ModeCommand, Peak, QuadtreeLayout, Tier, TileId,
-    TileIndex, WalkKeys, DEFAULT_FACING_LAT, DEFAULT_FACING_LON, DEFAULT_LANDING_LAT,
-    DEFAULT_LANDING_LON, ENCODING_U16_DECIMETERS, EYE_HEIGHT_M, FLIGHT_LIFT_M,
-    FLIGHT_RETURN_PITCH_DEG, FORMAT_NAME, FORMAT_VERSION, GROUND_FOV_DEG,
+    anchor_metres, apply_mode_command, build_mesh_strided, cancels_flight, choose_landing,
+    clamp_ground_pitch, decode_u16_le, ease_in_out, ground_height, ground_hud_lines, is_walk_key,
+    key_closes_card, key_zoom_amount, mode_command, occluded_by_ridge, peaks_from_geojson,
+    slope_at, walk_step, AreaBounds, CameraMode, EyeFollower, GotoFlight, LabelInput, LabelLayout,
+    ModeCommand, Peak, QuadtreeLayout, Tier, TileId, TileIndex, WalkKeys, DEFAULT_FACING_LAT,
+    DEFAULT_FACING_LON, DEFAULT_LANDING_LAT, DEFAULT_LANDING_LON, ENCODING_U16_DECIMETERS,
+    EYE_HEIGHT_M, FLIGHT_LIFT_M, FLIGHT_RETURN_PITCH_DEG, FORMAT_NAME, FORMAT_VERSION,
+    GROUND_FOV_DEG,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -36,12 +39,15 @@ use crate::tracks::{self, TrackAction};
 
 #[path = "app_account.rs"]
 mod app_account;
+#[path = "app_map.rs"]
+mod app_map;
 #[path = "app_photos.rs"]
 mod app_photos;
 #[path = "app_relief.rs"]
 mod app_relief;
 #[path = "app_tracks.rs"]
 mod app_tracks;
+use app_map::MapState;
 use app_photos::PhotoState;
 use app_relief::ReliefState;
 use app_tracks::TrackState;
@@ -57,6 +63,8 @@ const LANDING_S: f32 = 1.5;
 const TAKE_OFF_S: f32 = 1.2;
 /// Mouse look under pointer lock, degrees per pixel.
 const LOOK_DEG_PER_PX: f32 = 0.12;
+/// Flight ↔ map: a short glide when the pitch has to change.
+const MAP_SWITCH_S: f32 = 0.6;
 
 #[derive(Clone, Copy)]
 struct Camera {
@@ -107,6 +115,8 @@ struct App {
     relief: ReliefState,
     /// Card of the view restored after a magic link, waiting for its item.
     restore: Option<app_account::PendingRestore>,
+    /// Map gestures, inertia, compass (US-16).
+    map: MapState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -114,18 +124,23 @@ struct App {
 struct SummitFlight {
     from: Camera,
     to: Camera,
-    elapsed: f32,
-    duration: f32,
+    /// Progress; a cancelled clock stops the flight where the camera is.
+    clock: GotoFlight,
     kind: FlightKind,
+    /// Point the flight goes to see (double-click): in Map mode the eye keeps
+    /// it in sight over the ridges on the way.
+    focus: Option<[f64; 3]>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FlightKind {
     /// Flight to a summit. Any flight input interrupts it.
     Summit,
-    /// Landing or take-off between Vol and Au sol. Not interruptible; the
-    /// camera is kept above the terrain throughout.
+    /// Landing or take-off between modes. Not interruptible; the camera is
+    /// kept above the terrain throughout.
     Mode,
+    /// Double-click flight to a terrain point (US-16). Interruptible.
+    Goto,
 }
 
 pub async fn run() {
@@ -170,6 +185,8 @@ async fn boot() -> Result<(), String> {
     if let Some(posed) = camera_from_hash(&layout) {
         home = posed;
     }
+    // The opening view is a map camera (US-16): same eye, below the horizon.
+    home.pitch_deg = app_map::map_entry_pitch(home.pitch_deg);
     let peaks =
         peaks_from_geojson(PEAKS_GEOJSON).map_err(|err| format!("peaks catalogue: {err}"))?;
     let anchors = peaks
@@ -180,14 +197,15 @@ async fn boot() -> Result<(), String> {
     // Tracks are kept in IndexedDB (memory only if the browser refuses it).
     let storage = crate::store::open().await;
     set_status(&format!(
-        "Maladeta · {:.0}–{:.0} m · glisser pour regarder · ZQSD/WASD pour voler · G pour marcher · H pour revenir",
+        "Maladeta · {:.0}–{:.0} m · glisser : déplacer · clic droit ou Maj : tourner · molette : zoomer · ? : commandes",
         index.elevation_min_m, index.elevation_max_m
     ));
     if let Some(document) = web_sys::window().and_then(|window| window.document()) {
         overlay::wire(&document);
         overlay::wire_search(&document, &peaks);
         overlay::wire_mode_switch(&document);
-        overlay::sync_mode(CameraMode::Flight);
+        overlay::sync_mode(CameraMode::Map);
+        app_map::wire(&document);
         relief::wire(&document, relief_state.level);
         tracks::wire(&document);
         account::wire(&document);
@@ -224,7 +242,7 @@ async fn boot() -> Result<(), String> {
         press_x: 0.0,
         press_y: 0.0,
         flight: None,
-        mode: CameraMode::Flight,
+        mode: CameraMode::Map,
         pending_mode: None,
         bounds,
         eye: EyeFollower::new(),
@@ -234,8 +252,10 @@ async fn boot() -> Result<(), String> {
         photo_state: PhotoState::new(),
         relief: relief_state,
         restore: None,
+        map: MapState::new(),
     };
     start_loop(app);
+    app_map::show_help_first_visit();
     app_tracks::load_stored();
     app_photos::load_stored();
     // Session, returning magic link, pull of the account's data.
@@ -337,6 +357,47 @@ fn listen(state: &Rc<RefCell<App>>) {
             return;
         }
         let code = event.code();
+        let plain = !event.ctrl_key() && !event.meta_key() && !event.alt_key();
+        // US-16: a navigation key stops an animated flight where the camera
+        // is, including the keys handled early below (N, modes, Escape).
+        if cancels_flight(&code) && plain {
+            keys.borrow_mut().cancel_flight();
+        }
+        // « ? » (the Slash key, with or without Shift): the Commandes overlay.
+        if code == "Slash" {
+            if !event.repeat() && plain {
+                event.prevent_default();
+                if app_map::help_open() {
+                    app_map::close_help();
+                } else {
+                    app_map::open_help();
+                }
+            }
+            return;
+        }
+        // + / −: zoom toward the cursor in Map mode.
+        if let Some(amount) = key_zoom_amount(&code) {
+            let mut app = keys.borrow_mut();
+            if plain && app.mode == CameraMode::Map {
+                event.prevent_default();
+                app.key_zoom(amount);
+                return;
+            }
+        }
+        // The « Commandes » overlay closes first.
+        if code == "Escape" && app_map::help_open() {
+            event.prevent_default();
+            app_map::close_help();
+            return;
+        }
+        // N: back to north, like a click on the compass.
+        if code == "KeyN" {
+            if !event.repeat() && plain {
+                event.prevent_default();
+                app_map::request_compass();
+            }
+            return;
+        }
         if let Some(command) = mode_command(&code) {
             if !event.repeat() && !event.ctrl_key() && !event.meta_key() && !event.alt_key() {
                 event.prevent_default();
@@ -420,23 +481,29 @@ fn listen(state: &Rc<RefCell<App>>) {
 
     let pointer = state.clone();
     let down = Closure::wrap(Box::new(move |event: PointerEvent| {
-        if event.button() != 0 {
+        let button = event.button();
+        // Middle button: no autoscroll on the canvas.
+        if button == 1 {
+            event.prevent_default();
             return;
         }
-        let mut app = pointer.borrow_mut();
-        if app.mode == CameraMode::Ground
-            && !app.is_placing()
-            && !overlay::pointer_locked_to(&app.canvas)
-        {
-            // Mouse look on foot: capture the pointer. Escape releases it.
-            app.canvas.request_pointer_lock();
+        if button != 0 && button != 2 {
+            return;
         }
+        if button == 2 {
+            event.prevent_default();
+        }
+        let mut app = pointer.borrow_mut();
+        // US-16: on foot, dragging looks around without capturing the
+        // pointer (a lock taken earlier still works until Escape).
         app.dragging = true;
         app.pointer_moved = false;
         app.press_x = event.client_x() as f32;
         app.press_y = event.client_y() as f32;
         app.last_x = app.press_x;
         app.last_y = app.press_y;
+        let (x, y) = (f64::from(app.press_x), f64::from(app.press_y));
+        app.drag_begin(button, event.shift_key(), x, y);
         let _ = app.canvas.set_pointer_capture(event.pointer_id());
     }) as Box<dyn FnMut(_)>);
     let _ = canvas.add_event_listener_with_callback("pointerdown", down.as_ref().unchecked_ref());
@@ -464,7 +531,14 @@ fn listen(state: &Rc<RefCell<App>>) {
         if (x - app.press_x).hypot(y - app.press_y) > 5.0 {
             app.pointer_moved = true;
         }
-        app.look(dx * 0.12, dy * 0.10);
+        let time_s = event.time_stamp() / 1000.0;
+        app.drag_move(
+            f64::from(x),
+            f64::from(y),
+            f64::from(dx),
+            f64::from(dy),
+            time_s,
+        );
     }) as Box<dyn FnMut(_)>);
     let _ =
         canvas.add_event_listener_with_callback("pointermove", move_cb.as_ref().unchecked_ref());
@@ -481,12 +555,26 @@ fn listen(state: &Rc<RefCell<App>>) {
         let mut app = pointer.borrow_mut();
         let moved = app.pointer_moved;
         let walking = app.mode == CameraMode::Ground;
+        let pressed_on_canvas = app.dragging;
+        if pressed_on_canvas {
+            app.drag_end(
+                f64::from(event.client_x()),
+                f64::from(event.client_y()),
+                event.time_stamp() / 1000.0,
+            );
+        }
         app.dragging = false;
         app.pointer_moved = false;
+        // Clicks are left clicks that started on the canvas; a right click
+        // only rotates (its menu is suppressed).
+        if !pressed_on_canvas || event.button() != 0 {
+            return;
+        }
         // Placement mode: a click on the terrain places, nothing else.
         if app.is_placing() {
             if !moved
                 && !overlay::pointer_on_mode_ui(&event)
+                && !app_map::pointer_on_nav_ui(&event)
                 && !overlay::pointer_on_label(&event)
                 && !overlay::pointer_on_card(&event)
                 && !overlay::pointer_on_search(&event)
@@ -497,11 +585,12 @@ fn listen(state: &Rc<RefCell<App>>) {
             }
             return;
         }
-        // On foot a click on the terrain captures the pointer; it does not
-        // close the card. Escape still does.
+        // On foot a click on the terrain does not close the card (it used to
+        // capture the pointer; dragging now looks around). Escape still does.
         if !moved
             && !walking
             && !overlay::pointer_on_mode_ui(&event)
+            && !app_map::pointer_on_nav_ui(&event)
             && !overlay::pointer_on_label(&event)
             && !overlay::pointer_on_card(&event)
             && !overlay::pointer_on_search(&event)
@@ -528,11 +617,9 @@ fn listen(state: &Rc<RefCell<App>>) {
 
     let wheel_state = state.clone();
     let wheel = Closure::wrap(Box::new(move |event: WheelEvent| {
+        // Also ctrl + wheel (a trackpad pinch): the page must not zoom.
         event.prevent_default();
-        let mut app = wheel_state.borrow_mut();
-        if app.mode == CameraMode::Flight {
-            app.wheel += event.delta_y() as f32;
-        }
+        wheel_state.borrow_mut().wheel_event(&event);
     }) as Box<dyn FnMut(_)>);
     let options = web_sys::AddEventListenerOptions::new();
     options.set_passive(false);
@@ -542,6 +629,27 @@ fn listen(state: &Rc<RefCell<App>>) {
         &options,
     );
     wheel.forget();
+
+    // Right-drag rotates: no context menu on the canvas.
+    let menu = Closure::wrap(Box::new(move |event: web_sys::Event| {
+        event.prevent_default();
+    }) as Box<dyn FnMut(_)>);
+    let _ = canvas.add_event_listener_with_callback("contextmenu", menu.as_ref().unchecked_ref());
+    let _ = canvas.add_event_listener_with_callback("auxclick", menu.as_ref().unchecked_ref());
+    menu.forget();
+
+    let dbl_state = state.clone();
+    let dbl = Closure::wrap(Box::new(move |event: web_sys::MouseEvent| {
+        if event.button() != 0 {
+            return;
+        }
+        event.prevent_default();
+        dbl_state
+            .borrow_mut()
+            .double_click(f64::from(event.client_x()), f64::from(event.client_y()));
+    }) as Box<dyn FnMut(_)>);
+    let _ = canvas.add_event_listener_with_callback("dblclick", dbl.as_ref().unchecked_ref());
+    dbl.forget();
 }
 
 impl App {
@@ -561,12 +669,14 @@ impl App {
         if let Some(id) = overlay::take_fly() {
             self.start_summit_flight(id);
         }
+        self.nav_frame();
         self.advance_summit_flight(dt);
         let changing_mode = self
             .flight
             .is_some_and(|flight| flight.kind == FlightKind::Mode);
         if !changing_mode {
             match self.mode {
+                CameraMode::Map => self.map_frame(dt),
                 CameraMode::Flight => self.fly(dt),
                 CameraMode::Ground => self.walk(dt),
             }
@@ -653,16 +763,16 @@ impl App {
         let summit = Vec3::new(east as f32, anchor, north as f32);
         let to = viewpoint_for(summit);
         let distance = self.camera.position.distance(to.position);
-        // A summit chosen on foot is flown to: the viewpoint is in the air.
-        if self.mode == CameraMode::Ground {
-            self.set_mode(CameraMode::Flight);
-        }
+        // A summit chosen on foot is flown to: the viewpoint is in the air,
+        // seen from the map (the default mode).
+        self.leave_ground();
+        self.map.compass_stop();
         self.flight = Some(SummitFlight {
             from: self.camera,
             to,
-            elapsed: 0.0,
-            duration: (distance / 1_200.0).clamp(1.15, 3.4),
+            clock: GotoFlight::new(f64::from((distance / 1_200.0).clamp(1.15, 3.4))),
             kind: FlightKind::Summit,
+            focus: None,
         });
         set_fly_state("going");
     }
@@ -676,12 +786,17 @@ impl App {
             set_fly_state("idle");
             return;
         }
-        let (from, to, eased, done, kind) = {
+        let (from, to, eased, done, kind, focus) = {
             let flight = self.flight.as_mut().expect("flight");
-            flight.elapsed += dt;
-            let t = (flight.elapsed / flight.duration).min(1.0);
-            let eased = t * t * (3.0 - 2.0 * t);
-            (flight.from, flight.to, eased, t >= 1.0, flight.kind)
+            let t = flight.clock.advance(f64::from(dt));
+            (
+                flight.from,
+                flight.to,
+                ease_in_out(t) as f32,
+                flight.clock.done(),
+                flight.kind,
+                flight.focus,
+            )
         };
         self.camera.position = from.position.lerp(to.position, eased);
         self.camera.heading_deg = lerp_deg(from.heading_deg, to.heading_deg, eased);
@@ -693,6 +808,15 @@ impl App {
         }
         match kind {
             FlightKind::Summit if done => set_fly_state("done"),
+            FlightKind::Summit | FlightKind::Goto => {}
+            FlightKind::Mode => {}
+        }
+        match kind {
+            // In Map mode every animated step keeps the eye above the ground
+            // and, for a double-click, in sight of the point over the ridges.
+            _ if self.mode == CameraMode::Map => self.constrain_map_step(focus, true),
+            // Double-click in flight: same 5 m clearance and ridge check.
+            FlightKind::Goto => self.constrain_map_step(focus, false),
             FlightKind::Summit => {}
             FlightKind::Mode => {
                 // The straight line may graze a slope: never below the eye.
@@ -706,7 +830,7 @@ impl App {
     fn flight_interrupted(&self) -> bool {
         let summit = self
             .flight
-            .is_some_and(|flight| flight.kind == FlightKind::Summit);
+            .is_some_and(|flight| matches!(flight.kind, FlightKind::Summit | FlightKind::Goto));
         summit
             && (self.dragging
                 || self.wheel.abs() > 0.0
@@ -721,6 +845,7 @@ impl App {
         self.camera.heading_deg += yaw_deg;
         let pitch = self.camera.pitch_deg - pitch_deg;
         self.camera.pitch_deg = match self.mode {
+            CameraMode::Map => pyren3d_terrain::clamp_map_pitch(f64::from(pitch)) as f32,
             CameraMode::Flight => pitch.clamp(-85.0, 80.0),
             CameraMode::Ground => clamp_ground_pitch(pitch),
         };
@@ -729,17 +854,29 @@ impl App {
     /// Records the mode and mirrors it into the page.
     fn set_mode(&mut self, mode: CameraMode) {
         self.mode = mode;
-        if mode == CameraMode::Flight {
+        if mode != CameraMode::Ground {
             overlay::release_pointer_lock();
             self.walker = None;
             self.refused_deg = None;
         }
+        // Gestures, inertia and the compass belong to the previous mode.
+        self.map = MapState::new();
         overlay::sync_mode(mode);
     }
 
-    /// Flight → ground lands on the terrain under the camera (clamped into
-    /// the tileset box), pitch level, field of view 70°. Ground → flight lifts
-    /// straight up to 300 m above the ground, pitch −20°, field of view 55°.
+    /// A flight to a point (summit, track, photo) starts in the air: on foot,
+    /// switch to the map first.
+    fn leave_ground(&mut self) {
+        if self.mode == CameraMode::Ground {
+            self.set_mode(CameraMode::Map);
+        }
+    }
+
+    /// Flight or map → ground lands on the terrain under the camera (clamped
+    /// into the tileset box), pitch level, field of view 70°. Ground → flight
+    /// or map lifts straight up to 300 m above the ground, pitch −20°, field
+    /// of view 55°. Flight → map keeps the eye and brings the pitch below the
+    /// horizon; map → flight keeps the pose.
     fn switch_mode(&mut self, target: CameraMode) {
         let busy = self
             .flight
@@ -753,6 +890,7 @@ impl App {
         {
             set_fly_state("idle");
         }
+        let from_mode = self.mode;
         let position = self.camera.position;
         let to = match target {
             CameraMode::Ground => {
@@ -777,7 +915,7 @@ impl App {
                     fov_y_deg: GROUND_FOV_DEG,
                 }
             }
-            CameraMode::Flight => {
+            CameraMode::Flight | CameraMode::Map if from_mode == CameraMode::Ground => {
                 let ground = self.walk_ground(position.x, position.z);
                 let y = (ground + FLIGHT_LIFT_M)
                     .max(position.y)
@@ -789,18 +927,36 @@ impl App {
                     fov_y_deg: FLIGHT_FOV_DEG,
                 }
             }
+            CameraMode::Flight => Camera {
+                fov_y_deg: FLIGHT_FOV_DEG,
+                ..self.camera
+            },
+            CameraMode::Map => Camera {
+                pitch_deg: app_map::map_entry_pitch(self.camera.pitch_deg),
+                fov_y_deg: FLIGHT_FOV_DEG,
+                ..self.camera
+            },
         };
-        let duration = match target {
-            CameraMode::Ground => LANDING_S,
-            CameraMode::Flight => TAKE_OFF_S,
+        let duration = match (from_mode, target) {
+            (_, CameraMode::Ground) => LANDING_S,
+            (CameraMode::Ground, _) => TAKE_OFF_S,
+            _ => MAP_SWITCH_S,
         };
         self.set_mode(target);
+        let same = to.position == self.camera.position
+            && to.heading_deg == self.camera.heading_deg
+            && to.pitch_deg == self.camera.pitch_deg
+            && to.fov_y_deg == self.camera.fov_y_deg;
+        if same {
+            self.flight = None;
+            return;
+        }
         self.flight = Some(SummitFlight {
             from: self.camera,
             to,
-            elapsed: 0.0,
-            duration,
+            clock: GotoFlight::new(f64::from(duration)),
             kind: FlightKind::Mode,
+            focus: None,
         });
     }
 

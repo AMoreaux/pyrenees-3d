@@ -17,10 +17,10 @@ use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
     cluster_pins, ground_height, initial_placement, nearest_summit, occluded_by_ridge,
     photo_card_markup, photo_meta, photos_near, photos_panel_markup, place_from_ray, preview_lines,
-    screen_ray, summit_photos_markup, AccountPanel, CameraMode, InitialPlacement, NearSummit,
-    PanelTab, PanelTabs, PhotoCardView, PhotoRow, PinInput, PlaceError, PlacedPoint,
-    PlacementRequest, PlacementSource, PoiKind, RowMode, StoredPhoto, BANNER_HINT,
-    CLUSTER_RADIUS_PX, NEAR_SUMMIT_M, PIN_LIFT_M,
+    screen_ray, summit_photos_markup, AccountPanel, InitialPlacement, NearSummit, PanelTab,
+    PanelTabs, PhotoCardView, PhotoRow, PinInput, PlaceError, PlacedPoint, PlacementRequest,
+    PlacementSource, PoiKind, RowMode, StoredPhoto, BANNER_HINT, CLUSTER_RADIUS_PX, NEAR_SUMMIT_M,
+    PIN_LIFT_M,
 };
 
 use super::{set_fly_state, viewpoint_for, App, FlightKind, SummitFlight};
@@ -286,15 +286,16 @@ impl App {
     fn fly_to_world(&mut self, point: Vec3) {
         let to = viewpoint_for(point);
         let distance = self.camera.position.distance(to.position);
-        if self.mode == CameraMode::Ground {
-            self.set_mode(CameraMode::Flight);
-        }
+        self.leave_ground();
+        self.map.compass_stop();
         self.flight = Some(SummitFlight {
             from: self.camera,
             to,
-            elapsed: 0.0,
-            duration: (distance / 1_200.0).clamp(1.15, 3.4),
+            clock: pyren3d_terrain::GotoFlight::new(f64::from(
+                (distance / 1_200.0).clamp(1.15, 3.4),
+            )),
             kind: FlightKind::Summit,
+            focus: None,
         });
         set_fly_state("going");
     }
