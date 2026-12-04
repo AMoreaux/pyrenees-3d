@@ -294,6 +294,7 @@ impl App {
             // One panel per edge: the track card replaces the summit card.
             crate::overlay::request_select(None);
             self.open_photo(None);
+            self.open_trail(None);
             if let Some(track) = id.as_deref().and_then(|id| self.track_state.get_mut(id)) {
                 if !track.stored.visible {
                     track.stored.visible = true;

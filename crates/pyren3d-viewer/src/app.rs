@@ -36,6 +36,7 @@ use crate::photos::{self, PhotoAction};
 use crate::project::project_css;
 use crate::relief;
 use crate::tracks::{self, TrackAction};
+use crate::trails::{self, TrailAction};
 
 #[path = "app_account.rs"]
 mod app_account;
@@ -51,10 +52,13 @@ mod app_photos;
 mod app_relief;
 #[path = "app_tracks.rs"]
 mod app_tracks;
+#[path = "app_trails.rs"]
+mod app_trails;
 use app_map::MapState;
 use app_photos::PhotoState;
 use app_relief::ReliefState;
 use app_tracks::TrackState;
+use app_trails::TrailState;
 
 const PEAKS_GEOJSON: &str = include_str!("../../../data/peaks.geojson");
 
@@ -121,6 +125,8 @@ struct App {
     restore: Option<app_account::PendingRestore>,
     /// Map gestures, inertia, compass (US-16).
     map: MapState,
+    /// OpenStreetMap trails, the « Sentiers » layer (US-19).
+    trail_state: TrailState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -214,6 +220,7 @@ async fn boot() -> Result<(), String> {
         crate::ortho::wire(&document);
         crate::lighting::wire(&document);
         tracks::wire(&document);
+        trails::wire(&document);
         account::wire(&document);
         if let Err(err) = storage {
             tracks::toast_error(
@@ -259,11 +266,14 @@ async fn boot() -> Result<(), String> {
         relief: relief_state,
         restore: None,
         map: MapState::new(),
+        trail_state: TrailState::new(),
     };
     start_loop(app);
     app_map::show_help_first_visit();
     app_tracks::load_stored();
     app_photos::load_stored();
+    // The trails extract comes once the terrain is up (US-19).
+    trails::load();
     // Session, returning magic link, pull of the account's data.
     wasm_bindgen_futures::spawn_local(account::boot());
     Ok(())
@@ -423,6 +433,7 @@ fn listen(state: &Rc<RefCell<App>>) {
             }
             tracks::push(TrackAction::Escape);
             photos::push(PhotoAction::Escape);
+            trails::push(TrailAction::CloseCard);
             return;
         }
         // With a photo open, left and right browse the photos instead of
@@ -443,6 +454,15 @@ fn listen(state: &Rc<RefCell<App>>) {
             if !event.repeat() && !event.ctrl_key() && !event.meta_key() && !event.alt_key() {
                 event.prevent_default();
                 tracks::push(TrackAction::TogglePanel);
+            }
+            return;
+        }
+        // L shows or hides the trails (US-19), in every mode.
+        if code == "KeyL" {
+            let (ctrl, meta, alt) = (event.ctrl_key(), event.meta_key(), event.alt_key());
+            if pyren3d_terrain::key_toggles_trails(&code, event.repeat(), ctrl, meta, alt) {
+                event.prevent_default();
+                trails::push(TrailAction::Toggle);
             }
             return;
         }
@@ -602,18 +622,25 @@ fn listen(state: &Rc<RefCell<App>>) {
             && !overlay::pointer_on_search(&event)
             && !tracks::pointer_on_track_ui(&event)
             && !photos::pointer_on_photo_ui(&event)
+            && !trails::pointer_on_trail_ui(&event)
         {
-            // Summit labels are DOM and were handled above; then a track
-            // within 8 px; otherwise the click closes both cards.
-            match app.pick_track(event.client_x() as f32, event.client_y() as f32) {
+            // Summit labels and photo pins are DOM and were handled above;
+            // then a track within 8 px, then a trail (US-19); otherwise the
+            // click closes the cards.
+            let (x, y) = (event.client_x() as f32, event.client_y() as f32);
+            match app.pick_track(x, y) {
                 Some(id) => tracks::push(TrackAction::Select(id)),
-                None => {
-                    overlay::request_select(None);
-                    if app.track_is_open() {
-                        tracks::push(TrackAction::CloseCard);
+                None => match app.pick_trail(x, y) {
+                    Some(index) => app.open_trail(Some(index)),
+                    None => {
+                        overlay::request_select(None);
+                        if app.track_is_open() {
+                            tracks::push(TrackAction::CloseCard);
+                        }
+                        photos::push(PhotoAction::Close);
+                        trails::push(TrailAction::CloseCard);
                     }
-                    photos::push(PhotoAction::Close);
-                }
+                },
             }
         }
         drop(app);
@@ -696,9 +723,10 @@ impl App {
         let selected = self.select_for_draw();
         if let Some(id) = overlay::take_selection() {
             if id.is_some() {
-                // A summit card replaces the track and photo cards.
+                // A summit card replaces the track, photo and trail cards.
                 self.open_track(None);
                 self.open_photo(None);
+                self.open_trail(None);
             }
             // The card body is rebuilt: its photo thumbnails with it.
             self.photo_state.summit_sig = None;
@@ -712,6 +740,7 @@ impl App {
         let hover = overlay::hover();
         self.place_labels(view_proj, hover);
         self.place_track_markers(view_proj);
+        self.trails_frame(view_proj);
         self.place_photo_pins(view_proj);
         let ring = self.selection_ring();
         self.ortho_frame(&selected, view_proj, dt);

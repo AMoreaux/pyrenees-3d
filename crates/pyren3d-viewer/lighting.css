@@ -13,7 +13,8 @@
 
 /* Out of the way of a card on the right, with #nav-tools. */
 body:has(#fiche:not([hidden])) #sun-time,
-body:has(#track-card:not([hidden])) #sun-time {
+body:has(#track-card:not([hidden])) #sun-time,
+body:has(#trail-card:not([hidden])) #sun-time {
   right: 440px;
 }
 
@@ -52,7 +53,9 @@ body:has(#photo-card:not([hidden])) #sun-time {
 
 #sun-popover {
   position: absolute;
-  top: 40px;
+  /* 72 px from the top: 8 px below the compass (bottom 64 px), and its right
+     edge 8 px left of the compass column, so the two never touch. */
+  top: 48px;
   right: 0;
   box-sizing: border-box;
   width: 248px;

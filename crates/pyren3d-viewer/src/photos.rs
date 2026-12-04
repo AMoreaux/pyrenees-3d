@@ -349,10 +349,12 @@ pub fn pointer_on_photo_ui(event: &web_sys::PointerEvent) -> bool {
 /// Rectangles `(x, y, w, h)` of every open panel and control, CSS pixels,
 /// for the summit label layout. Hidden elements have no box and are skipped.
 pub fn blocked_rects() -> Vec<[f32; 4]> {
-    const IDS: [&str; 10] = [
+    const IDS: [&str; 12] = [
         "traces-panel",
         "traces-toggle",
+        "trails-toggle",
         "track-card",
+        "trail-card",
         "photo-card",
         "fiche",
         "placement-banner",
