@@ -52,6 +52,7 @@
     <link data-trunk rel="css" href="ground.css" />
     <link data-trunk rel="css" href="nav.css" />
     <link data-trunk rel="css" href="tracks.css" />
+    <link data-trunk rel="css" href="trails.css" />
     <link data-trunk rel="css" href="photos.css" />
     <link data-trunk rel="css" href="relief.css" />
     <link data-trunk rel="css" href="ortho.css" />
@@ -76,6 +77,8 @@
       <span id="track-cursor" class="tm tm-cursor" hidden></span>
     </div>
     <button type="button" id="traces-toggle" lang="fr" aria-controls="traces-panel" aria-expanded="false" title="Traces et photos (touche T)">Traces · Photos</button>
+    <button type="button" id="trails-toggle" lang="fr" aria-pressed="true" title="Afficher ou masquer les sentiers (touche L)">Sentiers</button>
+    <div id="trail-tip" role="tooltip" lang="fr" hidden><p class="tt-title"></p><p class="tt-grade" hidden></p></div>
     <aside id="traces-panel" hidden lang="fr" aria-label="Traces et photos"></aside>
     <input type="file" id="photo-input" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple hidden />
     <input type="file" id="gpx-input" accept=".gpx,application/gpx+xml" multiple hidden />
@@ -86,6 +89,10 @@
     <aside id="track-card" hidden lang="fr" aria-labelledby="track-card-title">
       <button type="button" class="tc-close" data-action="close" aria-label="Fermer la fiche de la trace">×</button>
       <div id="track-card-body"></div>
+    </aside>
+    <aside id="trail-card" hidden lang="fr" aria-labelledby="trail-card-title">
+      <button type="button" class="tc-close" data-action="close" aria-label="Fermer la fiche du sentier">×</button>
+      <div id="trail-card-body"></div>
     </aside>
     <aside id="photo-card" hidden lang="fr" aria-labelledby="photo-card-title">
       <button type="button" class="tc-close" data-action="close" aria-label="Fermer la photo">×</button>
@@ -195,6 +202,7 @@
           <dt>1 · 2 · 3</dt><dd>Vol · Au sol · Carte</dd>
           <dt>?</dt><dd>Afficher ou masquer ces commandes</dd>
           <dt>T</dt><dd>Traces et photos</dd>
+          <dt>L</dt><dd>Afficher ou masquer les sentiers</dd>
           <dt>Échap</dt><dd>Fermer</dd>
         </dl>
       </div>
@@ -245,6 +253,7 @@
     <div id="credits">
       <div id="credit-glo30">Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.</div>
       <div id="credit-pnoa" lang="es" hidden>PNOA cedido por © Instituto Geográfico Nacional de España</div>
+      <div id="credit-osm" lang="fr" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© les contributeurs OpenStreetMap</a></div>
       <div id="credit-mdt05" lang="es" hidden>Obra derivada de MDT05 (1.ª cobertura PNOA-LiDAR) © Instituto Geográfico Nacional / CNIG.</div>
     </div>
     <div id="fatal" hidden><p></p></div>

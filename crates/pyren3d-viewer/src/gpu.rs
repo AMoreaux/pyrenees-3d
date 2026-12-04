@@ -1,5 +1,6 @@
 //! WebGL2 device, terrain pipeline, and one draw of the selected tiles, then
-//! the imported tracks as screen-space ribbons.
+//! the OSM trails (US-19, `trails_gpu`) and the imported tracks as
+//! screen-space ribbons.
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -7,11 +8,13 @@ use std::cell::Cell;
 use glam::Mat4;
 use pyren3d_terrain::{
     classify_renderer, light_for, GpuClass, Lighting, RibbonVertex, SunPreset, TerrainMesh, TileId,
+    TrailSegment,
 };
 use wgpu::util::DeviceExt;
 
 use crate::ortho_gpu::{self, OrthoFrame, OrthoGpu};
 use crate::shadow::{self, ShadowMap, ShadowQuality};
+use crate::trails_gpu::TrailsGpu;
 
 const SHADER: &str = include_str!("shader.wgsl");
 
@@ -82,6 +85,8 @@ pub struct Gpu {
     pub shadow: ShadowMap,
     pub gpu_class: GpuClass,
     mesh_serial: Cell<u64>,
+    /// OpenStreetMap trails (US-19).
+    pub trails: TrailsGpu,
 }
 
 pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
@@ -351,6 +356,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
     });
 
     let ortho = OrthoGpu::new(&device, ortho_layout);
+    let trails = TrailsGpu::new(&device, &pipeline_layout, view_format, SHADER);
     let (azimuth, elevation) = SunPreset::ApresMidi.sun();
     let lighting = light_for(azimuth, elevation, SunPreset::ApresMidi.palette());
     Ok(Gpu {
@@ -374,6 +380,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         shadow,
         gpu_class,
         mesh_serial: Cell::new(0),
+        trails,
     })
 }
 
@@ -502,6 +509,16 @@ impl Gpu {
                     usage: wgpu::BufferUsages::VERTEX,
                 })
         });
+    }
+
+    /// Replaces every trail segment (US-19).
+    pub fn set_trails(&mut self, segments: &[TrailSegment]) {
+        self.trails.set_all(&self.device, segments);
+    }
+
+    /// Replaces the open trail's segments, drawn on top.
+    pub fn set_selected_trail(&mut self, segments: &[TrailSegment]) {
+        self.trails.set_selected(&self.device, segments);
     }
 
     pub fn render(
@@ -643,6 +660,7 @@ impl Gpu {
                 pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+            self.trails.draw(&mut pass);
             if let Some(ribbons) = &self.ribbons {
                 pass.set_pipeline(&self.track);
                 pass.set_vertex_buffer(0, ribbons.slice(..));

@@ -15,7 +15,8 @@
 
 /* Out of the way of a card on the right. */
 body:has(#fiche:not([hidden])) #nav-tools,
-body:has(#track-card:not([hidden])) #nav-tools {
+body:has(#track-card:not([hidden])) #nav-tools,
+body:has(#trail-card:not([hidden])) #nav-tools {
   right: 384px;
 }
 

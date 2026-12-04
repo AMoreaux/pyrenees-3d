@@ -32,6 +32,7 @@ mod tileindex;
 mod track;
 mod track_store;
 mod track_ui;
+mod trails;
 
 pub use account::{
     can_modify, can_modify_photo, classify_otp_failure, last_write_wins, parse_timestamp_ms,
@@ -158,4 +159,10 @@ pub use track_ui::{
     cursor_label, format_duration, format_km, import_summary, panel_markup, profile_svg,
     row_summary, toast_markup, track_card_markup, ProfileScale, RowMode, TrackCardView, TrackRow,
     DEM_SOURCE, PROFILE_H, PROFILE_W,
+};
+pub use trails::{
+    drape_trail, key_toggles_trails, parse_trails, push_trail_segments, trail_card_markup,
+    trail_tooltip, Difficulty, Stroke, Trail, TrailRoute, TrailSegment, TrailsToggle, DASH_CHUNK_M,
+    OSM_COPYRIGHT_URL, TRAILS_ATTRIBUTION, TRAILS_URL, TRAIL_CASING_COLOR, TRAIL_CASING_EXTRA_PX,
+    TRAIL_HALO_PX, TRAIL_SELECTED_EXTRA_PX,
 };

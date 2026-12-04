@@ -313,6 +313,7 @@ impl App {
         if let Some(id) = &id {
             overlay::request_select(None);
             self.open_track(None);
+            self.open_trail(None);
             photos::load_original(id.clone());
         }
         self.photo_state.selected = id;
