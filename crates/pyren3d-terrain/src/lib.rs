@@ -26,6 +26,7 @@ mod quadtree;
 mod raster;
 mod relief;
 mod search;
+mod sun;
 mod sync_plan;
 mod tileindex;
 mod track;
@@ -129,6 +130,14 @@ pub use relief::{
     CONSERVATIVE_LEVEL, RELIEF_LEVELS, RELIEF_STORAGE_KEY, SLOW_FRAME_MS,
 };
 pub use search::{fold_name, search_peaks, SEARCH_LIMIT};
+pub use sun::{
+    civil_from_days, days_from_civil, dst_end_utc_ms, dst_start_utc_ms, flat_light,
+    format_hour_minute, format_hours, hour_sun, light_for, lighting, madrid_offset_hours,
+    madrid_to_utc_ms, night_palette, parse_sun_hook, parse_sun_query, realtime_palette,
+    solar_position, sun_direction, sun_label, utc_to_madrid, CivilTime, Lighting, Palette, SunMode,
+    SunPosition, SunPreset, ANETO_LAT_DEG, ANETO_LON_DEG, DEFAULT_SUN_MODE, HOUR_MAX, HOUR_MIN,
+    HOUR_STEP, SUN_PRESETS,
+};
 pub use sync_plan::{plan_pull, plan_upload, LocalEntry, RemoteEntry, SyncPlan, SyncStep};
 pub use tileindex::{
     DetailMeta, IndexMeta, LevelRange, TileIndex, Wgs84Bounds, ATTRIBUTION_MDT05,

@@ -39,6 +39,8 @@ use crate::tracks::{self, TrackAction};
 
 #[path = "app_account.rs"]
 mod app_account;
+#[path = "app_lighting.rs"]
+mod app_lighting;
 #[path = "app_map.rs"]
 mod app_map;
 #[path = "app_ortho.rs"]
@@ -210,6 +212,7 @@ async fn boot() -> Result<(), String> {
         app_map::wire(&document);
         relief::wire(&document, relief_state.level);
         crate::ortho::wire(&document);
+        crate::lighting::wire(&document);
         tracks::wire(&document);
         account::wire(&document);
         if let Err(err) = storage {
@@ -712,6 +715,7 @@ impl App {
         self.place_photo_pins(view_proj);
         let ring = self.selection_ring();
         self.ortho_frame(&selected, view_proj, dt);
+        self.lighting_frame(frame_ms);
         let meshes: Vec<(TileId, &GpuMesh)> = selected
             .iter()
             .filter_map(|id| self.meshes.get(id).map(|mesh| (*id, mesh)))

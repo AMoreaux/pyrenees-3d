@@ -1,0 +1,167 @@
+/* « Heure du jour » (US-18): a glass pill left of the compass and the « ? »
+   button, on the compass row, and its popover. Same glass as #nav-tools. */
+
+#sun-time {
+  position: fixed;
+  /* Centred on the 48 px compass (top 16 px), 8 px left of #nav-tools. */
+  top: 24px;
+  right: 72px;
+  z-index: 5;
+  font-family: Inter, "Segoe UI", sans-serif;
+  transition: right 160ms ease;
+}
+
+/* Out of the way of a card on the right, with #nav-tools. */
+body:has(#fiche:not([hidden])) #sun-time,
+body:has(#track-card:not([hidden])) #sun-time {
+  right: 440px;
+}
+
+body:has(#photo-card:not([hidden])) #sun-time {
+  right: 468px;
+}
+
+#sun-pill {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  background: rgba(14, 20, 30, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f3f5f7;
+  font: 600 13px/1 Inter, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#sun-pill:hover,
+#sun-pill[aria-expanded="true"] {
+  background: rgba(14, 20, 30, 0.78);
+}
+
+.sun-icon {
+  display: block;
+  flex: none;
+}
+
+#sun-popover {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  box-sizing: border-box;
+  width: 248px;
+  padding: 10px 12px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f3f5f7;
+}
+
+#sun-popover[hidden] {
+  display: none;
+}
+
+.sun-title {
+  margin: 0 0 6px;
+  font: 600 12px/16px Inter, "Segoe UI", sans-serif;
+}
+
+.sun-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sun-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #f3f5f7;
+  font: 500 13px/28px Inter, "Segoe UI", sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sun-opt:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sun-opt[aria-checked="true"] {
+  color: #0e141e;
+  background: #f3f5f7;
+  font-weight: 600;
+}
+
+.sun-opt[aria-checked="true"] .sun-hint {
+  color: #3a4554;
+}
+
+.sun-hint {
+  color: #b7c0cc;
+  font: 500 12px/16px Inter, "Segoe UI", sans-serif;
+  white-space: nowrap;
+}
+
+.sun-slider {
+  margin: 8px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.sun-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.sun-sub {
+  font: 600 12px/16px Inter, "Segoe UI", sans-serif;
+}
+
+.sun-range {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 22px;
+  margin: 4px 0 0;
+  padding: 0;
+  background: transparent;
+  accent-color: #f3f5f7;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.sun-ticks {
+  display: flex;
+  justify-content: space-between;
+  color: #8592a3;
+  font: 500 10px/14px Inter, "Segoe UI", sans-serif;
+}
+
+#sun-pill:focus-visible,
+.sun-opt:focus-visible,
+.sun-range:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sun-time {
+    transition: none;
+  }
+}

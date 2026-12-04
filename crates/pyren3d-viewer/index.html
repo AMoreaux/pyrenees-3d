@@ -55,6 +55,7 @@
     <link data-trunk rel="css" href="photos.css" />
     <link data-trunk rel="css" href="relief.css" />
     <link data-trunk rel="css" href="ortho.css" />
+    <link data-trunk rel="css" href="lighting.css" />
     <link data-trunk rel="css" href="auth.css" />
     <link data-trunk rel="copy-file" href="auth.js" />
     <script type="module" src="auth.js"></script>
@@ -126,6 +127,38 @@
         </svg>
       </button>
       <button type="button" id="help-open" class="nav-btn" aria-label="Commandes" title="Commandes (?)" aria-haspopup="dialog" aria-controls="help" aria-expanded="false">?</button>
+    </div>
+    <div id="sun-time" lang="fr" data-sun="realtime">
+      <button type="button" id="sun-pill" aria-haspopup="dialog" aria-controls="sun-popover" aria-expanded="false" title="Heure du jour : position du soleil, ombres et couleur du ciel">
+        <svg class="sun-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+          <circle cx="10" cy="10" r="3.6" fill="#ffc46b" />
+          <g stroke="#ffc46b" stroke-width="1.6" stroke-linecap="round">
+            <line x1="10" y1="1.8" x2="10" y2="3.6" /><line x1="10" y1="16.4" x2="10" y2="18.2" />
+            <line x1="1.8" y1="10" x2="3.6" y2="10" /><line x1="16.4" y1="10" x2="18.2" y2="10" />
+            <line x1="4.2" y1="4.2" x2="5.5" y2="5.5" /><line x1="14.5" y1="14.5" x2="15.8" y2="15.8" />
+            <line x1="4.2" y1="15.8" x2="5.5" y2="14.5" /><line x1="14.5" y1="5.5" x2="15.8" y2="4.2" />
+          </g>
+        </svg>
+        <span id="sun-label">Temps réel</span>
+      </button>
+      <div id="sun-popover" role="dialog" aria-labelledby="sun-title" hidden>
+        <p id="sun-title" class="sun-title">Heure du jour</p>
+        <div id="sun-modes" class="sun-modes" role="radiogroup" aria-labelledby="sun-title">
+          <button type="button" class="sun-opt" role="radio" data-sun="realtime" aria-checked="true" tabindex="0" title="Le soleil réel, à la date et à l’heure de maintenant"><span>Temps réel</span><span id="sun-now" class="sun-hint"></span></button>
+          <button type="button" class="sun-opt" role="radio" data-sun="matin" aria-checked="false" tabindex="-1"><span>Matin</span><span class="sun-hint">≈ 8 h</span></button>
+          <button type="button" class="sun-opt" role="radio" data-sun="midi" aria-checked="false" tabindex="-1"><span>Midi solaire</span><span class="sun-hint">≈ 14 h</span></button>
+          <button type="button" class="sun-opt" role="radio" data-sun="apresmidi" aria-checked="false" tabindex="-1"><span>Fin d’après-midi</span><span class="sun-hint">≈ 18 h</span></button>
+          <button type="button" class="sun-opt" role="radio" data-sun="doree" aria-checked="false" tabindex="-1"><span>Heure dorée</span><span class="sun-hint">≈ 20 h 30</span></button>
+        </div>
+        <div class="sun-slider">
+          <div class="sun-head">
+            <label for="sun-range" class="sun-sub">Heure</label>
+            <output id="sun-hour" class="sun-hint" for="sun-range"></output>
+          </div>
+          <input id="sun-range" class="sun-range" type="range" min="8" max="20.5" step="0.25" value="18" aria-valuetext="18 h" />
+          <div class="sun-ticks" aria-hidden="true"><span>8 h</span><span>14 h</span><span>20 h 30</span></div>
+        </div>
+      </div>
     </div>
     <div id="help" hidden lang="fr">
       <div class="help-card" role="dialog" aria-modal="true" aria-labelledby="help-title">

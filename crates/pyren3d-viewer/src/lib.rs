@@ -4,6 +4,7 @@
 //! `cargo test --workspace` therefore does not build the GPU stack.
 
 mod project;
+mod shadow_fit;
 
 #[cfg(target_arch = "wasm32")]
 mod account;
@@ -13,6 +14,8 @@ mod app;
 mod backend;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
+#[cfg(target_arch = "wasm32")]
+mod lighting;
 #[cfg(target_arch = "wasm32")]
 mod ortho;
 #[cfg(target_arch = "wasm32")]
@@ -25,6 +28,8 @@ mod photo_store;
 mod photos;
 #[cfg(target_arch = "wasm32")]
 mod relief;
+#[cfg(target_arch = "wasm32")]
+mod shadow;
 #[cfg(target_arch = "wasm32")]
 mod store;
 #[cfg(target_arch = "wasm32")]
