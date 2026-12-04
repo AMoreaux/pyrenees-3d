@@ -97,3 +97,12 @@
   line-height: 16px;
   font-weight: 400;
 }
+
+/* No match: the design's sentence, not selectable. */
+.hit-empty {
+  padding: 8px 12px;
+  color: #b7c0cc;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: default;
+}

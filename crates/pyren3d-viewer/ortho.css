@@ -111,6 +111,7 @@
   font: 500 10px/14px Inter, "Segoe UI", sans-serif;
 }
 
-#credit-pnoa[hidden] {
+#credit-pnoa[hidden],
+#credit-ign-fr[hidden] {
   display: none;
 }

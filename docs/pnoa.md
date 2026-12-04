@@ -3,8 +3,10 @@
 The relief is draped with the IGN Spain PNOA orthophotos. The tiles are fetched
 **at run time by the browser** from the official WMTS: nothing is pre-baked,
 nothing is stored in the repository or in the Vercel deploy. Where there is no
-photo (the service fails, a tile is not loaded yet, or the French side outside
-PNOA), the stylised relief shading stays, with no holes and soft seams.
+photo (the service fails or a tile is not loaded yet), the stylised relief
+shading stays, with no holes and soft seams. On the French side, outside PNOA,
+the IGN France orthophotos fill the gap (US-17b, [`ign-france.md`](ign-france.md));
+the relief shows there only when neither service has a photo.
 
 Pure logic (Web Mercator, tile choice, the no-data detector, the slot cache,
 retries, « Habillage ») is in `crates/pyren3d-terrain/src/ortho.rs` and is
@@ -107,6 +109,9 @@ its photo coverage is written into the alpha channel:
    blocks) are filled, and the black border line next to it (blocks ≥ 25 %
    near-black) is added.
 4. Coverage ramps from 0 to 1 over 16 px away from the mask.
+
+That coverage is also where the IGN France photo of the same tile is
+composited in (PNOA wins where it has photo; see [`ign-france.md`](ign-france.md)).
 
 Mipmaps are built on the CPU with coverage-weighted colours, so the olive never
 bleeds into the photo at a distance. On the probe tiles (`probe_samples_report`,
