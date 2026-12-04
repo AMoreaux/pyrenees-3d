@@ -27,6 +27,8 @@ mod photo_store;
 #[cfg(target_arch = "wasm32")]
 mod photos;
 #[cfg(target_arch = "wasm32")]
+mod refuges;
+#[cfg(target_arch = "wasm32")]
 mod relief;
 #[cfg(target_arch = "wasm32")]
 mod shadow;

@@ -7,8 +7,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use pyren3d_terrain::{
-    altitude_tooltip, card_markup, is_text_entry, peak_card, search_peaks, CameraMode, LabelMode,
-    LeaderStyle, Peak, PlacedLabel,
+    altitude_tooltip, card_markup, is_text_entry, peak_card, refuge_hit_markup, search_places,
+    CameraMode, LabelMode, LeaderStyle, Peak, PlaceHit, PlacedLabel, Refuge,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -28,6 +28,7 @@ thread_local! {
     static UI: RefCell<Ui> = const { RefCell::new(Ui { hover: None, select: None, select_dirty: false, fly_to: None }) };
     static SELECTED_JSON: RefCell<String> = RefCell::new(String::from("{\"id\":null}"));
     static SEARCH_PEAKS: RefCell<Vec<Peak>> = const { RefCell::new(Vec::new()) };
+    static SEARCH_REFUGES: RefCell<Vec<Refuge>> = const { RefCell::new(Vec::new()) };
     static SEARCH_HL: Cell<usize> = const { Cell::new(0) };
     static MODE_REQUEST: Cell<Option<CameraMode>> = const { Cell::new(None) };
     static HUD_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
@@ -164,7 +165,14 @@ pub fn wire_search(document: &Document, peaks: &[Peak]) {
         let click = Closure::<dyn FnMut(MouseEvent)>::new(|event: MouseEvent| {
             event.prevent_default();
             event.stop_propagation();
-            if let Some(id) = id_from_event(&event) {
+            let refuge = event
+                .target()
+                .and_then(|target| target.dyn_into::<Element>().ok())
+                .and_then(|el| el.closest("[data-refuge]").ok().flatten())
+                .and_then(|el| el.get_attribute("data-refuge"));
+            if let Some(id) = refuge {
+                choose_refuge(&id);
+            } else if let Some(id) = id_from_event(&event) {
                 choose_peak(id);
             }
         });
@@ -172,6 +180,21 @@ pub fn wire_search(document: &Document, peaks: &[Peak]) {
         click.forget();
     }
     paint_search();
+}
+
+/// The refuges the search field also finds (US-20), once loaded.
+pub fn set_search_refuges(refuges: &[Refuge]) {
+    SEARCH_REFUGES.with(|slot| *slot.borrow_mut() = refuges.to_vec());
+}
+
+/// Summits and refuges matching `query`, in the order of the list.
+fn with_hits<R>(query: &str, f: impl FnOnce(&[PlaceHit<'_>]) -> R) -> R {
+    SEARCH_PEAKS.with(|peaks| {
+        SEARCH_REFUGES.with(|refuges| {
+            let (peaks, refuges) = (peaks.borrow(), refuges.borrow());
+            f(&search_places(&peaks, &refuges, query))
+        })
+    })
 }
 
 /// Keys typed into the summit search, or any other input, textarea, select,
@@ -575,15 +598,13 @@ fn paint_search() {
         return;
     };
     let query = input.value();
-    let html = SEARCH_PEAKS.with(|peaks| {
-        let peaks = peaks.borrow();
-        let hits = search_peaks(&peaks, &query);
+    let html = with_hits(&query, |hits| {
         if hits.is_empty() {
             return None;
         }
         let highlight = SEARCH_HL.with(|cell| cell.get().min(hits.len() - 1));
         SEARCH_HL.with(|cell| cell.set(highlight));
-        Some(hits_html(&hits, highlight))
+        Some(hits_html(hits, highlight))
     });
     match html {
         None => {
@@ -599,9 +620,16 @@ fn paint_search() {
     }
 }
 
-fn hits_html(hits: &[&Peak], highlight: usize) -> String {
+fn hits_html(hits: &[PlaceHit<'_>], highlight: usize) -> String {
     let mut html = String::new();
-    for (index, peak) in hits.iter().enumerate() {
+    for (index, hit) in hits.iter().enumerate() {
+        let peak = match hit {
+            PlaceHit::Peak(peak) => peak,
+            PlaceHit::Refuge(refuge) => {
+                html.push_str(&refuge_hit_markup(refuge, index == highlight));
+                continue;
+            }
+        };
         let active = if index == highlight { " is-active" } else { "" };
         let altitude = peak
             .format_altitude()
@@ -628,10 +656,7 @@ fn nudge_highlight(delta: isize) {
     let Some(input) = summit_input(&document) else {
         return;
     };
-    let len = SEARCH_PEAKS.with(|peaks| {
-        let peaks = peaks.borrow();
-        search_peaks(&peaks, &input.value()).len()
-    });
+    let len = with_hits(&input.value(), |hits| hits.len());
     if len == 0 {
         return;
     }
@@ -649,17 +674,20 @@ fn pick_highlight() {
     let Some(input) = summit_input(&document) else {
         return;
     };
-    let id = SEARCH_PEAKS.with(|peaks| {
-        let peaks = peaks.borrow();
-        let hits = search_peaks(&peaks, &input.value());
+    let choice = with_hits(&input.value(), |hits| {
         if hits.is_empty() {
             return None;
         }
         let index = SEARCH_HL.with(|cell| cell.get().min(hits.len() - 1));
-        Some(hits[index].id)
+        Some(match hits[index] {
+            PlaceHit::Peak(peak) => Ok(peak.id),
+            PlaceHit::Refuge(refuge) => Err(refuge.id.clone()),
+        })
     });
-    if let Some(id) = id {
-        choose_peak(id);
+    match choice {
+        Some(Ok(id)) => choose_peak(id),
+        Some(Err(id)) => choose_refuge(&id),
+        None => {}
     }
 }
 
@@ -706,6 +734,34 @@ fn choose_peak(id: u64) {
     }
     request_select(Some(id));
     request_fly(id);
+}
+
+/// Like a summit: the name in the field, the list closed, the card opened
+/// and a flight to the refuge.
+fn choose_refuge(id: &str) {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let name = SEARCH_REFUGES.with(|refuges| {
+        refuges
+            .borrow()
+            .iter()
+            .find(|refuge| refuge.id == id)
+            .map(|refuge| refuge.name.clone())
+    });
+    let Some(name) = name else {
+        return;
+    };
+    if let Some(input) = summit_input(&document) {
+        input.set_value(&name);
+        let _ = input.set_attribute("aria-expanded", "false");
+    }
+    if let Some(list) = document.get_element_by_id("summit-results") {
+        list.set_inner_html("");
+        let _ = list.set_attribute("hidden", "");
+    }
+    crate::refuges::push(crate::refuges::RefugeAction::Select(id.to_string()));
+    crate::refuges::push(crate::refuges::RefugeAction::Fly(id.to_string()));
 }
 
 fn id_from_event(ev: &MouseEvent) -> Option<u64> {

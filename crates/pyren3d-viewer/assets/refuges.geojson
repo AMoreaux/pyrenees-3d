@@ -1,0 +1,368 @@
+{
+ "type": "FeatureCollection",
+ "attribution": {
+  "osm": "© les contributeurs OpenStreetMap (ODbL)",
+  "refuges_info": "© Les contributeurs de Refuges.info (CC BY-SA 2.0)"
+ },
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.650797,
+     42.669332
+    ]
+   },
+   "properties": {
+    "id": "way/220270171",
+    "name": "Refugio de la Renclusa",
+    "kind": "garde",
+    "tourism": "alpine_hut",
+    "aliases": [
+     "Refuge de la Rencluse",
+     "Refugi de la Renclusa",
+     "Renclusa Refuge"
+    ],
+    "altitude_m": 2138,
+    "altitude_source": "osm",
+    "manager": "FAM",
+    "manager_source": "osm",
+    "capacity": 92,
+    "capacity_source": "osm",
+    "refuges_info_id": 5620,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.683281,
+     42.59625
+    ]
+   },
+   "properties": {
+    "id": "way/390374444",
+    "name": "Refugio Cap de Llauset",
+    "kind": "garde",
+    "tourism": "alpine_hut",
+    "aliases": [
+     "Refugi Cap de Llauset",
+     "Refugio de Cap de Llauset"
+    ],
+    "altitude_m": 2425,
+    "altitude_source": "osm",
+    "manager": "FAM",
+    "manager_source": "osm",
+    "capacity": 86,
+    "capacity_source": "osm",
+    "refuges_info_id": 5877,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.641882,
+     42.700224
+    ]
+   },
+   "properties": {
+    "id": "way/1190012180",
+    "name": "Refuge de Vénasque",
+    "kind": "garde",
+    "tourism": "alpine_hut",
+    "aliases": [
+     "Refuge de Venasque"
+    ],
+    "altitude_m": 2249,
+    "altitude_source": "osm",
+    "manager": "Club Alpin Français",
+    "manager_source": "osm",
+    "capacity": 36,
+    "capacity_source": "refuges.info",
+    "refuges_info_id": 8640,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.508113,
+     42.703849
+    ]
+   },
+   "properties": {
+    "id": "way/326817179",
+    "name": "Refuge du Portillon",
+    "kind": "garde",
+    "tourism": "alpine_hut",
+    "aliases": [
+     "Refugio del Portillón"
+    ],
+    "altitude_m": 2570,
+    "altitude_source": "osm",
+    "manager": "Club Alpin Français",
+    "manager_source": "osm",
+    "capacity": 80,
+    "capacity_source": "refuges.info",
+    "refuges_info_id": 7367,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.70473,
+     42.678549
+    ]
+   },
+   "properties": {
+    "id": "way/188469292",
+    "name": "Refugi dera Artiga de Lin",
+    "kind": "gite",
+    "tourism": "alpine_hut",
+    "aliases": [
+     "Refugio dera Artiga de Lin",
+     "Refuge de l'Artiga du Lin",
+     "Artiga de Lin Refuge"
+    ],
+    "altitude_m": 1466,
+    "altitude_source": "osm",
+    "capacity": 28,
+    "capacity_source": "osm",
+    "refuges_info_id": 8649,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.643418,
+     42.680662
+    ]
+   },
+   "properties": {
+    "id": "way/850069362",
+    "name": "Abrigo de la Besurta",
+    "kind": "cabane",
+    "tourism": "wilderness_hut",
+    "aliases": [
+     "Abri de la Besurta",
+     "Refuge Plan d'Estan",
+     "Refuge Plan d'Estan (abri de la Besurta)"
+    ],
+    "altitude_m": 1850,
+    "altitude_source": "osm",
+    "capacity": 2,
+    "capacity_source": "osm",
+    "refuges_info_id": 5853,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.621104,
+     42.610301
+    ]
+   },
+   "properties": {
+    "id": "way/374407667",
+    "name": "Refugio de Coronas",
+    "kind": "cabane",
+    "tourism": "wilderness_hut",
+    "aliases": [
+     "Refugio de Coronas / Pescadores"
+    ],
+    "altitude_m": 1965,
+    "altitude_source": "osm",
+    "capacity": 12,
+    "capacity_source": "osm",
+    "refuges_info_id": 5876,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.719309,
+     42.628051
+    ]
+   },
+   "properties": {
+    "id": "way/188485906",
+    "name": "Refugi de Molières",
+    "kind": "cabane",
+    "tourism": "wilderness_hut",
+    "aliases": [
+     "Refugio de Molières",
+     "Refuge de Mulleres",
+     "Refuge de Mulleres (de Molières)"
+    ],
+    "altitude_m": 2390,
+    "altitude_source": "osm",
+    "manager": "FEEC",
+    "manager_source": "osm",
+    "capacity": 9,
+    "capacity_source": "osm",
+    "refuges_info_id": 5393,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.553763,
+     42.669562
+    ]
+   },
+   "properties": {
+    "id": "way/390798950",
+    "name": "Cabaña de Lliterola",
+    "kind": "cabane",
+    "tourism": "wilderness_hut",
+    "aliases": [
+     "Cabane de Lliterola"
+    ],
+    "altitude_m": 2020,
+    "altitude_source": "osm",
+    "capacity": 2,
+    "capacity_source": "osm",
+    "refuges_info_id": 5847,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.535286,
+     42.644672
+    ]
+   },
+   "properties": {
+    "id": "way/192747802",
+    "name": "Cabaña de Santa Ana",
+    "kind": "cabane",
+    "tourism": "wilderness_hut",
+    "aliases": [
+     "Cabane de Santa Ana"
+    ],
+    "altitude_m": 1540,
+    "altitude_source": "osm",
+    "capacity": 16,
+    "capacity_source": "osm",
+    "refuges_info_id": 5874,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.577449,
+     42.59012
+    ]
+   },
+   "properties": {
+    "id": "way/701745128",
+    "name": "Cabaña de Ardonés",
+    "kind": "cabane",
+    "tourism": "wilderness_hut",
+    "aliases": [
+     "Cabane de Ardones"
+    ],
+    "altitude_m": 2075,
+    "altitude_source": "osm",
+    "capacity": 8,
+    "capacity_source": "osm",
+    "refuges_info_id": 5851,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.709365,
+     42.590183
+    ]
+   },
+   "properties": {
+    "id": "way/569386142",
+    "name": "Refugi d'Angliós",
+    "kind": "cabane",
+    "tourism": "wilderness_hut",
+    "aliases": [
+     "Refugio de Angliós",
+     "Refugi d'Anglios"
+    ],
+    "altitude_m": 2240,
+    "altitude_source": "osm",
+    "capacity": 6,
+    "capacity_source": "osm",
+    "refuges_info_id": 5878,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.691793,
+     42.682586
+    ]
+   },
+   "properties": {
+    "id": "way/983797423",
+    "name": "Cabana de Pomero",
+    "kind": "cabane",
+    "tourism": "wilderness_hut",
+    "altitude_m": 1867,
+    "altitude_source": "osm",
+    "capacity": 2,
+    "capacity_source": "osm",
+    "refuges_info_id": 4965,
+    "type_source": "refuges.info"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     0.697752,
+     42.612512
+    ]
+   },
+   "properties": {
+    "id": "way/390281738",
+    "name": "Refugio Cap de la Vall",
+    "kind": "cabane",
+    "tourism": "wilderness_hut",
+    "type_source": "brief"
+   }
+  }
+ ]
+}

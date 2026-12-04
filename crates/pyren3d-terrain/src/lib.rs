@@ -24,6 +24,7 @@ mod placement;
 mod projection;
 mod quadtree;
 mod raster;
+mod refuges;
 mod relief;
 mod search;
 mod sun;
@@ -125,6 +126,12 @@ pub use placement::{
 pub use projection::LocalProjection;
 pub use quadtree::{LayoutError, QuadtreeLayout, TileId, DEFAULT_SEGMENTS, TARGET_SPACING_M};
 pub use raster::{DemRaster, RasterError};
+pub use refuges::{
+    format_capacity, marker_on_screen, marker_visible, parse_refuges, refuge_card_markup,
+    refuge_hit_markup, refuge_marker_markup, search_places, search_refuges, PlaceHit, Refuge,
+    RefugeKind, Source, Sourced, MARKER_LIFT_M, MARKER_MARGIN_PX, REFUGES_INFO_ATTRIBUTION,
+    REFUGES_INFO_URL, REFUGES_URL,
+};
 pub use relief::{
     classify_renderer, default_level, fine_credit_visible, initial_level, parse_stored,
     relief_detail, step_down, stored_value, FrameGovernor, GpuClass, ReliefDetail,

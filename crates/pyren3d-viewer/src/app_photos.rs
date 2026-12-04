@@ -314,6 +314,7 @@ impl App {
             overlay::request_select(None);
             self.open_track(None);
             self.open_trail(None);
+            self.open_refuge(None);
             photos::load_original(id.clone());
         }
         self.photo_state.selected = id;
