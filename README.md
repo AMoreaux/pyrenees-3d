@@ -2,7 +2,7 @@
 
 A browser view of the Pyrenees. This repository is the Maladeta massif MVP: a native tool that turns one Copernicus DEM tile (and, near the camera, the IGN MDT05) into a static heightmap quadtree, and a WebGL2 viewer that renders it.
 
-The viewer keeps the canvas, the flight controls, ground walking, summit labels, the summit card, desktop search, imported GPX tracks, personal photos, and the Copernicus credit.
+The viewer keeps the canvas, the flight controls, ground walking, summit labels, the summit card, desktop search, imported GPX tracks, personal photos, an optional Supabase account that syncs them, and the Copernicus credit.
 
 ## Layout
 
@@ -150,6 +150,82 @@ Flight to ground drops onto the terrain under the camera over 1.5 s, pulled into
 
 Snow in the shader is decorative and on by default. It is not a glacier map.
 
+## Account and sync (US-13)
+
+One user, magic-link login, no passwords, sign-ups closed. Without an account everything but the online space works: tracks and photos imported offline or signed out stay in IndexedDB with a dotted « Local » badge. With one, Supabase is the source of truth and IndexedDB is the offline cache.
+
+### How it is built
+
+| Piece | Role |
+| --- | --- |
+| `crates/pyren3d-viewer/auth.js` | The JavaScript bridge. Loads supabase-js **2.120.0** (official client, pinned, from `https://esm.sh/@supabase/supabase-js@2.120.0`) on first use, keeps the session in `localStorage` (supabase-js default, refreshed automatically), and exposes `window.pyren3dBackend` (OTP request, `verifyOtp` / `setSession`, `signOut`, PostgREST select / upsert / delete, Storage upload / download / remove). Every call returns JSON and never throws. No bundler: Trunk copies the file. |
+| `src/backend.rs` | The wasm-bindgen side of that object. The project URL and the publishable key are in `src/store.rs` and passed to `init`. |
+| `src/store.rs`, `src/photo_store.rs` | `TrackStore` / `PhotoStore`: IndexedDB (cache), memory (fallback) and now `SupabaseTrackStore` / `SupabasePhotoStore` (live tables, private `photos` bucket). |
+| `src/sync.rs` | Pull after sign-in, push, retry, sign-out cleanup. Talks to the page through two event queues. |
+| `src/account.rs`, `src/app_account.rs` | State, sign-in window, account row, sync offer, service banner, saved view, debug hooks. |
+| `pyren3d-terrain` `account.rs`, `account_ui.rs` | The pure logic and the markup, unit-tested natively. |
+
+Only the publishable key (`sb_publishable_…`) is in the repo. The legacy JWT anon key, a `service_role` key or any secret key must never be added. This story creates no other table, function or scheduled job.
+
+The CDN is loaded lazily: with no stored session and no returning link, supabase-js is not even fetched. If it cannot be loaded (offline, blocked) the viewer shows « L’espace en ligne ne répond pas » when a session was stored, or the « Service en pause » card when a login is attempted. The relief, the summits and the local copy are never blocked.
+
+### Login
+
+1. « Se connecter » (account row of the Traces · Photos panel, or « Se connecter pour synchroniser » in its foot when there are local imports) opens a 400 px glass window over the dimmed view. Escape, ×, a click on the dimmed view or « Continuer sans me connecter » close it.
+2. A malformed address shows « Saisissez une adresse e-mail complète » under the field, with no network call. Otherwise the button reads « Envoi… » and is disabled, and the app calls `signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: <origin>/ } })`.
+3. The camera, mode, panel, tab and open card (summit, track or photo) are saved to `localStorage` (`pyren3d.authView`, **not** `sessionStorage`: the link usually opens in another tab) with a one-hour lifetime, like the link.
+4. « Vérifiez vos e-mails », with « Renvoyer (0:42) » (60 s countdown) and « Changer d’adresse ». **An address with no account, or one the built-in SMTP refuses, gets the very same screen**: the app never says which addresses have access.
+5. Too many requests: « Un nouveau lien pourra être demandé dans 42 s » (from Supabase's own message) or, past the hourly quota of the built-in SMTP, « Trop de liens demandés. Réessayez dans une heure. »
+6. The link comes back with `?token_hash=…&type=email`. The page verifies it with `verifyOtp`, removes the parameters from the address bar (a `#cam=` hash is kept), restores the saved view once and deletes it, and shows « Connecté · vue restaurée ». A fragment left by the default template (`#access_token=…&refresh_token=…`) is accepted with `setSession`. An expired, already used or altered link shows « Lien expiré ou déjà utilisé » / « Lien invalide » with « Recevoir un nouveau lien » (the address is pre-filled). If another tab of the app is waiting on « Vérifiez vos e-mails », supabase-js tells it too, and it signs in.
+
+### Sync model
+
+Every track and photo carries a status: `local`, `pending_sync`, `synced`, `sync_error`.
+
+| Event | Status |
+| --- | --- |
+| Import signed out, or offline | `local`, badge « Local » (dotted outline) |
+| Import signed in and online | `pending_sync`, uploaded right after it is cached, then `synced` (no badge) |
+| Upload fails | `sync_error`, badge « Échec de synchro » and « Réessayer » on the row, and in the panel |
+| Back online (`online` event), sign-in or reload while signed in | pull, then every `pending_sync` **and** `sync_error` record is uploaded again |
+| Edit a `local` record | stays `local` |
+| Edit any other record | `pending_sync`, then uploaded |
+| Sign out | `synced` copies deleted from IndexedDB, everything else becomes `local` |
+
+- **After sign-in** the user's rows are pulled into IndexedDB as `synced`, so another computer's data appears (photo thumbnails are downloaded; an original is downloaded when its card opens, then cached). Then, if there are local imports, the panel shows « N imports locaux sur cet ordinateur » with « Plus tard » and « Synchroniser (N) ». « Plus tard » keeps the badges and hides the offer for 24 hours (`pyren3d.syncLater`); it returns on a later load.
+- **Retry on reconnect.** When the browser fires `online` and a session is there, the page goes through the same path as a sign-in (loading supabase-js first if the page started offline): pull, then upload every `pending_sync` and `sync_error` record, the ones the server has as well as the ones it does not (a photo with no row yet is sent with its files). `local` imports are still only counted for the offer, never sent silently. « Réessayer » stays for a manual retry. Two pulls never overlap: one asked while another runs is played once after it.
+- **The decisions are pure and tested.** `pyren3d-terrain/src/sync_plan.rs` (`plan_pull`, `plan_upload`) turns the browser records `(id, updated_at, status)` and the server rows `(id, updated_at)` into steps: take the server copy (as `synced`), mark synced, push (and whether the row exists), delete the local copy, keep. `src/sync.rs` only carries these steps out. Its unit tests run the same plan against an in-memory fake browser store and a fake server with an offline switch and per-record failures (local imports wait for the offer, pending and failed records are pushed on reconnect, remote-only rows arrive as synced, last write wins both ways, server deletions, a failed push retried on the next reconnect, sign-out).
+- **Tracks** are upserted into `public.tracks` with `StoredTrack::to_supabase_row`. Each point keeps its GPX time: `StoredTrack::part_times` (same shape as `parts`, seconds since 1970-01-01 UTC, `None` without `<time>`; `serde(default)`, so older IndexedDB records load with an empty list and `STORED_TRACK_VERSION` is unchanged) goes to the `point_times jsonb` column added by `supabase/migrations/20261201020000_track_point_times.sql` (an array parallel to `geometry.coordinates`, `null` when the track has no times). That migration is applied by hand; until then PostgREST answers `PGRST204` for the unknown column and the client sends the same upsert again without `point_times` (`is_missing_point_times_column`, unit-tested), so sync keeps working. **Photos**: the original goes to `photos/<uid>/<photo-id>.<ext>`, the thumbnail to `photos/<uid>/<photo-id>_thumb.jpg` (the paths the migration's policies and check constraints expect), then the row is upserted into `public.photos`. A path outside `<uid>/` is refused before any request.
+- **Conflicts: last write wins on `updated_at`.** Pulling compares the browser copy with the server row: the larger `updated_at` wins; equal means the same version. A newer browser copy is kept and uploaded. A synced record gone from the server (deleted on another computer) leaves the browser; a record that is not `synced` is never removed by a pull. After a push the browser copy adopts the `updated_at` the server stamped (a trigger sets it on every write), so both sides compare equal. An edit made offline carries the browser's clock; with one user on two computers that is accepted. A photo's shooting time comes back from `timestamptz` in UTC on a computer that pulls it. The « Ignorer / Remplacer / Garder les deux » chooser is for the first import of a same file in US-14 and is not built here.
+- **Changing or deleting a synced record needs the account.** Signed out, the UI refuses with « Connectez-vous pour modifier un élément déjà synchronisé ». Local records can always be edited and deleted offline. Deleting a record that may exist on the server needs a connection: the server copy is deleted first (row, then files), and a failure leaves the record in place. A delete made offline is therefore refused rather than queued.
+- **Sign-out** (menu ⋯ of the account row) asks for a confirmation that says what stays: synced copies leave this browser, never-synced local imports stay. A failing network never keeps you signed in. Waiting for imports in flight, or « Annuler les imports et se déconnecter », is not built: an upload in flight at that moment ends harmlessly (its record is already `local` again, and the next sync upserts the same id).
+- No Supabase Realtime. The service banner « L’espace en ligne ne répond pas… » appears (with « Réessayer ») whenever a request fails at the network level while signed in; the local copy stays usable.
+
+### Supabase dashboard settings (to be set by hand, not by the code)
+
+The exact settings (URL configuration and redirect URLs, Email provider with sign-ups closed, creating the user, the « Magic Link » template with `token_hash`, built-in SMTP limits, applying `20261201020000_track_point_times.sql`) are in **[docs/supabase-auth.md](docs/supabase-auth.md)**. The `tracks` and `photos` migrations, their RLS policies and the private `photos` bucket are already applied and stay as they are.
+
+### Screenshots: dev hooks
+
+Always defined, inert until called; they touch neither the network nor `localStorage`, and never create a session or a JWT.
+
+- `window.pyren3dOpenAuth()` opens the sign-in window.
+- `window.pyren3dAuthState()` returns JSON: `auth` (`signed_out`, `signed_in`, `checking`), `debug`, `email`, `dialog`, `serviceDown`, `online`, `backendReady`, `syncing`, `lastSyncAgoS`, `localImports`, `viewSaved`.
+- `window.pyren3dDebugAuth({...})` fakes a signed-in account **for screenshots**. Options: `email`; `sync`: `synced`, `local`, `pending`, `error` or `mixed` (the badges of every row); `agoS` (« Synchronisé il y a … », default 60 s); `offer: {photos, tracks}` (the « N imports locaux » offer); `serviceDown: true` (the banner); `dialog`: `form`, `sent` (42 s left), `expired`, `invalid`, `rate`, `hour`, `pause`, `failed` or `confirm`. `pyren3dDebugAuth(null)` clears everything. A fake account never pushes anything (`can_sync_now` is false) and « Se déconnecter » just clears it. `?debug=1` only logs a reminder in the console.
+- `window.pyren3dImportGpxText(name, text)` (US-11) adds a track to have rows to look at.
+
+```js
+pyren3dOpenAuth()                                   // « Se connecter »
+pyren3dDebugAuth({ dialog: 'sent' })                // « Vérifiez vos e-mails »
+pyren3dDebugAuth({ email: 'antoine.moreaux@exemple.fr', sync: 'mixed', offer: { photos: 2, tracks: 1 } })
+pyren3dDebugAuth({ email: 'antoine.moreaux@exemple.fr', serviceDown: true })
+pyren3dDebugAuth(null)
+```
+
+### Deferred
+
+Google Photos and the duplicate chooser (US-14), Coros (US-12b), queuing deletions made offline, waiting for in-flight uploads at sign-out, a tombstone-free multi-device delete while a copy is edited offline, name / avatar beyond initials (the account has only an e-mail), mobile (the panel is desktop only, like the rest of the Traces UI).
+
 ## Deploy to Vercel
 
 Link the GitHub repository to the Vercel project. Leave the root directory at the repository root and the framework preset on Other. There is no Node package. `vercel.json` sets `installCommand` to an empty string so the install step is skipped, `buildCommand` to `bash scripts/vercel-build.sh`, and `outputDirectory` to `crates/pyren3d-viewer/dist`. A push to the linked branch builds and deploys. The same command reproduces the build locally:
@@ -189,7 +265,10 @@ The follow-up for a Git build is two edits to `vercel-build.sh`: fetch the strip
 
 ```sh
 cargo test --workspace
+node --test crates/pyren3d-viewer/auth.test.mjs   # the JS bridge, against a fake supabase-js (no network)
 ```
+
+The account logic (OTP flags, neutral « user not found », saved view lifetime, last write wins, storage paths, sign-out, status transitions, row mapping) is unit-tested in `pyren3d-terrain`; nothing in the tests calls the live project.
 
 The GeoTIFF integration test runs only when `PYREN3D_DEM` points at the N42 E000 tile. CI does not download that tile.
 
@@ -241,9 +320,9 @@ Tracks persist in IndexedDB: database `pyren3d` (version 2 since US-10; version 
 
 The viewer only talks to the `TrackStore` trait in `crates/pyren3d-viewer/src/store.rs`. `IndexedDbStore` is the implementation in use, `MemoryStore` the fallback.
 
-Supabase becomes the source of truth for tracks with the account story (US-13); IndexedDB then stays as the offline cache and keeps local imports until they are synced. This pass prepares, but does not wire:
+With the account (US-13, see [Account and sync](#account-and-sync-us-13)) Supabase is the source of truth for tracks once signed in; IndexedDB stays the offline cache and keeps local imports until they are synced:
 
-- `SupabaseTrackStore` in `store.rs`: a documented stub that implements `TrackStore` and is never constructed. It carries the project URL (`https://qhqeihwpukhviwmrvhll.supabase.co`) and the publishable key, both public by design (RLS does the protecting; no `service_role` key ever goes in the front end), and returns an error from every method without any network call. Its comments list the PostgREST calls US-13 will make.
+- `SupabaseTrackStore` in `store.rs`: the live Supabase adapter behind `TrackStore` (PostgREST `public.tracks`). It carries the project URL (`https://qhqeihwpukhviwmrvhll.supabase.co`) and the publishable key, both public by design (RLS does the protecting; no `service_role` key ever goes in the front end), and returns an error from every method without any network call. Its comments list the PostgREST calls US-13 will make.
 - `supabase/migrations/20261201000000_tracks.sql`: the `public.tracks` table (UUID key, `owner` defaulting to `auth.uid()` and cascading from `auth.users`, `source` in `gpx` / `strava`, GeoJSON `MultiLineString` geometry in `jsonb` so PostGIS is not needed, statistics, bounding box, original file name, `created_at` / `updated_at` with a trigger), row level security enabled, and select / insert / update / delete policies restricted to `owner = auth.uid()` for the `authenticated` role. It can be applied as is with `supabase db push` or the SQL editor.
 - `StoredTrack::to_supabase_row()`: the row that table expects. A unit test checks its keys against the migration's columns.
 
@@ -272,7 +351,7 @@ Two functions on `window` serve screenshots and manual tests:
 
 **Thumbnails** are made in the browser (`createImageBitmap` with EXIF orientation, canvas, ~320 px on the long edge, JPEG 0.8) and stored next to the original.
 
-**Storage.** IndexedDB database `pyren3d`, now version 2: object stores `photos` (the `StoredPhoto` JSON), `photo_thumbs` and `photo_files` (Blobs), keyed by the UUID and written in one transaction. The upgrade creates only the missing stores (`stores_to_create`, unit-tested for 1 → 2, fresh and repeated upgrades), so existing tracks survive. If another tab keeps the old version open the upgrade would wait for it: the page then falls back to memory storage with a notification instead of hanging. Every photo is `local` with the « Local » badge; reloads read them back. `PhotoStore` (`photo_store.rs`) mirrors `TrackStore`: `IndexedDbPhotoStore`, `MemoryPhotoStore`, and an unwired `SupabasePhotoStore` stub (same public URL and publishable key constants, no network call, its comments list the Storage and PostgREST calls).
+**Storage.** IndexedDB database `pyren3d`, now version 2: object stores `photos` (the `StoredPhoto` JSON), `photo_thumbs` and `photo_files` (Blobs), keyed by the UUID and written in one transaction. The upgrade creates only the missing stores (`stores_to_create`, unit-tested for 1 → 2, fresh and repeated upgrades), so existing tracks survive. If another tab keeps the old version open the upgrade would wait for it: the page then falls back to memory storage with a notification instead of hanging. Imported signed out or offline, a photo is `local` with the « Local » badge; reloads read them back. `PhotoStore` (`photo_store.rs`) mirrors `TrackStore`: `IndexedDbPhotoStore`, `MemoryPhotoStore`, and the live `SupabasePhotoStore` (same public URL and publishable key constants; `public.photos` and the private `photos` bucket, wired by US-13).
 
 `supabase/migrations/20261201010000_photos.sql` (to apply after the tracks migration; re-runnable): `public.photos` (owner defaulting to `auth.uid()`, `storage_path` / `thumb_path` constrained to start with `<owner>/`, `placement_source` in `exif` / `manual` / `google_photos`, `source` in `upload` / `google_photos`, `updated_at` trigger), RLS with owner-only select / insert / update / delete for `authenticated`, the private bucket `photos` (25 MiB, JPEG / PNG / WebP) and `storage.objects` policies limited to the folder `<uid>/`. `StoredPhoto::to_supabase_row(owner)` is the row; a unit test checks its keys against the migration. `taken_at` is sent with the recorded offset, or as UTC when the camera wrote none.
 
@@ -280,10 +359,10 @@ Two functions on `window` serve screenshots and manual tests:
 
 ### Deferred
 
-- **Linking a photo to a track by time (« Pendant : <trace> »).** The stored track keeps only its total duration, not its point times, so there is nothing to compare a photo's timestamp with. Doing it needs the times in `StoredTrack` (a track storage change), which this story was told not to make. Photos already keep `taken_at` and its offset for when tracks do.
+- **Linking a photo to a track by time (« Pendant : <trace> »).** Tracks now keep the time of each point (`StoredTrack::part_times`, US-13); the link itself is not built yet. Photos keep `taken_at` and its offset for it.
 - From the designer's photo screens, not in the story scope: the viewing cone, « Aligner la vue » with the photo / relief fade, drag handles for direction, « Placer les n à la suite » and the suggestion to reuse a nearby photo's position.
 - Sync (US-13) and Google Photos (US-14).
 
 ## Not in this pass
 
-The heading tape and minimap of the designed HUD, and touch controls come later. For GPX tracks: parsing in a Web Worker, the dashed pass for hidden parts, direction chevrons, hover widening and the hover tooltip on the 3D track (with the matching profile cursor), duplicate detection, changing a track's colour, summits marked on the profile, and the Supabase sync itself (US-13).
+The heading tape and minimap of the designed HUD, and touch controls come later. For GPX tracks: parsing in a Web Worker, the dashed pass for hidden parts, direction chevrons, hover widening and the hover tooltip on the 3D track (with the matching profile cursor), duplicate detection, changing a track's colour, summits marked on the profile (the Supabase sync is US-13, see above).

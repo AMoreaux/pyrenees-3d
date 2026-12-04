@@ -3,6 +3,8 @@
 //! The native CLI writes this format. The wasm viewer reads it. Neither side
 //! owns a second copy of the projection, the tile indexing, or the mesh build.
 
+mod account;
+mod account_ui;
 mod card;
 mod encoding;
 mod exif;
@@ -22,11 +24,24 @@ mod quadtree;
 mod raster;
 mod relief;
 mod search;
+mod sync_plan;
 mod tileindex;
 mod track;
 mod track_store;
 mod track_ui;
 
+pub use account::{
+    can_modify, classify_otp_failure, last_write_wins, parse_timestamp_ms, path_in_owner_folder,
+    plan_sign_out, pull_decision, read_link_return, redirect_url, removed_on_server, resend_label,
+    restore_view, should_offer_sync, validate_email, AuthFailure, LinkReturn, OtpOutcome,
+    OtpRequest, PullAction, SavedCard, SavedView, SignOutPlan, Winner, AUTH_EMAIL_KEY,
+    LAST_SYNC_KEY, RESEND_SECONDS, SYNC_LATER_KEY, SYNC_LATER_MS, VIEW_KEY, VIEW_TTL_MS,
+};
+pub use account_ui::{
+    account_row_markup, ago, dialog_markup, foot_markup, import_counts, initials,
+    service_banner_markup, sync_error_markup, sync_offer_markup, AccountLine, AccountPanel,
+    DialogView,
+};
 pub use card::{
     card_markup, key_closes_card, panel_rect, peak_card, Figure, PeakCard, OSM_ELE_SOURCE,
     OSM_NODE_SOURCE, PANEL_MARGIN_PX, PANEL_WIDTH_PX, UIAA_SOURCE,
@@ -84,6 +99,7 @@ pub use relief::{
     CONSERVATIVE_LEVEL, RELIEF_LEVELS, RELIEF_STORAGE_KEY, SLOW_FRAME_MS,
 };
 pub use search::{fold_name, search_peaks, SEARCH_LIMIT};
+pub use sync_plan::{plan_pull, plan_upload, LocalEntry, RemoteEntry, SyncPlan, SyncStep};
 pub use tileindex::{
     DetailMeta, IndexMeta, LevelRange, TileIndex, Wgs84Bounds, ATTRIBUTION_MDT05,
     ATTRIBUTION_WORLDDEM30, ENCODING_U16_DECIMETERS, FORMAT_NAME, FORMAT_VERSION,
@@ -96,7 +112,8 @@ pub use track::{
     PICK_RADIUS_PX, PROFILE_MAX_SAMPLES, RIBBON_LIFT_M, SIMPLIFY_TOLERANCE_M, TRACK_PALETTE,
 };
 pub use track_store::{
-    format_storage, StoredTrack, SupabaseTrackRow, SyncStatus, TrackSource, STORED_TRACK_VERSION,
+    format_storage, is_missing_point_times_column, point_times_from_json, StoredTrack,
+    SupabaseTrackRow, SyncStatus, TrackSource, POINT_TIMES_COLUMN, STORED_TRACK_VERSION,
 };
 pub use track_ui::{
     cursor_label, format_duration, format_km, import_summary, panel_markup, profile_svg,

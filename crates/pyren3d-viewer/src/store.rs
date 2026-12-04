@@ -1,26 +1,34 @@
-//! Where imported tracks are kept (US-11).
+//! Where imported tracks are kept (US-11, US-13).
 //!
-//! [`TrackStore`] is the storage seam. Today the viewer opens
-//! [`IndexedDbStore`] (database `pyren3d`, object store `tracks`, key = track
-//! UUID, value = the [`StoredTrack`] JSON) and falls back to [`MemoryStore`]
-//! when the browser refuses IndexedDB (some private windows). Every track is
-//! [`pyren3d_terrain::SyncStatus::Local`].
+//! [`TrackStore`] is the storage seam. The viewer opens [`IndexedDbStore`]
+//! (database `pyren3d`, object store `tracks`, key = track UUID, value = the
+//! [`StoredTrack`] JSON) and falls back to [`MemoryStore`] when the browser
+//! refuses IndexedDB (some private windows). IndexedDB is the offline cache
+//! and holds the local imports; every write goes there first.
 //!
-//! Supabase becomes the source of truth with the account (US-13); IndexedDB
-//! then stays as the offline cache. [`SupabaseTrackStore`] marks that seam:
-//! it is not constructed anywhere and makes no network call.
+//! With an account (US-13) Supabase is the source of truth.
+//! [`SupabaseTrackStore`] reads and upserts `public.tracks` through the
+//! supabase-js bridge (`backend.rs`); `sync.rs` decides when: after sign-in
+//! it pulls the rows into IndexedDB, and a write made while signed in and
+//! online is pushed right after it is cached. The sync status of each record
+//! (local, pending_sync, synced, sync_error) is kept in the cached record.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 
 use js_sys::{Array, Promise};
-use pyren3d_terrain::{stores_to_create, StoredTrack, DB_VERSION, STORE_TRACKS};
+use pyren3d_terrain::{
+    is_missing_point_times_column, parse_timestamp_ms, stores_to_create, AuthFailure, StoredTrack,
+    DB_VERSION, POINT_TIMES_COLUMN, STORE_TRACKS,
+};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{IdbDatabase, IdbOpenDbRequest, IdbRequest, IdbTransactionMode};
+
+use crate::{account, backend};
 
 pub type StoreFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, String>> + 'a>>;
 
@@ -34,6 +42,17 @@ pub trait TrackStore {
     /// Inserts or replaces the record with this id.
     fn put(&self, track: &StoredTrack) -> StoreFuture<'_, ()>;
     fn delete(&self, id: &str) -> StoreFuture<'_, ()>;
+    /// One record, when stored.
+    fn get(&self, id: &str) -> StoreFuture<'_, Option<StoredTrack>> {
+        let id = id.to_string();
+        Box::pin(async move {
+            Ok(self
+                .load_all()
+                .await?
+                .into_iter()
+                .find(|track| track.id == id))
+        })
+    }
 }
 
 const DB_NAME: &str = "pyren3d";
@@ -184,6 +203,20 @@ impl TrackStore for IndexedDbStore {
             request_done(&request).await.map(|_| ())
         })
     }
+
+    fn get(&self, id: &str) -> StoreFuture<'_, Option<StoredTrack>> {
+        let id = id.to_string();
+        Box::pin(async move {
+            let store = self.store(IdbTransactionMode::Readonly)?;
+            let request = store
+                .get(&JsValue::from_str(&id))
+                .map_err(|err| format!("IndexedDB get: {err:?}"))?;
+            Ok(request_done(&request)
+                .await?
+                .as_string()
+                .and_then(|json| StoredTrack::from_json(&json)))
+        })
+    }
 }
 
 /// Resolves with `request.result` on `success`, rejects on `error`.
@@ -247,52 +280,74 @@ impl TrackStore for MemoryStore {
     }
 }
 
-/// Supabase project for the adapter (US-13). Both values are public: the
-/// publishable key only grants what RLS allows to the signed-in user. Never put
-/// a `service_role` or secret key in the front end.
-#[allow(dead_code)]
+/// Supabase project (US-13). Both values are public: the publishable key
+/// only grants what RLS allows to the signed-in user. Never put a
+/// `service_role` or secret key in the front end. `backend.rs` hands them to
+/// the JavaScript bridge, so they are written once, here.
 pub const SUPABASE_URL: &str = "https://qhqeihwpukhviwmrvhll.supabase.co";
-#[allow(dead_code)]
 pub const SUPABASE_PUBLISHABLE_KEY: &str = "sb_publishable_e84iAz6fItzq06JNIUw2ag_Nu2gGsxl";
 
-#[allow(dead_code)]
+/// `public.tracks` through the session of the bridge. RLS limits every row
+/// to `owner = auth.uid()`; `owner` is filled by the database default.
+pub struct SupabaseTrackStore;
+
 impl SupabaseTrackStore {
-    /// Adapter for the project above, without a session. Not called yet.
-    pub fn for_project(session_jwt: Option<String>) -> Self {
-        Self {
-            url: SUPABASE_URL.to_owned(),
-            publishable_key: SUPABASE_PUBLISHABLE_KEY.to_owned(),
-            session_jwt,
+    /// Upserts one track. Answers with the server's `updated_at` (ms), which
+    /// the browser copy adopts so that both sides compare equal.
+    ///
+    /// `point_times` needs the migration `20261201020000_track_point_times.sql`.
+    /// Until it is applied PostgREST refuses the row (`PGRST204`, unknown
+    /// column): the same upsert is then sent once more without that field,
+    /// and the rest of this session leaves it out.
+    pub async fn push(&self, track: &StoredTrack) -> Result<f64, AuthFailure> {
+        let mut row = serde_json::to_value(track.to_supabase_row()).map_err(|err| AuthFailure {
+            message: err.to_string(),
+            ..Default::default()
+        })?;
+        if POINT_TIMES_MISSING.with(Cell::get) {
+            strip_point_times(&mut row);
         }
+        let stored = match backend::upsert("tracks", &row).await {
+            Err(failure)
+                if row.get(POINT_TIMES_COLUMN).is_some()
+                    && is_missing_point_times_column(failure.code.as_deref(), &failure.message) =>
+            {
+                POINT_TIMES_MISSING.with(|flag| flag.set(true));
+                web_sys::console::warn_1(&JsValue::from_str(
+                    "public.tracks has no point_times column yet (migration 20261201020000 not applied): tracks are sent without per-point times",
+                ));
+                strip_point_times(&mut row);
+                backend::upsert("tracks", &row).await?
+            }
+            other => other?,
+        };
+        Ok(stored
+            .get("updated_at")
+            .and_then(|v| v.as_str())
+            .and_then(parse_timestamp_ms)
+            .unwrap_or_else(js_sys::Date::now))
+    }
+
+    /// The raw rows, newest first.
+    pub async fn rows(&self) -> Result<Vec<serde_json::Value>, AuthFailure> {
+        backend::select("tracks").await
     }
 }
 
-/// Supabase adapter for US-13. **Not wired**: nothing constructs it, it holds
-/// no session, and every method returns an error without touching the network.
-///
-/// When US-13 lands:
-/// - `url` is the project URL and `publishable_key` the publishable (anon)
-///   key, the only key allowed in the front end; requests carry the user's
-///   session JWT in `Authorization: Bearer …`. RLS on `public.tracks`
-///   restricts every row to `owner = auth.uid()`.
-/// - `load_all`: `GET {url}/rest/v1/tracks?select=*&order=created_at.desc`,
-///   then map rows back to [`StoredTrack`] with `sync = Synced`.
-/// - `put`: `POST {url}/rest/v1/tracks` with
-///   `Prefer: resolution=merge-duplicates` and the body
-///   [`StoredTrack::to_supabase_row`]; on success the IndexedDB copy is
-///   rewritten with `sync = Synced`, on failure with `SyncError`.
-/// - `delete`: `DELETE {url}/rest/v1/tracks?id=eq.{id}`.
-/// - Local tracks (`sync = Local`) are offered for upload after sign-in; the
-///   viewer then reads through a cache store that writes IndexedDB first.
-#[allow(dead_code)]
-pub struct SupabaseTrackStore {
-    pub url: String,
-    pub publishable_key: String,
-    pub session_jwt: Option<String>,
+thread_local! {
+    /// The server said `point_times` does not exist (migration not applied).
+    static POINT_TIMES_MISSING: Cell<bool> = const { Cell::new(false) };
 }
 
-#[allow(dead_code)]
-const SUPABASE_NOT_WIRED: &str = "Supabase n’est pas encore branché (US-13).";
+fn strip_point_times(row: &mut serde_json::Value) {
+    if let Some(object) = row.as_object_mut() {
+        object.remove(POINT_TIMES_COLUMN);
+    }
+}
+
+fn failure_text(failure: AuthFailure) -> String {
+    failure.message
+}
 
 impl TrackStore for SupabaseTrackStore {
     fn label(&self) -> &'static str {
@@ -300,18 +355,23 @@ impl TrackStore for SupabaseTrackStore {
     }
 
     fn load_all(&self) -> StoreFuture<'_, Vec<StoredTrack>> {
-        // TODO(US-13): GET /rest/v1/tracks with the session JWT.
-        Box::pin(async { Err(SUPABASE_NOT_WIRED.to_string()) })
+        Box::pin(async move {
+            let rows = self.rows().await.map_err(failure_text)?;
+            Ok(rows
+                .iter()
+                .filter_map(StoredTrack::from_server_row)
+                .collect())
+        })
     }
 
-    fn put(&self, _track: &StoredTrack) -> StoreFuture<'_, ()> {
-        // TODO(US-13): upsert `to_supabase_row()` into public.tracks.
-        Box::pin(async { Err(SUPABASE_NOT_WIRED.to_string()) })
+    fn put(&self, track: &StoredTrack) -> StoreFuture<'_, ()> {
+        let track = track.clone();
+        Box::pin(async move { self.push(&track).await.map(|_| ()).map_err(failure_text) })
     }
 
-    fn delete(&self, _id: &str) -> StoreFuture<'_, ()> {
-        // TODO(US-13): DELETE /rest/v1/tracks?id=eq.{id}.
-        Box::pin(async { Err(SUPABASE_NOT_WIRED.to_string()) })
+    fn delete(&self, id: &str) -> StoreFuture<'_, ()> {
+        let id = id.to_string();
+        Box::pin(async move { backend::remove("tracks", &id).await.map_err(failure_text) })
     }
 }
 
@@ -348,36 +408,74 @@ pub async fn open() -> Result<(), String> {
     result
 }
 
-fn current() -> Option<Rc<dyn TrackStore>> {
+/// The browser store (IndexedDB, or memory when the browser refuses it).
+pub(crate) fn local() -> Option<Rc<dyn TrackStore>> {
     STORE.with(|slot| slot.borrow().clone())
 }
 
 pub async fn load_all() -> Result<Vec<StoredTrack>, String> {
-    let store = current().ok_or("no track store")?;
+    let store = local().ok_or("no track store")?;
     store.load_all().await
 }
 
-/// Writes in the background; a failure becomes an error notification.
+/// Caches a change in the browser and, signed in and online, sends it to the
+/// account in the background. A failure becomes a notification.
+///
+/// The status follows [`pyren3d_terrain::SyncStatus::after_edit`]: a local
+/// import stays local, any other record waits for its upload. The page
+/// learns the new status through `sync::take_track_events`.
 pub fn persist(track: StoredTrack) {
-    let Some(store) = current() else {
+    let Some(store) = local() else {
         return;
     };
     wasm_bindgen_futures::spawn_local(async move {
+        let mut track = track;
+        let before = track.sync;
+        track.sync = before.after_edit();
         if let Err(err) = store.put(&track).await {
             crate::tracks::toast_error(
                 &track.name,
                 "non enregistrée",
                 Some(&format!("Le navigateur a refusé l’enregistrement ({err}).")),
             );
+            return;
+        }
+        if track.sync != before {
+            crate::sync::emit_track(crate::sync::TrackEvent::Status {
+                id: track.id.clone(),
+                sync: track.sync,
+                snapshot_ms: None,
+                server_ms: None,
+            });
+        }
+        if track.sync == pyren3d_terrain::SyncStatus::PendingSync && account::can_sync_now() {
+            crate::sync::push_track(track).await;
         }
     });
 }
 
-pub fn remove(id: String) {
-    let Some(store) = current() else {
+/// Deletes a track. One that may exist on the server is deleted there first
+/// (a failure leaves it in place and in the panel); a local import only in
+/// the browser.
+pub fn remove(id: String, sync: pyren3d_terrain::SyncStatus) {
+    let Some(store) = local() else {
         return;
     };
     wasm_bindgen_futures::spawn_local(async move {
+        if sync != pyren3d_terrain::SyncStatus::Local {
+            if let Err(failure) = backend::remove("tracks", &id).await {
+                account::report_failure(&failure);
+                crate::tracks::toast_error(
+                    "Trace",
+                    "non supprimée",
+                    Some("La suppression dans votre espace en ligne a échoué : la trace reste en place. Réessayez avec une connexion."),
+                );
+                if let Ok(Some(track)) = store.get(&id).await {
+                    crate::sync::emit_track(crate::sync::TrackEvent::Upsert(track));
+                }
+                return;
+            }
+        }
         if let Err(err) = store.delete(&id).await {
             web_sys::console::warn_1(&JsValue::from_str(&format!(
                 "{}: delete {id}: {err}",

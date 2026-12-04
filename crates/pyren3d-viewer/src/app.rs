@@ -26,6 +26,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{HtmlCanvasElement, KeyboardEvent, PointerEvent, WheelEvent};
 
+use crate::account;
 use crate::gpu::{self, Gpu, GpuMesh};
 use crate::overlay;
 use crate::photos::{self, PhotoAction};
@@ -33,6 +34,8 @@ use crate::project::project_css;
 use crate::relief;
 use crate::tracks::{self, TrackAction};
 
+#[path = "app_account.rs"]
+mod app_account;
 #[path = "app_photos.rs"]
 mod app_photos;
 #[path = "app_relief.rs"]
@@ -102,6 +105,8 @@ struct App {
     photo_state: PhotoState,
     /// « Détail du relief » and the fine MDT05 tiles (US-15).
     relief: ReliefState,
+    /// Card of the view restored after a magic link, waiting for its item.
+    restore: Option<app_account::PendingRestore>,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -185,6 +190,7 @@ async fn boot() -> Result<(), String> {
         overlay::sync_mode(CameraMode::Flight);
         relief::wire(&document, relief_state.level);
         tracks::wire(&document);
+        account::wire(&document);
         if let Err(err) = storage {
             tracks::toast_error(
                 "Stockage local",
@@ -227,10 +233,13 @@ async fn boot() -> Result<(), String> {
         track_state: TrackState::new(),
         photo_state: PhotoState::new(),
         relief: relief_state,
+        restore: None,
     };
     start_loop(app);
     app_tracks::load_stored();
     app_photos::load_stored();
+    // Session, returning magic link, pull of the account's data.
+    wasm_bindgen_futures::spawn_local(account::boot());
     Ok(())
 }
 
@@ -583,6 +592,7 @@ impl App {
         }
         self.photos_frame(inv_view_proj);
         self.tracks_frame();
+        self.account_frame();
         let hover = overlay::hover();
         self.place_labels(view_proj, hover);
         self.place_track_markers(view_proj);

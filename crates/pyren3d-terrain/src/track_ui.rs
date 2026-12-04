@@ -2,6 +2,7 @@
 //! import notifications (US-11). The viewer only mirrors these strings into
 //! the page and routes clicks by `data-action`.
 
+use crate::account_ui::{foot_markup, retry_button, AccountPanel};
 use crate::gpx::group_digits;
 use crate::peaks::format_metres;
 use crate::photo_ui::{tabs_markup, PanelTabs};
@@ -71,6 +72,7 @@ pub fn panel_markup(
     rows: &[TrackRow],
     active: Option<(&str, RowMode)>,
     storage_bytes: usize,
+    account: &AccountPanel,
 ) -> String {
     let mut html = String::new();
     let any_visible = rows.iter().any(|row| row.visible);
@@ -84,6 +86,7 @@ pub fn panel_markup(
             .to_string()
     };
     html.push_str(&tabs_markup(tabs));
+    html.push_str(&account.top_html);
     html.push_str(
         r#"<button type="button" class="tp-import" data-action="import">+ Importer un GPX</button>"#,
     );
@@ -116,6 +119,7 @@ pub fn panel_markup(
         )
     };
     html.push_str(&format!(r#"<p class="tp-foot">{}</p>"#, esc(&foot)));
+    html.push_str(&foot_markup(account));
     html
 }
 
@@ -164,25 +168,35 @@ fn row_markup(row: &TrackRow, mode: Option<RowMode>) -> String {
         "false"
     };
     let mut html = format!(
-        r#"<li class="{class}" data-track="{id}"><button type="button" class="tp-eye" data-action="eye" aria-pressed="{pressed}" aria-label="{eye_label}" title="{eye_label}">{eye_icon}</button><span class="tp-swatch" style="background:{color}"></span>{main}<span class="tp-badge">{badge}</span><button type="button" class="tp-more" data-action="menu" aria-haspopup="menu" aria-expanded="{expanded}" aria-label="Actions pour « {name} »">⋯</button>"#,
+        r#"<li class="{class}" data-track="{id}"><button type="button" class="tp-eye" data-action="eye" aria-pressed="{pressed}" aria-label="{eye_label}" title="{eye_label}">{eye_icon}</button><span class="tp-swatch" style="background:{color}"></span>{main}{retry}{badge}<button type="button" class="tp-more" data-action="menu" aria-haspopup="menu" aria-expanded="{expanded}" aria-label="Actions pour « {name} »">⋯</button>"#,
         pressed = row.visible,
         color = esc(&row.color),
-        badge = row.sync.badge(),
+        badge = row.sync.badge_markup(),
+        retry = if row.sync == SyncStatus::SyncError {
+            retry_button()
+        } else {
+            ""
+        },
     );
     match mode {
         Some(RowMode::Menu) => html.push_str(
             r#"<div class="tp-menu" role="menu"><button type="button" role="menuitem" data-action="frame">Cadrer</button><button type="button" role="menuitem" data-action="rename">Renommer</button><button type="button" role="menuitem" class="is-danger" data-action="delete">Supprimer</button></div>"#,
         ),
-        Some(RowMode::ConfirmDelete) => html.push_str(&confirm_markup(&row.name)),
+        Some(RowMode::ConfirmDelete) => html.push_str(&confirm_markup(&row.name, row.sync)),
         _ => {}
     }
     html.push_str("</li>");
     html
 }
 
-fn confirm_markup(name: &str) -> String {
+fn confirm_markup(name: &str, sync: SyncStatus) -> String {
+    let scope = if sync == SyncStatus::Local {
+        "Elle n’existe que dans ce navigateur."
+    } else {
+        "Elle sera aussi supprimée de votre espace en ligne."
+    };
     format!(
-        r#"<div class="tp-confirm" role="alertdialog" aria-label="Confirmer la suppression"><p>Supprimer définitivement « {} » ? Elle n’existe que dans ce navigateur.</p><button type="button" class="tp-danger" data-action="delete-confirm">Supprimer</button><button type="button" class="tp-ghost" data-action="delete-cancel">Annuler</button></div>"#,
+        r#"<div class="tp-confirm" role="alertdialog" aria-label="Confirmer la suppression"><p>Supprimer définitivement « {} » ? {scope}</p><button type="button" class="tp-danger" data-action="delete-confirm">Supprimer</button><button type="button" class="tp-ghost" data-action="delete-cancel">Annuler</button></div>"#,
         esc(name)
     )
 }
@@ -229,10 +243,7 @@ pub fn track_card_markup(view: &TrackCardView<'_>) -> String {
         esc(view.file_name)
     ));
     html.push_str(r#"<div class="tc-pills">"#);
-    html.push_str(&format!(
-        r#"<span class="tc-pill is-sync" title="Stockée dans ce navigateur, sans compte">{}</span>"#,
-        view.sync.badge()
-    ));
+    html.push_str(&view.sync.pill_markup());
     html.push_str(r#"<span class="tc-pill">Altitudes : MNT</span>"#);
     if view.clipped {
         let outside = if view.outside_m >= 50.0 {
@@ -290,7 +301,7 @@ pub fn track_card_markup(view: &TrackCardView<'_>) -> String {
         r#"<div class="tc-actions"><button type="button" class="tc-primary" data-action="frame">Cadrer la trace</button><button type="button" class="tc-ghost" data-action="eye">{hide}</button><button type="button" class="tc-ghost" data-action="delete">Supprimer</button></div>"#
     ));
     if view.confirm_delete {
-        html.push_str(&confirm_markup(view.name));
+        html.push_str(&confirm_markup(view.name, view.sync));
     }
     html.push_str(r#"<p class="tc-hint">Survol du profil : repère blanc sur la trace 3D</p>"#);
     html
@@ -512,18 +523,32 @@ mod tests {
 
     #[test]
     fn panel_lists_tracks_with_badge_and_escapes_names() {
-        let html = panel_markup(&tabs(2), &[row("a", true), row("b", false)], None, 943_718);
+        let html = panel_markup(
+            &tabs(2),
+            &[row("a", true), row("b", false)],
+            None,
+            943_718,
+            &AccountPanel::none(),
+        );
         assert!(html.contains(r#"data-action="tab-tracks""#) && html.contains("(2)"));
         assert!(html.contains("Tout masquer"));
         assert!(html.contains("+ Importer un GPX"));
         assert!(html.contains("Aneto &lt;par&gt; la Renclusa"));
         assert!(!html.contains("<par>"));
-        assert!(html.contains(r#"<span class="tp-badge">Local</span>"#));
+        assert!(html.contains(
+            r#"<span class="tp-badge is-local" title="Sur cet ordinateur seulement">Local</span>"#
+        ));
         assert!(html.contains("masquée"));
         assert!(html.contains("2 traces locales · 0,9\u{a0}Mo dans ce navigateur"));
-        let hidden = panel_markup(&tabs(1), &[row("b", false)], None, 10);
+        let hidden = panel_markup(
+            &tabs(1),
+            &[row("b", false)],
+            None,
+            10,
+            &AccountPanel::none(),
+        );
         assert!(hidden.contains("Tout afficher"));
-        let empty = panel_markup(&tabs(0), &[], None, 0);
+        let empty = panel_markup(&tabs(0), &[], None, 0, &AccountPanel::none());
         assert!(empty.contains("Aucune trace"));
         assert!(!empty.contains("Tout masquer"));
     }
@@ -531,16 +556,39 @@ mod tests {
     #[test]
     fn row_modes() {
         let rows = [row("a", true)];
-        assert!(panel_markup(&tabs(1), &rows, Some(("a", RowMode::Menu)), 0)
-            .contains(r#"data-action="rename""#));
-        let rename = panel_markup(&tabs(1), &rows, Some(("a", RowMode::Rename)), 0);
+        assert!(panel_markup(
+            &tabs(1),
+            &rows,
+            Some(("a", RowMode::Menu)),
+            0,
+            &AccountPanel::none()
+        )
+        .contains(r#"data-action="rename""#));
+        let rename = panel_markup(
+            &tabs(1),
+            &rows,
+            Some(("a", RowMode::Rename)),
+            0,
+            &AccountPanel::none(),
+        );
         assert!(rename.contains(r#"class="tp-rename""#));
         assert!(rename.contains(r#"value="Aneto &lt;par&gt; la Renclusa""#));
-        let confirm = panel_markup(&tabs(1), &rows, Some(("a", RowMode::ConfirmDelete)), 0);
-        assert!(confirm.contains("Supprimer définitivement « Aneto &lt;par&gt; la Renclusa » ? Elle n’existe que dans ce navigateur."));
-        assert!(
-            !panel_markup(&tabs(1), &rows, Some(("other", RowMode::Menu)), 0).contains("tp-menu")
+        let confirm = panel_markup(
+            &tabs(1),
+            &rows,
+            Some(("a", RowMode::ConfirmDelete)),
+            0,
+            &AccountPanel::none(),
         );
+        assert!(confirm.contains("Supprimer définitivement « Aneto &lt;par&gt; la Renclusa » ? Elle n’existe que dans ce navigateur."));
+        assert!(!panel_markup(
+            &tabs(1),
+            &rows,
+            Some(("other", RowMode::Menu)),
+            0,
+            &AccountPanel::none()
+        )
+        .contains("tp-menu"));
     }
 
     #[test]
