@@ -93,6 +93,11 @@ pub fn take_loaded() -> Option<Vec<StoredPhoto>> {
     LOADED.with(|slot| slot.borrow_mut().take())
 }
 
+/// A thumbnail URL for the next frame (photos pulled from the account).
+pub fn queue_thumb(id: String, url: String) {
+    THUMBS.with(|queue| queue.borrow_mut().push((id, url)));
+}
+
 pub fn take_thumbs() -> Vec<(String, String)> {
     THUMBS.with(|queue| std::mem::take(&mut *queue.borrow_mut()))
 }

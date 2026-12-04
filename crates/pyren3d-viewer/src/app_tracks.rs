@@ -11,8 +11,8 @@ use pyren3d_terrain::{
     cursor_label, distance_to_projected, drape_track, frame_box, grade_at, ground_height,
     hex_to_linear_rgba, import_summary, name_from_file, occluded_by_ridge, panel_markup, parse_gpx,
     prepare_track, profile_at, push_ribbon, track_card_markup, CameraMode, DrapedTrack, GpxError,
-    ProfileScale, RibbonVertex, RowMode, StoredTrack, TrackCardView, TrackRow, TrackStats,
-    PICK_RADIUS_PX, RIBBON_LIFT_M, TRACK_PALETTE,
+    ProfileScale, RibbonVertex, RowMode, StoredTrack, SyncStatus, TrackCardView, TrackRow,
+    TrackStats, PICK_RADIUS_PX, RIBBON_LIFT_M, TRACK_PALETTE,
 };
 use wasm_bindgen::JsValue;
 
@@ -21,8 +21,9 @@ use super::{
     MAX_FLIGHT_ALTITUDE_M,
 };
 use crate::project::project_css;
-use crate::store;
+use crate::sync::{self, TrackEvent};
 use crate::tracks::{self, PendingImport, TrackAction};
+use crate::{account, store};
 
 /// Ribbon widths in CSS pixels. At rest 3 px with a 1 px dark edge. The open
 /// track (PO request after US-11) is 6 px, with a white outline, a dark edge,
@@ -123,6 +124,10 @@ impl App {
             self.sort_tracks();
             self.track_state.dirty();
         }
+        self.apply_track_events();
+        if account::take_dirty() {
+            self.track_state.ui_dirty = true;
+        }
         let imports = tracks::take_imports();
         if !imports.is_empty() {
             let mut added = Vec::new();
@@ -218,7 +223,7 @@ impl App {
                         format!("{fallback} ({})", index + 1)
                     }
                 });
-            let stored = StoredTrack::from_geometry(
+            let mut stored = StoredTrack::from_geometry(
                 tracks::new_uuid(),
                 name,
                 file_name.clone(),
@@ -228,6 +233,8 @@ impl App {
                 &geometry,
                 TrackStats::default(),
             );
+            // Signed in and online: uploaded right after it is cached.
+            stored.sync = account::status_for_new_import();
             // Statistics come from the draped heights.
             let mut track = self.drape(stored);
             track.stored.stats = track.draped.stats;
@@ -303,6 +310,49 @@ impl App {
         }
     }
 
+    /// Changes made by the sync (pull, upload results, sign-out).
+    fn apply_track_events(&mut self) {
+        for event in sync::take_track_events() {
+            match event {
+                TrackEvent::Upsert(stored) => {
+                    self.track_state.tracks.retain(|t| t.stored.id != stored.id);
+                    let track = self.drape(stored);
+                    self.track_state.tracks.push(track);
+                    self.sort_tracks();
+                }
+                TrackEvent::Status {
+                    id,
+                    sync,
+                    snapshot_ms,
+                    server_ms,
+                } => {
+                    if let Some(track) = self.track_state.get_mut(&id) {
+                        // Edited since the upload started: that edit has its own.
+                        let current = snapshot_ms
+                            .is_none_or(|ms| (track.stored.updated_at_ms - ms).abs() < 0.5);
+                        if current {
+                            track.stored.sync = sync;
+                            if let Some(ms) = server_ms {
+                                track.stored.updated_at_ms = ms;
+                            }
+                        }
+                    }
+                }
+                TrackEvent::Remove(id) => {
+                    let state = &mut self.track_state;
+                    state.tracks.retain(|t| t.stored.id != id);
+                    if state.selected.as_deref() == Some(id.as_str()) {
+                        state.selected = None;
+                    }
+                    if state.row_mode.as_ref().is_some_and(|(open, _)| *open == id) {
+                        state.row_mode = None;
+                    }
+                }
+            }
+            self.track_state.dirty();
+        }
+    }
+
     pub(super) fn track_is_open(&self) -> bool {
         self.track_state.selected.is_some()
     }
@@ -326,6 +376,10 @@ impl App {
             }
             TrackAction::ToggleVisible(id) => {
                 if let Some(track) = state.get_mut(&id) {
+                    if !account::can_modify(track.stored.sync) {
+                        account::toast_needs_account(&track.stored.name, false);
+                        return;
+                    }
                     track.stored.visible = !track.stored.visible;
                     track.stored.updated_at_ms = js_sys::Date::now();
                     store::persist(track.stored.clone());
@@ -338,15 +392,28 @@ impl App {
             }
             TrackAction::ShowAll | TrackAction::HideAll => {
                 let visible = action == TrackAction::ShowAll;
+                let mut refused = false;
                 for track in &mut state.tracks {
+                    if !account::can_modify(track.stored.sync) {
+                        refused |= track.stored.visible != visible;
+                        continue;
+                    }
                     if track.stored.visible != visible {
                         track.stored.visible = visible;
                         track.stored.updated_at_ms = js_sys::Date::now();
                         store::persist(track.stored.clone());
                     }
                 }
+                if refused {
+                    account::toast_needs_account("Traces", false);
+                }
                 if !visible {
-                    state.selected = None;
+                    state.selected = state.selected.take().filter(|id| {
+                        state
+                            .tracks
+                            .iter()
+                            .any(|t| t.stored.id == *id && t.stored.visible)
+                    });
                 }
                 state.ribbons_dirty = true;
             }
@@ -372,6 +439,10 @@ impl App {
                 let name: String = name.chars().take(200).collect();
                 if let Some(track) = state.get_mut(&id) {
                     if !name.is_empty() && name != track.stored.name {
+                        if !account::can_modify(track.stored.sync) {
+                            account::toast_needs_account(&track.stored.name, false);
+                            return;
+                        }
                         track.stored.name = name;
                         track.stored.updated_at_ms = js_sys::Date::now();
                         track.json_len = track.stored.to_json().len();
@@ -384,11 +455,22 @@ impl App {
             TrackAction::Delete(id) => {
                 state.row_mode = None;
                 state.card_confirm = false;
+                let Some(sync) = state.get(&id).map(|t| t.stored.sync) else {
+                    return;
+                };
+                if !account::can_modify(sync) || !account::can_delete(sync) {
+                    let name = state
+                        .get(&id)
+                        .map(|t| t.stored.name.clone())
+                        .unwrap_or_default();
+                    account::toast_needs_account(&name, true);
+                    return;
+                }
                 state.tracks.retain(|t| t.stored.id != id);
                 if state.selected.as_deref() == Some(id.as_str()) {
                     state.selected = None;
                 }
-                store::remove(id);
+                store::remove(id, sync);
                 state.ribbons_dirty = true;
             }
             TrackAction::CancelRow => {
@@ -464,7 +546,8 @@ impl App {
         let rows: Vec<TrackRow> = state
             .tracks
             .iter()
-            .map(|t| TrackRow {
+            .enumerate()
+            .map(|(index, t)| TrackRow {
                 id: t.stored.id.clone(),
                 name: t.stored.name.clone(),
                 color: t.stored.color.clone(),
@@ -473,9 +556,29 @@ impl App {
                 distance_m: t.draped.stats.distance_m,
                 ascent_m: t.draped.stats.ascent_m,
                 clipped: t.stored.clipped,
-                sync: t.stored.sync,
+                sync: account::display_sync(t.stored.sync, index),
             })
             .collect();
+        let count = |status: SyncStatus| {
+            state
+                .tracks
+                .iter()
+                .filter(|t| t.stored.sync == status)
+                .count()
+                + self
+                    .photo_state
+                    .photos
+                    .iter()
+                    .filter(|p| p.stored.sync == status)
+                    .count()
+        };
+        let local_tracks = state
+            .tracks
+            .iter()
+            .filter(|t| t.stored.sync == SyncStatus::Local)
+            .count();
+        let local_photos = count(SyncStatus::Local) - local_tracks;
+        let account = account::panel(local_photos, local_tracks, count(SyncStatus::SyncError));
         let bytes = state.tracks.iter().map(|t| t.json_len).sum();
         let active = state
             .row_mode
@@ -483,8 +586,10 @@ impl App {
             .map(|(id, mode)| (id.as_str(), *mode));
         let tabs = self.panel_tabs();
         let html = match tabs.active {
-            pyren3d_terrain::PanelTab::Tracks => panel_markup(&tabs, &rows, active, bytes),
-            pyren3d_terrain::PanelTab::Photos => self.photos_panel_html(&tabs),
+            pyren3d_terrain::PanelTab::Tracks => {
+                panel_markup(&tabs, &rows, active, bytes, &account)
+            }
+            pyren3d_terrain::PanelTab::Photos => self.photos_panel_html(&tabs, &account),
         };
         tracks::paint_panel(state.panel_open, &html);
         match state.selected_track() {
@@ -501,7 +606,7 @@ impl App {
                     stats: track.draped.stats,
                     clipped: s.clipped,
                     outside_m: s.outside_m,
-                    sync: s.sync,
+                    sync: account::display_sync(s.sync, 0),
                     duration_s: s.duration_s,
                     has_gpx_elevation: s.has_gpx_elevation,
                     visible: s.visible,

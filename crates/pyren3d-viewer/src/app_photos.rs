@@ -17,16 +17,17 @@ use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
     cluster_pins, ground_height, initial_placement, nearest_summit, occluded_by_ridge,
     photo_card_markup, photo_meta, photos_near, photos_panel_markup, place_from_ray, preview_lines,
-    screen_ray, summit_photos_markup, CameraMode, InitialPlacement, NearSummit, PanelTab,
-    PanelTabs, PhotoCardView, PhotoRow, PinInput, PlaceError, PlacedPoint, PlacementRequest,
-    PlacementSource, PoiKind, RowMode, StoredPhoto, BANNER_HINT, CLUSTER_RADIUS_PX, NEAR_SUMMIT_M,
-    PIN_LIFT_M,
+    screen_ray, summit_photos_markup, AccountPanel, CameraMode, InitialPlacement, NearSummit,
+    PanelTab, PanelTabs, PhotoCardView, PhotoRow, PinInput, PlaceError, PlacedPoint,
+    PlacementRequest, PlacementSource, PoiKind, RowMode, StoredPhoto, BANNER_HINT,
+    CLUSTER_RADIUS_PX, NEAR_SUMMIT_M, PIN_LIFT_M,
 };
 
 use super::{set_fly_state, viewpoint_for, App, FlightKind, SummitFlight};
 use crate::photos::{self, PhotoAction, PinPaint, ReadyPhoto};
 use crate::project::project_css;
-use crate::{overlay, photo_store, tracks};
+use crate::sync::{self, PhotoEvent};
+use crate::{account, overlay, photo_store, tracks};
 
 /// Occlusion tests per frame (each marches the ray to the pin).
 const OCCLUSION_BUDGET: usize = 40;
@@ -108,6 +109,7 @@ impl App {
     /// Once per frame, before the tracks.
     pub(super) fn photos_frame(&mut self, inv_view_proj: Mat4) {
         self.photo_state.inv_view_proj = inv_view_proj;
+        self.apply_photo_events();
         if let Some(list) = photos::take_loaded() {
             for stored in list {
                 if self.photo_state.get(&stored.id).is_none() {
@@ -186,6 +188,39 @@ impl App {
         }
     }
 
+    /// Changes made by the sync (pull, upload results, sign-out).
+    fn apply_photo_events(&mut self) {
+        for event in sync::take_photo_events() {
+            match event {
+                PhotoEvent::Upsert(stored) => {
+                    self.photo_state.photos.retain(|p| p.stored.id != stored.id);
+                    let photo = self.load_photo(stored);
+                    self.photo_state.photos.push(photo);
+                }
+                PhotoEvent::Status {
+                    id,
+                    sync,
+                    snapshot_ms,
+                    server_ms,
+                } => {
+                    if let Some(photo) = self.photo_state.get_mut(&id) {
+                        let current = snapshot_ms
+                            .is_none_or(|ms| (photo.stored.updated_at_ms - ms).abs() < 0.5);
+                        if current {
+                            photo.stored.sync = sync;
+                            if let Some(ms) = server_ms {
+                                photo.stored.updated_at_ms = ms;
+                            }
+                        }
+                    }
+                }
+                PhotoEvent::Remove(id) => self.drop_photo(&id),
+            }
+            self.photo_state.dirty = true;
+            self.photo_state.summit_sig = None;
+        }
+    }
+
     /// Photos that passed the checks: place them, store them, tell the user.
     fn import_ready(&mut self, ready: Vec<ReadyPhoto>) {
         let mut fly_to: Option<String> = None;
@@ -199,6 +234,8 @@ impl App {
                 batch,
             } = item;
             let now = js_sys::Date::now();
+            // Signed in and online: uploaded right after it is cached.
+            stored.sync = account::status_for_new_import();
             let note = match initial_placement(&exif, &self.layout.projection, &self.bounds) {
                 InitialPlacement::Placed { lon, lat, alt_m } => {
                     let near = self.near_osm(lon, lat);
@@ -356,6 +393,20 @@ impl App {
     fn delete_photo(&mut self, id: &str) {
         self.photo_state.row_mode = None;
         self.photo_state.card_confirm = false;
+        let Some(stored) = self.photo_state.get(id).map(|p| p.stored.clone()) else {
+            return;
+        };
+        if !account::can_modify(stored.sync) || !account::can_delete(stored.sync) {
+            account::toast_needs_account(&stored.file_name, true);
+            return;
+        }
+        self.drop_photo(id);
+        photo_store::remove(stored);
+    }
+
+    /// Takes a photo out of the page (card, placement, pin, thumbnail)
+    /// without touching storage.
+    fn drop_photo(&mut self, id: &str) {
         if self.photo_state.selected.as_deref() == Some(id) {
             self.open_photo(None);
         }
@@ -372,7 +423,6 @@ impl App {
             photos::revoke_url(&url);
         }
         self.photo_state.summit_sig = None;
-        photo_store::remove(id.to_string());
     }
 
     // -- placement ---------------------------------------------------------
@@ -439,6 +489,12 @@ impl App {
             self.photo_state.placing = None;
             return;
         };
+        if !account::can_modify(photo.stored.sync) {
+            let name = photo.stored.file_name.clone();
+            self.photo_state.placing = None;
+            account::toast_needs_account(&name, false);
+            return;
+        }
         photo.stored.set_position(
             point.lon,
             point.lat,
@@ -580,7 +636,7 @@ impl App {
         }
     }
 
-    pub(super) fn photos_panel_html(&self, tabs: &PanelTabs) -> String {
+    pub(super) fn photos_panel_html(&self, tabs: &PanelTabs, account: &AccountPanel) -> String {
         let state = &self.photo_state;
         let mut sorted: Vec<&LoadedPhoto> = state.photos.iter().collect();
         sorted.sort_by(|a, b| {
@@ -591,7 +647,8 @@ impl App {
         });
         let rows: Vec<PhotoRow> = sorted
             .iter()
-            .map(|p| {
+            .enumerate()
+            .map(|(index, p)| {
                 let s = &p.stored;
                 let near = s
                     .lon
@@ -610,7 +667,7 @@ impl App {
                     thumb_url: state.thumbs.get(&s.id).cloned(),
                     placed: s.is_placed(),
                     selected: state.selected.as_deref() == Some(s.id.as_str()),
-                    sync: s.sync,
+                    sync: account::display_sync(s.sync, index),
                 }
             })
             .collect();
@@ -623,7 +680,7 @@ impl App {
             .row_mode
             .as_ref()
             .map(|(id, mode)| (id.as_str(), *mode));
-        photos_panel_markup(tabs, &rows, active, bytes)
+        photos_panel_markup(tabs, &rows, active, bytes, account)
     }
 
     fn near_summit(&self, lon: f64, lat: f64) -> Option<NearSummit> {
@@ -689,7 +746,7 @@ impl App {
             width: s.width,
             height: s.height,
             size_bytes: s.size_bytes,
-            sync: s.sync,
+            sync: account::display_sync(s.sync, 0),
             confirm_delete: state.card_confirm,
         };
         photos::paint_card(Some((&s.id, &photo_card_markup(&view))));

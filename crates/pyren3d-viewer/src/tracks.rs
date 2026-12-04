@@ -153,6 +153,11 @@ fn wire_panel(document: &web_sys::Document) {
         };
         event.stop_propagation();
         let action = button.get_attribute("data-action").unwrap_or_default();
+        // The account row, the sync offer and the retry buttons.
+        if crate::account::panel_click(&action, &button) {
+            blur_after_click(&event);
+            return;
+        }
         // Tabs and the Photos tab belong to photos.
         if crate::photos::panel_click(&action, &button) {
             blur_after_click(&event);
@@ -539,7 +544,7 @@ pub fn pointer_on_track_ui(event: &web_sys::PointerEvent) -> bool {
         .target()
         .and_then(|target| target.dyn_into::<Element>().ok())
         .is_some_and(|el| {
-            el.closest("#traces-panel, #track-card, #traces-toggle, #toasts, #drop-zone")
+            el.closest("#traces-panel, #track-card, #traces-toggle, #toasts, #drop-zone, #auth-dialog, #service-banner")
                 .ok()
                 .flatten()
                 .is_some()

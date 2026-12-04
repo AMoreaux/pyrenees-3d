@@ -3,6 +3,7 @@
 //! clusters. Like `track_ui`, the viewer only mirrors these strings into the
 //! page and routes clicks by `data-action`.
 
+use crate::account_ui::{foot_markup, retry_button, AccountPanel};
 use crate::gpx::{format_megabytes, group_digits};
 use crate::peaks::format_metres;
 use crate::photo_store::{PlacementSource, SyncStatus};
@@ -74,8 +75,10 @@ pub fn photos_panel_markup(
     rows: &[PhotoRow],
     active: Option<(&str, RowMode)>,
     storage_bytes: usize,
+    account: &AccountPanel,
 ) -> String {
     let mut html = tabs_markup(tabs);
+    html.push_str(&account.top_html);
     html.push_str(
         r#"<button type="button" class="tp-import" data-action="ph-add">+ Ajouter des photos</button>"#,
     );
@@ -131,6 +134,7 @@ pub fn photos_panel_markup(
     if !foot.is_empty() {
         html.push_str(&format!(r#"<p class="tp-foot">{}</p>"#, esc(&foot)));
     }
+    html.push_str(&foot_markup(account));
     html
 }
 
@@ -164,24 +168,36 @@ fn photo_row_markup(row: &PhotoRow, mode: Option<RowMode>) -> String {
         "false"
     };
     let mut html = format!(
-        r#"<li class="{class}" data-photo="{id}">{thumb}<button type="button" class="tp-main" data-action="ph-open" title="{name}"><span class="tp-name">{name}</span><span class="tp-meta">{meta}</span></button>{place_button}<span class="tp-badge">{badge}</span><button type="button" class="tp-more" data-action="ph-menu" aria-haspopup="menu" aria-expanded="{expanded}" aria-label="Actions pour « {name} »">⋯</button>"#,
+        r#"<li class="{class}" data-photo="{id}">{thumb}<button type="button" class="tp-main" data-action="ph-open" title="{name}"><span class="tp-name">{name}</span><span class="tp-meta">{meta}</span></button>{place_button}{retry}{badge}<button type="button" class="tp-more" data-action="ph-menu" aria-haspopup="menu" aria-expanded="{expanded}" aria-label="Actions pour « {name} »">⋯</button>"#,
         meta = esc(&row.meta),
-        badge = row.sync.badge(),
+        badge = row.sync.badge_markup(),
+        retry = if row.sync == SyncStatus::SyncError {
+            retry_button()
+        } else {
+            ""
+        },
     );
     match mode {
         Some(RowMode::Menu) => html.push_str(&format!(
             r#"<div class="tp-menu" role="menu"><button type="button" role="menuitem" data-action="ph-place">{place_label}</button><button type="button" role="menuitem" class="is-danger" data-action="ph-delete">Supprimer</button></div>"#
         )),
-        Some(RowMode::ConfirmDelete) => html.push_str(&photo_confirm_markup(&row.name, "ph-")),
+        Some(RowMode::ConfirmDelete) => {
+            html.push_str(&photo_confirm_markup(&row.name, "ph-", row.sync))
+        }
         _ => {}
     }
     html.push_str("</li>");
     html
 }
 
-fn photo_confirm_markup(name: &str, prefix: &str) -> String {
+fn photo_confirm_markup(name: &str, prefix: &str, sync: SyncStatus) -> String {
+    let scope = if sync == SyncStatus::Local {
+        "Elle n’existe que dans ce navigateur."
+    } else {
+        "Elle sera aussi supprimée de votre espace en ligne."
+    };
     format!(
-        r#"<div class="tp-confirm" role="alertdialog" aria-label="Confirmer la suppression"><p>Supprimer définitivement « {} » ? Elle n’existe que dans ce navigateur.</p><button type="button" class="tp-danger" data-action="{prefix}delete-confirm">Supprimer</button><button type="button" class="tp-ghost" data-action="{prefix}delete-cancel">Annuler</button></div>"#,
+        r#"<div class="tp-confirm" role="alertdialog" aria-label="Confirmer la suppression"><p>Supprimer définitivement « {} » ? {scope}</p><button type="button" class="tp-danger" data-action="{prefix}delete-confirm">Supprimer</button><button type="button" class="tp-ghost" data-action="{prefix}delete-cancel">Annuler</button></div>"#,
         esc(name)
     )
 }
@@ -246,10 +262,7 @@ pub fn photo_card_markup(view: &PhotoCardView<'_>) -> String {
         esc(view.file_name)
     ));
     html.push_str(r#"<div class="tc-pills">"#);
-    html.push_str(&format!(
-        r#"<span class="tc-pill is-sync" title="Stockée dans ce navigateur, sans compte. Sur cet ordinateur seulement.">{}</span>"#,
-        view.sync.badge()
-    ));
+    html.push_str(&view.sync.pill_markup());
     if !view.placed {
         html.push_str(r#"<span class="tc-pill is-unplaced">Non placée</span>"#);
     }
@@ -302,7 +315,7 @@ pub fn photo_card_markup(view: &PhotoCardView<'_>) -> String {
         r#"<div class="tc-actions"><button type="button" class="pc-primary" data-action="move">{place}</button><button type="button" class="tc-ghost" data-action="delete">Supprimer</button></div>"#
     ));
     if view.confirm_delete {
-        html.push_str(&photo_confirm_markup(view.file_name, ""));
+        html.push_str(&photo_confirm_markup(view.file_name, "", view.sync));
     }
     html.push_str(r#"<p class="tc-hint">← → : photo précédente / suivante · Échap : fermer</p>"#);
     html
@@ -488,7 +501,13 @@ mod tests {
     #[test]
     fn the_photos_tab_lists_unplaced_first_and_offers_placing() {
         let rows = [row("a", true), row("b", false)];
-        let html = photos_panel_markup(&tabs(PanelTab::Photos), &rows, None, 4_000_000);
+        let html = photos_panel_markup(
+            &tabs(PanelTab::Photos),
+            &rows,
+            None,
+            4_000_000,
+            &AccountPanel::none(),
+        );
         assert!(html.contains("+ Ajouter des photos"));
         let unplaced_at = html.find("Non placées (1)").expect("unplaced section");
         let placed_at = html.find("Placées (1)").expect("placed section");
@@ -499,7 +518,9 @@ mod tests {
             "{html}"
         );
         assert!(html.contains("n’apparaissent pas sur le relief"));
-        assert!(html.contains(r#"<span class="tp-badge">Local</span>"#));
+        assert!(html.contains(
+            r#"<span class="tp-badge is-local" title="Sur cet ordinateur seulement">Local</span>"#
+        ));
     }
 
     #[test]
@@ -509,7 +530,7 @@ mod tests {
             photos: 0,
             ..tabs(PanelTab::Photos)
         };
-        let html = photos_panel_markup(&empty, &[], None, 0);
+        let html = photos_panel_markup(&empty, &[], None, 0, &AccountPanel::none());
         assert!(html.contains("Aucune photo."));
         assert!(!html.contains("tp-list"));
     }
@@ -522,6 +543,7 @@ mod tests {
             &rows,
             Some(("a", RowMode::Menu)),
             0,
+            &AccountPanel::none(),
         );
         assert!(menu.contains(">Déplacer</button>"));
         assert!(menu.contains(r#"data-action="ph-delete""#));
@@ -530,6 +552,7 @@ mod tests {
             &rows,
             Some(("a", RowMode::ConfirmDelete)),
             0,
+            &AccountPanel::none(),
         );
         assert!(confirm.contains("Supprimer définitivement « IMG_a.jpg » ?"));
         assert!(confirm.contains(r#"data-action="ph-delete-confirm""#));
@@ -539,7 +562,13 @@ mod tests {
     fn names_are_escaped() {
         let mut r = row("x", true);
         r.name = "<b>\"a\"</b>.jpg".into();
-        let html = photos_panel_markup(&tabs(PanelTab::Photos), &[r], None, 0);
+        let html = photos_panel_markup(
+            &tabs(PanelTab::Photos),
+            &[r],
+            None,
+            0,
+            &AccountPanel::none(),
+        );
         assert!(!html.contains("<b>"));
         assert!(html.contains("&lt;b&gt;&quot;a&quot;"));
     }
@@ -572,7 +601,7 @@ mod tests {
     #[test]
     fn the_photo_card_shows_source_altitude_date_summit_and_badge() {
         let html = photo_card_markup(&card());
-        assert!(html.contains(r#"<span class="tc-pill is-sync""#));
+        assert!(html.contains(r#"<span class="tc-pill is-sync is-local""#));
         assert!(html.contains(">Local</span>"));
         assert!(html.contains("GPS EXIF · 42,6325° N 0,6575° E"), "{html}");
         assert!(html.contains("3\u{202f}402\u{202f}m (EXIF)"), "{html}");
