@@ -937,6 +937,11 @@ impl App {
                 ..self.camera
             },
         };
+        // Into the map: the transition ends near the tiles, under the cap.
+        let to = match target {
+            CameraMode::Map => self.map_entry_camera(to),
+            _ => to,
+        };
         let duration = match (from_mode, target) {
             (_, CameraMode::Ground) => LANDING_S,
             (CameraMode::Ground, _) => TAKE_OFF_S,
