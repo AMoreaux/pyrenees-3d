@@ -41,6 +41,8 @@ use crate::tracks::{self, TrackAction};
 mod app_account;
 #[path = "app_map.rs"]
 mod app_map;
+#[path = "app_ortho.rs"]
+mod app_ortho;
 #[path = "app_photos.rs"]
 mod app_photos;
 #[path = "app_relief.rs"]
@@ -207,6 +209,7 @@ async fn boot() -> Result<(), String> {
         overlay::sync_mode(CameraMode::Map);
         app_map::wire(&document);
         relief::wire(&document, relief_state.level);
+        crate::ortho::wire(&document);
         tracks::wire(&document);
         account::wire(&document);
         if let Err(err) = storage {
@@ -708,9 +711,10 @@ impl App {
         self.place_track_markers(view_proj);
         self.place_photo_pins(view_proj);
         let ring = self.selection_ring();
-        let meshes: Vec<&GpuMesh> = selected
+        self.ortho_frame(&selected, view_proj, dt);
+        let meshes: Vec<(TileId, &GpuMesh)> = selected
             .iter()
-            .filter_map(|id| self.meshes.get(id))
+            .filter_map(|id| self.meshes.get(id).map(|mesh| (*id, mesh)))
             .collect();
         if self.gpu.render(
             view_proj,

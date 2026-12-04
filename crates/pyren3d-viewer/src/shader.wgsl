@@ -10,6 +10,7 @@ struct Frame {
     params: vec4<f32>,
     // Selected summit: x east, z north, radius in metres, 1 when a summit is selected.
     pad0: vec4<f32>,
+    // x: share of the orthophoto (« Habillage », animated), 0..1.
     pad1: vec4<f32>,
     pad2: vec4<f32>,
     pad3: vec4<f32>,
@@ -73,8 +74,90 @@ fn vs_terrain(in: TerrainIn) -> TerrainOut {
     return out;
 }
 
+// PNOA orthophotos (US-17). Each drawn terrain tile binds a grid of up to
+// 6×6 WMTS tiles (layers of one texture array) and the constants that map its
+// world position to WMTS pixels. See `pyren3d_terrain::ortho`.
+
+struct OrthoTile {
+    // sx (WMTS px per metre east), c1, c2, c3 (cubic in metres north).
+    proj: vec4<f32>,
+    // Reference world x, z and its WMTS pixel relative to the grid corner.
+    origin: vec4<f32>,
+    // cols, rows, zoom, 1 when enabled.
+    grid: vec4<f32>,
+    // layer (-1 none), dz, source origin x, y in grid pixels.
+    primary: array<vec4<f32>, 36>,
+    fallback: array<vec4<f32>, 36>,
+    fade: array<vec4<f32>, 9>,
+}
+
+@group(1) @binding(0)
+var<uniform> ortho: OrthoTile;
+@group(1) @binding(1)
+var ortho_tex: texture_2d_array<f32>;
+@group(1) @binding(2)
+var ortho_sampler: sampler;
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    let low = c / 12.92;
+    let high = pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+    return select(high, low, c <= vec3<f32>(0.04045));
+}
+
+// Linear colour and coverage of one cell source at grid pixel `p`.
+fn ortho_source(cell: vec4<f32>, p: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {
+    if (cell.x < 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let span = 256.0 * exp2(cell.y);
+    let uv = (p - cell.zw) / span;
+    let texel = textureSampleGrad(ortho_tex, ortho_sampler, uv, i32(cell.x + 0.5), ddx / span, ddy / span);
+    return vec4<f32>(srgb_to_linear(texel.rgb), texel.a);
+}
+
+// Photo colour (linear) and weight: coverage times the fade-in.
+fn ortho_photo(world: vec3<f32>) -> vec4<f32> {
+    let d = world.xz - ortho.origin.xy;
+    let p = vec2<f32>(
+        ortho.origin.z + d.x * ortho.proj.x,
+        ortho.origin.w + d.y * (ortho.proj.y + d.y * (ortho.proj.z + d.y * ortho.proj.w)),
+    );
+    // Gradients of the continuous grid position: no seam at cell borders.
+    let ddx = dpdx(p);
+    let ddy = dpdy(p);
+    if (ortho.grid.w < 0.5) {
+        return vec4<f32>(0.0);
+    }
+    let cols = i32(ortho.grid.x);
+    let rows = i32(ortho.grid.y);
+    let cx = clamp(i32(floor(p.x / 256.0)), 0, cols - 1);
+    let cy = clamp(i32(floor(p.y / 256.0)), 0, rows - 1);
+    let index = cy * cols + cx;
+    let primary = ortho.primary[index];
+    if (primary.x < 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let top = ortho_source(primary, p, ddx, ddy);
+    let start = ortho.fade[index / 4][index % 4];
+    let now = frame.params.x;
+    // The frame clock wraps hourly: a start in the future means long ago.
+    var t = clamp((now - start) / 0.3, 0.0, 1.0);
+    if (now < start) {
+        t = 1.0;
+    }
+    if (t >= 1.0) {
+        return top;
+    }
+    let under = ortho_source(ortho.fallback[index], p, ddx, ddy);
+    // Weighted by coverage, so a fade from nothing does not darken.
+    let a = mix(under.a, top.a, t);
+    let rgb = (under.rgb * under.a * (1.0 - t) + top.rgb * top.a * t) / max(a, 1.0e-4);
+    return vec4<f32>(rgb, a);
+}
+
 @fragment
 fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
+    let photo = ortho_photo(in.world);
     var n = normalize(in.normal);
     let view_dir = normalize(frame.camera_pos.xyz - in.world);
     if (dot(n, view_dir) < 0.0) {
@@ -112,7 +195,18 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let wrap = clamp((dot(n, sun) + 0.3) / 1.3, 0.0, 1.0);
     let ambient = vec3<f32>(0.27, 0.31, 0.38) * 0.55
         + vec3<f32>(0.42, 0.39, 0.35) * 0.22 * clamp(n.y, 0.0, 1.0);
-    var lit = color * (ambient + vec3<f32>(1.0, 0.93, 0.82) * wrap);
+    let light = ambient + vec3<f32>(1.0, 0.93, 0.82) * wrap;
+    var lit = color * light;
+
+    // Orthophoto over the relief shading. The photo has its own shadows; a
+    // light hillshade relative to flat ground keeps the 3D shape readable.
+    let flat_wrap = clamp((sun.y + 0.3) / 1.3, 0.0, 1.0);
+    let flat_light = vec3<f32>(0.27, 0.31, 0.38) * 0.55 + vec3<f32>(0.42, 0.39, 0.35) * 0.22
+        + vec3<f32>(1.0, 0.93, 0.82) * flat_wrap;
+    let shade = clamp(dot(light, vec3<f32>(0.333)) / dot(flat_light, vec3<f32>(0.333)), 0.45, 1.5);
+    let photo_lit = photo.rgb * mix(1.0, shade, 0.35);
+    let k = clamp(frame.pad1.x * photo.a, 0.0, 1.0);
+    lit = mix(lit, photo_lit, k);
 
     let radial = length(vec2<f32>(in.world.x - frame.pad0.x, in.world.z - frame.pad0.y));
     let ring = (1.0 - smoothstep(0.0, 18.0, abs(radial - frame.pad0.z))) * frame.pad0.w;

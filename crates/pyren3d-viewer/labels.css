@@ -210,3 +210,30 @@
 
 /* The open card already shows both altitudes. Keep the selected pill readable. */
 .row.selected .tip { display: none; }
+
+/* US-17: over the PNOA orthophotos the halo grows to 4 px (#0B1018); over
+   the relief shading it stays the 3 px one above. `ortho.rs` toggles
+   `is-ortho` on #labels and #leaders. The ID outranks `.peak:hover .row`
+   and `.row.selected`, so their "no shadow" states are restated. */
+#labels.is-ortho .row {
+  text-shadow:
+    0 0 4px #0b1018,
+    0 0 4px #0b1018,
+    2px 0 0 #0b1018,
+    -2px 0 0 #0b1018,
+    0 2px 0 #0b1018,
+    0 -2px 0 #0b1018,
+    1px 1px 0 #0b1018,
+    -1px -1px 0 #0b1018,
+    1px -1px 0 #0b1018,
+    -1px 1px 0 #0b1018;
+}
+
+#labels.is-ortho .peak:hover .row,
+#labels.is-ortho .row.selected {
+  text-shadow: none;
+}
+
+#leaders.is-ortho {
+  filter: drop-shadow(0 0 1px #0b1018) drop-shadow(0 0 1px #0b1018);
+}
