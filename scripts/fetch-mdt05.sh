@@ -7,8 +7,10 @@
 #   scripts/fetch-mdt05.sh --tile       fetch, then run `pyren3d-dem detail`
 #
 # The WCS rejects a raster wider or taller than 4096 px, so the box is cut into
-# overlapping strips (`pyren3d-dem wcs-plan` lists them). `pyren3d-dem detail`
-# joins them. Levels 0 to 4 must already exist: run `pyren3d-dem tile` first.
+# overlapping strips (`pyren3d-dem wcs-plan` lists them). Requests are snapped
+# to the native MDT05 grid (1/22 200°) so neighbouring strips share pixel
+# edges and `pyren3d-dem detail` can join them. Levels 0 to 4 must already
+# exist: run `pyren3d-dem tile` first.
 #
 # Not used by scripts/vercel-build.sh.
 #
