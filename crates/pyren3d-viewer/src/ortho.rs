@@ -1,5 +1,5 @@
 //! « Habillage » (US-17): Photo / Mélange / Relief, the share slider,
-//! `localStorage`, the PNOA credit, and the `window` hooks
+//! `localStorage`, the PNOA and IGN France credits, and the `window` hooks
 //! `pyren3dSetHabillage(mode, mix?)`, `pyren3dHabillage()` and
 //! `pyren3dOrthoInfo()`.
 //!
@@ -10,7 +10,8 @@
 use std::cell::{Cell, RefCell};
 
 use pyren3d_terrain::{
-    initial_habillage, Habillage, ATTRIBUTION_PNOA, DEFAULT_MIX_PERCENT, HABILLAGE_STORAGE_KEY,
+    initial_habillage, Habillage, ATTRIBUTION_IGN_FR, ATTRIBUTION_PNOA, DEFAULT_MIX_PERCENT,
+    HABILLAGE_STORAGE_KEY,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -25,6 +26,7 @@ thread_local! {
     static REQUEST: Cell<Option<Habillage>> = const { Cell::new(None) };
     static INFO_JSON: RefCell<String> = RefCell::new(String::from("{}"));
     static CREDIT: Cell<Option<bool>> = const { Cell::new(None) };
+    static FR_CREDIT: Cell<Option<bool>> = const { Cell::new(None) };
     static HALO: Cell<Option<bool>> = const { Cell::new(None) };
     static STACK_PX: Cell<i32> = const { Cell::new(0) };
 }
@@ -252,6 +254,24 @@ pub fn sync_credit(visible: bool) {
     CREDIT.with(|c| c.set(Some(visible)));
     if el.text_content().as_deref() != Some(ATTRIBUTION_PNOA) {
         el.set_text_content(Some(ATTRIBUTION_PNOA));
+    }
+    set_hidden(&el, !visible);
+}
+
+/// Shows the IGN France credit while a French photo contributes (US-17b).
+pub fn sync_french_credit(visible: bool) {
+    if FR_CREDIT.with(Cell::get) == Some(visible) {
+        return;
+    }
+    let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("credit-ign-fr"))
+    else {
+        return;
+    };
+    FR_CREDIT.with(|c| c.set(Some(visible)));
+    if el.text_content().as_deref() != Some(ATTRIBUTION_IGN_FR) {
+        el.set_text_content(Some(ATTRIBUTION_IGN_FR));
     }
     set_hidden(&el, !visible);
 }

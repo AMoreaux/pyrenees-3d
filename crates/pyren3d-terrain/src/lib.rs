@@ -17,6 +17,7 @@ mod map_camera;
 mod mesh;
 mod occlusion;
 mod ortho;
+mod ortho_fr;
 mod peaks;
 mod photo_store;
 mod photo_ui;
@@ -104,6 +105,11 @@ pub use ortho::{
     HABILLAGE_STORAGE_KEY, MAX_CELLS, MAX_GRID, MAX_ZOOM, MIN_ZOOM, TILE_PX, WMTS_ENDPOINT,
     WMTS_LAYER, WMTS_MATRIX_SET,
 };
+pub use ortho_fr::{
+    blend_pixel, border_weights, composite_sources, detect_french_coverage, french_credit_visible,
+    french_url, needs_french, CompositeReport, FrenchResponse, ATTRIBUTION_IGN_FR,
+    FRENCH_FETCH_MIN_LAT_DEG, FR_WMTS_ENDPOINT, FR_WMTS_LAYER, FR_WMTS_MATRIX_SET, FR_WMTS_STYLE,
+};
 pub use peaks::{
     format_metres, peaks_from_geojson, peaks_from_overpass, peaks_to_geojson, tier_of, Peak, Tier,
 };
@@ -137,7 +143,10 @@ pub use relief::{
     relief_detail, step_down, stored_value, FrameGovernor, GpuClass, ReliefDetail,
     CONSERVATIVE_LEVEL, RELIEF_LEVELS, RELIEF_STORAGE_KEY, SLOW_FRAME_MS,
 };
-pub use search::{fold_name, search_peaks, SEARCH_LIMIT};
+pub use search::{
+    compass_fr, distance_direction, fold_name, format_place_distance, no_results_markup,
+    search_peaks, summit_hit_detail, CATALOGUE_SUMMITS, SEARCH_LIMIT,
+};
 pub use sun::{
     civil_from_days, days_from_civil, dst_end_utc_ms, dst_start_utc_ms, flat_light,
     format_hour_minute, format_hours, hour_sun, light_for, lighting, madrid_offset_hours,

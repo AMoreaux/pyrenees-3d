@@ -469,7 +469,8 @@ pub fn refuge_marker_markup(refuge: &Refuge) -> String {
 }
 
 /// A search result row for a refuge (same `hit` classes as the summits).
-pub fn refuge_hit_markup(refuge: &Refuge, active: bool) -> String {
+/// `place` (distance and direction, e.g. `8,2 km S`) follows the kind.
+pub fn refuge_hit_markup(refuge: &Refuge, active: bool, place: &str) -> String {
     let active = if active { " is-active" } else { "" };
     let altitude = refuge
         .altitude_text()
@@ -487,7 +488,11 @@ pub fn refuge_hit_markup(refuge: &Refuge, active: bool) -> String {
         icon = refuge.kind.icon_svg(),
         name = esc(&refuge.name),
         altitude = altitude,
-        kind = esc(refuge.kind.label()),
+        kind = if place.is_empty() {
+            esc(refuge.kind.label())
+        } else {
+            esc(&format!("{} · {place}", refuge.kind.label()))
+        },
     )
 }
 
@@ -819,7 +824,7 @@ mod tests {
         assert!(html.contains("&lt;script&gt;"), "{html}");
         assert!(!html.contains("<script>"), "{html}");
         assert!(!html.contains("<b>"), "{html}");
-        let row = refuge_hit_markup(&refuge, true);
+        let row = refuge_hit_markup(&refuge, true, "");
         assert!(row.contains("Refuge &lt;b&gt;"), "{row}");
         assert!(row.contains("is-active"), "{row}");
         let marker = refuge_marker_markup(&refuge);
@@ -829,14 +834,14 @@ mod tests {
     #[test]
     fn search_rows_carry_glyph_name_type_and_altitude() {
         let list = sample();
-        let row = refuge_hit_markup(&list[0], false);
+        let row = refuge_hit_markup(&list[0], false, "");
         assert!(row.contains(r#"data-refuge="way/220270171""#), "{row}");
         assert!(row.contains("<svg"), "{row}");
         assert!(row.contains("Refuge gardé"), "{row}");
         assert!(row.contains("2\u{202f}138\u{202f}m"), "{row}");
         assert!(!row.contains("is-active"), "{row}");
-        let vall = refuge_hit_markup(&list[2], false);
-        assert!(vall.contains("Cabane non gardée"), "{vall}");
+        let vall = refuge_hit_markup(&list[2], false, "2,4 km NE");
+        assert!(vall.contains("Cabane non gardée · 2,4 km NE"), "{vall}");
         assert!(!vall.contains("hit-alt"), "{vall}");
     }
 

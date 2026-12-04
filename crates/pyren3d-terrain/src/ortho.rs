@@ -718,14 +718,32 @@ pub fn detect_coverage(rgba: &mut [u8], width: usize, height: usize) -> Coverage
         mean_coverage: 1.0,
         has_photo: true,
     };
-    if nodata_blocks == 0 {
+    write_coverage(rgba, width, height, &mask, &mut report);
+    report
+}
+
+/// Writes the coverage of a block mask (`true`: no data) into the alpha
+/// channel: 0 inside the mask, a ramp over `FEATHER_PX` on the photo side,
+/// 255 beyond. Fills `mean_coverage` and `has_photo`.
+pub(crate) fn write_coverage(
+    rgba: &mut [u8],
+    width: usize,
+    height: usize,
+    mask: &[bool],
+    report: &mut CoverageReport,
+) {
+    let bw = width / BLOCK_PX;
+    let bh = height / BLOCK_PX;
+    report.mean_coverage = 1.0;
+    report.has_photo = true;
+    if !mask.iter().any(|&m| m) {
         for px in rgba.chunks_exact_mut(4).take(width * height) {
             px[3] = 255;
         }
-        return report;
+        return;
     }
     // Block-level coverage: distance from the mask, in pixels, as a ramp.
-    let distance = chamfer_distance(&mask, bw, bh);
+    let distance = chamfer_distance(mask, bw, bh);
     let coverage: Vec<f32> = distance
         .iter()
         .map(|&d| ((d * BLOCK_PX as f32 - 0.5 * BLOCK_PX as f32) / FEATHER_PX).clamp(0.0, 1.0))
@@ -760,12 +778,11 @@ pub fn detect_coverage(rgba: &mut [u8], width: usize, height: usize) -> Coverage
     }
     report.mean_coverage = (total / (255.0 * (width * height) as f64)) as f32;
     report.has_photo = any;
-    report
 }
 
 /// Connected groups (4-neighbours) of `set`, with whether each touches the
 /// tile edge.
-fn components(set: &[bool], bw: usize, bh: usize) -> Vec<(Vec<usize>, bool)> {
+pub(crate) fn components(set: &[bool], bw: usize, bh: usize) -> Vec<(Vec<usize>, bool)> {
     let mut seen = vec![false; set.len()];
     let mut stack = Vec::new();
     let mut out = Vec::new();
@@ -841,7 +858,7 @@ fn fill_small_holes(mask: &mut [bool], bw: usize, bh: usize) {
     }
 }
 
-fn dilate(mask: &[bool], bw: usize, bh: usize) -> Vec<bool> {
+pub(crate) fn dilate(mask: &[bool], bw: usize, bh: usize) -> Vec<bool> {
     let mut out = mask.to_vec();
     for y in 0..bh {
         for x in 0..bw {

@@ -753,6 +753,11 @@ impl App {
         self.account_frame();
         let hover = overlay::hover();
         self.place_labels(view_proj, hover);
+        overlay::sync_search_eye(
+            self.camera.position.x,
+            self.camera.position.z,
+            &self.layout.projection,
+        );
         self.place_track_markers(view_proj);
         self.trails_frame(view_proj);
         self.refuges_frame(view_proj);

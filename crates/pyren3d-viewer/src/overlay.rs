@@ -7,8 +7,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use pyren3d_terrain::{
-    altitude_tooltip, card_markup, is_text_entry, peak_card, refuge_hit_markup, search_places,
-    CameraMode, LabelMode, LeaderStyle, Peak, PlaceHit, PlacedLabel, Refuge,
+    altitude_tooltip, card_markup, distance_direction, is_text_entry, no_results_markup, peak_card,
+    refuge_hit_markup, search_places, summit_hit_detail, CameraMode, LabelMode, LeaderStyle,
+    LocalProjection, Peak, PlaceHit, PlacedLabel, Refuge,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -32,7 +33,16 @@ thread_local! {
     static SEARCH_HL: Cell<usize> = const { Cell::new(0) };
     static MODE_REQUEST: Cell<Option<CameraMode>> = const { Cell::new(None) };
     static HUD_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
+    /// Camera eye (local X east, Z north) and the projection, for the
+    /// distance and direction of the search rows.
+    static SEARCH_EYE: RefCell<Option<(f64, f64, LocalProjection)>> = const { RefCell::new(None) };
+    /// Eye the open list was last painted for, and what was painted.
+    static SEARCH_PAINTED_EYE: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
+    static SEARCH_HTML: RefCell<String> = const { RefCell::new(String::new()) };
 }
+
+/// Eye moves below this, metres, never repaint the open result list.
+const SEARCH_EYE_STEP_M: f64 = 5.0;
 
 pub fn selected_json() -> String {
     SELECTED_JSON.with(|slot| slot.borrow().clone())
@@ -185,6 +195,48 @@ pub fn wire_search(document: &Document, peaks: &[Peak]) {
 /// The refuges the search field also finds (US-20), once loaded.
 pub fn set_search_refuges(refuges: &[Refuge]) {
     SEARCH_REFUGES.with(|slot| *slot.borrow_mut() = refuges.to_vec());
+}
+
+/// Once per frame: keeps the distance and direction of the open result list
+/// current. Repaints only when the eye moved and the rows' text changed.
+pub fn sync_search_eye(eye_x: f32, eye_z: f32, projection: &LocalProjection) {
+    let eye = (f64::from(eye_x), f64::from(eye_z));
+    SEARCH_EYE.with(|slot| *slot.borrow_mut() = Some((eye.0, eye.1, *projection)));
+    let moved = SEARCH_PAINTED_EYE
+        .with(Cell::get)
+        .is_none_or(|(x, z)| (eye.0 - x).hypot(eye.1 - z) >= SEARCH_EYE_STEP_M);
+    if !moved {
+        return;
+    }
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Some(list) = document.get_element_by_id("summit-results") else {
+        return;
+    };
+    let Some(input) = summit_input(&document) else {
+        return;
+    };
+    SEARCH_PAINTED_EYE.with(|cell| cell.set(Some(eye)));
+    if list.has_attribute("hidden") {
+        return;
+    }
+    if let Some(html) = search_html(&input.value()) {
+        if SEARCH_HTML.with(|slot| *slot.borrow() != html) {
+            list.set_inner_html(&html);
+            SEARCH_HTML.with(|slot| *slot.borrow_mut() = html);
+        }
+    }
+}
+
+/// `8,2 km S` from the camera eye, or nothing before the first frame.
+fn place_text(lon: f64, lat: f64) -> String {
+    SEARCH_EYE.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|(x, z, projection)| distance_direction((*x, *z), projection.to_local(lon, lat)))
+            .unwrap_or_default()
+    })
 }
 
 /// Summits and refuges matching `query`, in the order of the list.
@@ -598,14 +650,8 @@ fn paint_search() {
         return;
     };
     let query = input.value();
-    let html = with_hits(&query, |hits| {
-        if hits.is_empty() {
-            return None;
-        }
-        let highlight = SEARCH_HL.with(|cell| cell.get().min(hits.len() - 1));
-        SEARCH_HL.with(|cell| cell.set(highlight));
-        Some(hits_html(hits, highlight))
-    });
+    let html = search_html(&query);
+    let any = with_hits(&query, |hits| !hits.is_empty());
     match html {
         None => {
             list.set_inner_html("");
@@ -615,9 +661,23 @@ fn paint_search() {
         Some(html) => {
             list.set_inner_html(&html);
             let _ = list.remove_attribute("hidden");
-            let _ = input.set_attribute("aria-expanded", "true");
+            let _ = input.set_attribute("aria-expanded", if any { "true" } else { "false" });
+            SEARCH_HTML.with(|slot| *slot.borrow_mut() = html);
         }
     }
+}
+
+/// The rows for `query`; the empty-state sentence when a non-empty query
+/// matches nothing; `None` for an empty query (the list hides).
+fn search_html(query: &str) -> Option<String> {
+    with_hits(query, |hits| {
+        if hits.is_empty() {
+            return (!query.trim().is_empty()).then(|| no_results_markup(query));
+        }
+        let highlight = SEARCH_HL.with(|cell| cell.get().min(hits.len() - 1));
+        SEARCH_HL.with(|cell| cell.set(highlight));
+        Some(hits_html(hits, highlight))
+    })
 }
 
 fn hits_html(hits: &[PlaceHit<'_>], highlight: usize) -> String {
@@ -626,7 +686,8 @@ fn hits_html(hits: &[PlaceHit<'_>], highlight: usize) -> String {
         let peak = match hit {
             PlaceHit::Peak(peak) => peak,
             PlaceHit::Refuge(refuge) => {
-                html.push_str(&refuge_hit_markup(refuge, index == highlight));
+                let place = place_text(refuge.lon, refuge.lat);
+                html.push_str(&refuge_hit_markup(refuge, index == highlight, &place));
                 continue;
             }
         };
@@ -635,11 +696,12 @@ fn hits_html(hits: &[PlaceHit<'_>], highlight: usize) -> String {
             .format_altitude()
             .map(|text| format!(r#"<span class="hit-alt">{}</span>"#, esc(&text)))
             .unwrap_or_default();
-        let local = peak
-            .name_local
-            .as_ref()
-            .map(|name| format!(r#"<span class="hit-local">{}</span>"#, esc(name)))
-            .unwrap_or_default();
+        let detail = summit_hit_detail(peak.name_local.as_deref(), &place_text(peak.lon, peak.lat));
+        let local = if detail.is_empty() {
+            String::new()
+        } else {
+            format!(r#"<span class="hit-local">{}</span>"#, esc(&detail))
+        };
         html.push_str(&format!(
             r#"<li role="presentation"><button type="button" role="option" class="hit{active}" data-id="{id}"><span class="hit-name">{name}</span>{altitude}{local}</button></li>"#,
             id = peak.id,

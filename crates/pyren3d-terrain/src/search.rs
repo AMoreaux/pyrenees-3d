@@ -74,10 +74,143 @@ pub(crate) fn word_prefix(folded: &str, query: &str) -> bool {
         .any(|word| word.starts_with(query))
 }
 
+/// Summits in the catalogue, as the design's empty-state sentence says.
+pub const CATALOGUE_SUMMITS: usize = 15;
+
+/// 8-point French compass bearing of a horizontal offset (X east, Z north):
+/// `N, NE, E, SE, S, SO, O, NO`.
+pub fn compass_fr(east_m: f64, north_m: f64) -> &'static str {
+    const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
+    let bearing = east_m.atan2(north_m).to_degrees().rem_euclid(360.0);
+    POINTS[((bearing / 45.0).round() as usize) % 8]
+}
+
+/// `850 m` under a kilometre (rounded to 10 m), else `8,2 km`.
+pub fn format_place_distance(metres: f64) -> String {
+    let tens = (metres.max(0.0) / 10.0).round() * 10.0;
+    if tens < 1_000.0 {
+        format!("{tens:.0} m")
+    } else {
+        crate::labels::format_distance_km(metres as f32)
+    }
+}
+
+/// `8,2 km S`: horizontal distance and direction from the camera eye to a
+/// place, both in the local frame (X east, Z north). No direction when the
+/// eye is right above it.
+pub fn distance_direction(eye: (f64, f64), place: (f64, f64)) -> String {
+    let (east, north) = (place.0 - eye.0, place.1 - eye.1);
+    let distance = east.hypot(north);
+    let text = format_place_distance(distance);
+    if distance < 5.0 {
+        text
+    } else {
+        format!("{text} {}", compass_fr(east, north))
+    }
+}
+
+/// Second line of a summit row: the local name, then the distance and
+/// direction, joined by ` · `. Either may be missing.
+pub fn summit_hit_detail(local: Option<&str>, place: &str) -> String {
+    match (local.filter(|l| !l.is_empty()), place.is_empty()) {
+        (Some(local), false) => format!("{local} · {place}"),
+        (Some(local), true) => local.to_string(),
+        (None, _) => place.to_string(),
+    }
+}
+
+/// The results panel when nothing matches a non-empty query.
+pub fn no_results_markup(query: &str) -> String {
+    format!(
+        concat!(
+            r#"<li class="hit-empty" role="option" aria-disabled="true">"#,
+            "Aucun sommet ne correspond à «\u{a0}{query}\u{a0}». ",
+            "Le catalogue compte {count} sommets. ",
+            "Essayez\u{a0}: Aneto, Maladeta, Mulleres.</li>"
+        ),
+        query = escape_html(query.trim()),
+        count = CATALOGUE_SUMMITS,
+    )
+}
+
+fn escape_html(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::peaks::{peaks_from_geojson, Peak, Tier};
+
+    #[test]
+    fn compass_points_follow_the_bearing() {
+        let cases = [
+            ((0.0, 1.0), "N"),
+            ((1.0, 1.0), "NE"),
+            ((1.0, 0.0), "E"),
+            ((1.0, -1.0), "SE"),
+            ((0.0, -1.0), "S"),
+            ((-1.0, -1.0), "SO"),
+            ((-1.0, 0.0), "O"),
+            ((-1.0, 1.0), "NO"),
+            // Sector edges: 22° is still N, 23° is NE, 350° is N.
+            ((22f64.to_radians().sin(), 22f64.to_radians().cos()), "N"),
+            ((23f64.to_radians().sin(), 23f64.to_radians().cos()), "NE"),
+            ((350f64.to_radians().sin(), 350f64.to_radians().cos()), "N"),
+        ];
+        for ((east, north), expected) in cases {
+            assert_eq!(compass_fr(east, north), expected, "{east} {north}");
+        }
+    }
+
+    #[test]
+    fn distances_use_a_french_comma_or_metres() {
+        assert_eq!(format_place_distance(8_240.0), "8,2 km");
+        assert_eq!(format_place_distance(12_960.0), "13,0 km");
+        assert_eq!(format_place_distance(1_000.0), "1,0 km");
+        assert_eq!(format_place_distance(996.0), "1,0 km");
+        assert_eq!(format_place_distance(994.0), "990 m");
+        assert_eq!(format_place_distance(847.0), "850 m");
+        assert_eq!(format_place_distance(3.0), "0 m");
+        // Camera at the origin, summit 8,2 km south.
+        assert_eq!(distance_direction((0.0, 0.0), (0.0, -8_200.0)), "8,2 km S");
+        assert_eq!(
+            distance_direction((100.0, 100.0), (700.0, 100.0)),
+            "600 m E"
+        );
+        assert_eq!(distance_direction((5.0, 5.0), (6.0, 5.0)), "0 m");
+        assert_eq!(
+            summit_hit_detail(Some("Tuca d'el Mich"), "8,2 km S"),
+            "Tuca d'el Mich · 8,2 km S"
+        );
+        assert_eq!(summit_hit_detail(None, "8,2 km S"), "8,2 km S");
+        assert_eq!(summit_hit_detail(Some("Tuca"), ""), "Tuca");
+    }
+
+    #[test]
+    fn empty_state_quotes_the_escaped_query() {
+        let html = no_results_markup("  xyz  ");
+        assert!(html.contains("Aucun sommet ne correspond à «\u{a0}xyz\u{a0}»."));
+        assert!(html.contains("Le catalogue compte 15 sommets."));
+        assert!(html.contains("Essayez\u{a0}: Aneto, Maladeta, Mulleres."));
+        let html = no_results_markup(r#"<b>"&'"#);
+        assert!(
+            html.contains("«\u{a0}&lt;b&gt;&quot;&amp;&#39;\u{a0}»"),
+            "{html}"
+        );
+        assert!(!html.contains("<b>"));
+    }
 
     fn peak(name_es: &str, local: Option<&str>, uiaa: f64) -> Peak {
         Peak {
