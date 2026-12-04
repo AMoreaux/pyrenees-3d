@@ -67,7 +67,7 @@ fn rank(hit: &Folded<'_>, query: &str) -> (u8, u8, i64, u64) {
     (bucket, catalog, altitude, hit.peak.id)
 }
 
-fn word_prefix(folded: &str, query: &str) -> bool {
+pub(crate) fn word_prefix(folded: &str, query: &str) -> bool {
     folded
         .split(|ch: char| ch.is_whitespace() || matches!(ch, '\'' | '\u{2019}' | '-' | '/'))
         .filter(|word| !word.is_empty())

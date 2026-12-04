@@ -1,0 +1,267 @@
+/* Refuges, gîtes and cabanes (US-20): the markers on the terrain (inline
+   SVG icons of the design spec, always ringed by a dark halo), the refuge
+   card (same glass and width as the trail card), the search glyphs and the
+   refuges.info credit line. */
+
+/* Under the summit labels and the photo pins (z-index 3), over the leaders. */
+#refuge-markers {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* A zero-size button on the anchor: the icon stands on it, the name hangs
+   under it. */
+.rf {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 0;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #f3f5f7;
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.rf[hidden],
+#refuge-card[hidden],
+#credit-refuges[hidden] {
+  display: none;
+}
+
+.rf-icon {
+  position: absolute;
+  left: 0;
+  bottom: -4px;
+  display: block;
+  transform: translateX(-50%);
+  line-height: 0;
+}
+
+.rf-svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.rf-non-garde .rf-svg {
+  width: 20px;
+  height: 20px;
+}
+
+.rf-cabane .rf-icon {
+  bottom: -2px;
+}
+
+.rf-cabane .rf-svg {
+  width: 12px;
+  height: 8.8px;
+}
+
+.rf:hover .rf-icon,
+.rf:focus-visible .rf-icon {
+  transform: translateX(-50%) scale(1.15);
+  transform-origin: 50% 100%;
+}
+
+/* White name, 3 px dark halo over the relief (as the summit labels). */
+.rf-name {
+  position: absolute;
+  left: 0;
+  top: 5px;
+  transform: translateX(-50%);
+  padding: 1px 7px 2px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  text-shadow:
+    0 0 2px #0b1018,
+    1px 0 0 #0b1018,
+    -1px 0 0 #0b1018,
+    0 1px 0 #0b1018,
+    0 -1px 0 #0b1018,
+    1px 1px 0 #0b1018,
+    -1px -1px 0 #0b1018,
+    1px -1px 0 #0b1018,
+    -1px 1px 0 #0b1018;
+}
+
+/* 4 px halo over the orthophotos: `ortho.rs` sets `is-ortho` on #labels. */
+#labels.is-ortho ~ #refuge-markers .rf-name {
+  text-shadow:
+    0 0 4px #0b1018,
+    0 0 4px #0b1018,
+    2px 0 0 #0b1018,
+    -2px 0 0 #0b1018,
+    0 2px 0 #0b1018,
+    0 -2px 0 #0b1018,
+    1px 1px 0 #0b1018,
+    -1px -1px 0 #0b1018,
+    1px -1px 0 #0b1018,
+    -1px 1px 0 #0b1018;
+}
+
+/* The ID rule above outranks the hover and selected states below: they
+   restate their "no shadow". */
+#labels.is-ortho ~ #refuge-markers .rf:hover .rf-name,
+#labels.is-ortho ~ #refuge-markers .rf:focus-visible .rf-name,
+#labels.is-ortho ~ #refuge-markers .rf.is-selected .rf-name {
+  text-shadow: none;
+}
+
+/* Cabanes: no name until hovered. */
+.rf-cabane .rf-name {
+  display: none;
+  top: 3px;
+}
+
+.rf-cabane:hover .rf-name,
+.rf-cabane:focus-visible .rf-name,
+.rf-cabane.is-selected .rf-name {
+  display: block;
+}
+
+/* Hover: the name on a small glass pill. */
+#refuge-markers .rf:hover .rf-name,
+#refuge-markers .rf:focus-visible .rf-name {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(14, 20, 30, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  text-shadow: none;
+}
+
+/* Open card: orange pill, as a selected summit. */
+#refuge-markers .rf.is-selected .rf-name {
+  border-color: transparent;
+  background: #ff7a3d;
+  color: #1a1206;
+  text-shadow: none;
+}
+
+.rf:focus-visible {
+  outline: none;
+}
+
+.rf:focus-visible .rf-icon {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+#refuge-card {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 6;
+  box-sizing: border-box;
+  width: 356px;
+  max-height: calc(100vh - 72px);
+  overflow: auto;
+  margin: 0;
+  padding: 18px 22px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  color: #f3f5f7;
+  font-family: Inter, "Segoe UI", sans-serif;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+#refuge-card button:focus-visible,
+#refuge-card a:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+.rfc-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 36px 0 0;
+}
+
+.rfc-glyph {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+}
+
+.rfc-glyph .rf-svg {
+  width: 32px;
+  height: 32px;
+}
+
+.rfc-glyph.rf-cabane .rf-svg {
+  width: 18px;
+  height: 13px;
+}
+
+.rfc-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.rfc-sub {
+  margin: 2px 0 0;
+  color: #b7c0cc;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.rfc-sources .fiche-source a {
+  color: #f3f5f7;
+}
+
+/* Search rows (US-08): the type glyph before the name. */
+.hit-glyph {
+  display: inline-block;
+  width: 18px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  line-height: 0;
+}
+
+.hit-glyph .rf-svg {
+  width: 18px;
+  height: 18px;
+}
+
+.hit-glyph.rf-cabane .rf-svg {
+  width: 12px;
+  height: 8.8px;
+  margin: 0 3px 3px;
+}
+
+.hit-refuge .hit-local {
+  padding-left: 26px;
+}
+
+/* The credits block ignores the pointer; its links do not. The OSM mention
+   is already there while the trails show (#credit-osm). */
+#credit-refuges a {
+  color: inherit;
+  pointer-events: auto;
+}
+
+#credit-osm:not([hidden]) ~ #credit-refuges .cr-osm {
+  display: none;
+}

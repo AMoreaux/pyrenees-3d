@@ -34,6 +34,7 @@ use crate::gpu::{self, Gpu, GpuMesh};
 use crate::overlay;
 use crate::photos::{self, PhotoAction};
 use crate::project::project_css;
+use crate::refuges::{self, RefugeAction};
 use crate::relief;
 use crate::tracks::{self, TrackAction};
 use crate::trails::{self, TrailAction};
@@ -48,6 +49,8 @@ mod app_map;
 mod app_ortho;
 #[path = "app_photos.rs"]
 mod app_photos;
+#[path = "app_refuges.rs"]
+mod app_refuges;
 #[path = "app_relief.rs"]
 mod app_relief;
 #[path = "app_tracks.rs"]
@@ -56,6 +59,7 @@ mod app_tracks;
 mod app_trails;
 use app_map::MapState;
 use app_photos::PhotoState;
+use app_refuges::RefugeState;
 use app_relief::ReliefState;
 use app_tracks::TrackState;
 use app_trails::TrailState;
@@ -127,6 +131,8 @@ struct App {
     map: MapState,
     /// OpenStreetMap trails, the « Sentiers » layer (US-19).
     trail_state: TrailState,
+    /// Refuges, gîtes and cabanes: markers and card (US-20).
+    refuge_state: RefugeState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -221,6 +227,7 @@ async fn boot() -> Result<(), String> {
         crate::lighting::wire(&document);
         tracks::wire(&document);
         trails::wire(&document);
+        refuges::wire(&document);
         account::wire(&document);
         if let Err(err) = storage {
             tracks::toast_error(
@@ -267,6 +274,7 @@ async fn boot() -> Result<(), String> {
         restore: None,
         map: MapState::new(),
         trail_state: TrailState::new(),
+        refuge_state: RefugeState::new(),
     };
     start_loop(app);
     app_map::show_help_first_visit();
@@ -274,6 +282,8 @@ async fn boot() -> Result<(), String> {
     app_photos::load_stored();
     // The trails extract comes once the terrain is up (US-19).
     trails::load();
+    // And the refuges (US-20).
+    refuges::load();
     // Session, returning magic link, pull of the account's data.
     wasm_bindgen_futures::spawn_local(account::boot());
     Ok(())
@@ -434,6 +444,7 @@ fn listen(state: &Rc<RefCell<App>>) {
             tracks::push(TrackAction::Escape);
             photos::push(PhotoAction::Escape);
             trails::push(TrailAction::CloseCard);
+            refuges::push(RefugeAction::CloseCard);
             return;
         }
         // With a photo open, left and right browse the photos instead of
@@ -623,6 +634,7 @@ fn listen(state: &Rc<RefCell<App>>) {
             && !tracks::pointer_on_track_ui(&event)
             && !photos::pointer_on_photo_ui(&event)
             && !trails::pointer_on_trail_ui(&event)
+            && !refuges::pointer_on_refuge_ui(&event)
         {
             // Summit labels and photo pins are DOM and were handled above;
             // then a track within 8 px, then a trail (US-19); otherwise the
@@ -639,6 +651,7 @@ fn listen(state: &Rc<RefCell<App>>) {
                         }
                         photos::push(PhotoAction::Close);
                         trails::push(TrailAction::CloseCard);
+                        refuges::push(RefugeAction::CloseCard);
                     }
                 },
             }
@@ -727,6 +740,7 @@ impl App {
                 self.open_track(None);
                 self.open_photo(None);
                 self.open_trail(None);
+                self.open_refuge(None);
             }
             // The card body is rebuilt: its photo thumbnails with it.
             self.photo_state.summit_sig = None;
@@ -741,6 +755,7 @@ impl App {
         self.place_labels(view_proj, hover);
         self.place_track_markers(view_proj);
         self.trails_frame(view_proj);
+        self.refuges_frame(view_proj);
         self.place_photo_pins(view_proj);
         let ring = self.selection_ring();
         self.ortho_frame(&selected, view_proj, dt);
@@ -797,7 +812,12 @@ impl App {
             .copied()
             .unwrap_or(self.elevation_min);
         let (east, north) = self.layout.projection.to_local(peak.lon, peak.lat);
-        let summit = Vec3::new(east as f32, anchor, north as f32);
+        self.fly_to_point(Vec3::new(east as f32, anchor, north as f32));
+    }
+
+    /// Animated flight to the viewpoint of a summit or a refuge (US-20),
+    /// interrupted by any flight input.
+    fn fly_to_point(&mut self, summit: Vec3) {
         let to = viewpoint_for(summit);
         let distance = self.camera.position.distance(to.position);
         // A summit chosen on foot is flown to: the viewpoint is in the air,

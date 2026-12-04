@@ -143,7 +143,7 @@ pub fn load() {
     });
 }
 
-async fn fetch_text(url: &str) -> Result<String, String> {
+pub(crate) async fn fetch_text(url: &str) -> Result<String, String> {
     let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
     let value = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(url))
         .await

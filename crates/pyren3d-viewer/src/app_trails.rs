@@ -158,6 +158,7 @@ impl App {
             crate::overlay::request_select(None);
             self.open_photo(None);
             self.open_track(None);
+            self.open_refuge(None);
         }
         if self.trail_state.selected == index {
             return;
