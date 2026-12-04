@@ -10,11 +10,13 @@ use std::cell::Cell;
 
 use glam::Vec3;
 use pyren3d_terrain::{
-    aim, clamp_map_pitch, constrain, distance, ease_out_cubic, goto_duration_s, goto_on_terrain,
-    goto_pose, ground_height, intersect_terrain, key_orbit, key_pan, north_pose, orbit_angles,
-    orbit_on_terrain, pan_to, ray_plane, ray_through, wheel_zoom_amount, zoom_about, CameraMode,
-    GotoFlight, Inertia, Lens, MapPose, Vec3d, VelocityTracker, WalkKeys, ZoomGlide,
-    COMPASS_REDUCED_S, COMPASS_S, GOTO_REDUCED_S, MAP_PITCH_MAX_DEG, MAX_RAY_M,
+    aim, cap_map_tilt, clamp_map_pitch, clamp_to_extent, constrain, distance, ease_out_cubic,
+    goto_duration_s, goto_on_terrain, goto_pose, ground_height, intersect_terrain, keep_in_extent,
+    key_orbit, key_pan, map_extent_margin_m, map_tilt_reach_m, max_map_pitch, north_pose,
+    orbit_angles, orbit_in_extent, orbit_on_terrain, orbit_pixel, orbit_press_pivot, pan_to,
+    ray_plane, ray_through, wheel_zoom_amount, zoom_about, CameraMode, GotoFlight, Inertia, Lens,
+    MapPose, Vec3d, VelocityTracker, WalkKeys, ZoomGlide, COMPASS_REDUCED_S, COMPASS_S,
+    GOTO_REDUCED_S, MAP_PITCH_MAX_DEG, MAX_RAY_M,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -28,8 +30,6 @@ const HELP_SEEN_KEY: &str = "pyrenees3d.commandes.vuee";
 /// Flight look, degrees per pixel (unchanged from US-04, PR #13 sign).
 const LOOK_YAW_DEG_PER_PX: f32 = 0.12;
 const LOOK_PITCH_DEG_PER_PX: f32 = 0.10;
-/// The map eye may wander this far outside the tileset box, metres.
-const MAP_EYE_MARGIN_M: f64 = 15_000.0;
 /// Fastest pan throw, as a share of the eye–grab distance per second.
 const MAX_PAN_THROW: f64 = 4.0;
 /// Fastest orbit throw, degrees per second.
@@ -50,7 +50,9 @@ pub(super) enum Gesture {
     /// Map, left-drag: the grabbed point follows the cursor.
     Pan { grab: Vec3d },
     /// Map, right-drag or Shift + left-drag. `fixed_px` is set when the press
-    /// hit the sky and the pivot fell back to the centre of the screen.
+    /// hit the sky and the pivot fell back to the centre of the screen, or
+    /// when the cursor went above the horizon: the pivot then keeps that
+    /// pixel for the rest of the drag.
     Orbit {
         pivot: Vec3d,
         fixed_px: Option<(f64, f64)>,
@@ -147,10 +149,48 @@ impl App {
             .map(|hit| [hit.x, f64::from(hit.ground_m), hit.y])
     }
 
-    /// Terrain point at the centre of the screen: the map target.
+    /// Terrain point at the centre of the screen: the map target, kept
+    /// within the margin of the tiles.
     fn centre_target(&self) -> Option<Vec3d> {
         let lens = self.lens();
         self.terrain_under(lens.width * 0.5, lens.height * 0.5)
+            .map(|p| self.in_extent(p))
+    }
+
+    /// A pivot, zoom focus or target brought within the margin of the tiles.
+    fn in_extent(&self, point: Vec3d) -> Vec3d {
+        clamp_to_extent(point, &self.bounds, map_extent_margin_m(&self.bounds))
+    }
+
+    /// Grazing cap for the current eye height above the ground.
+    fn max_pitch(&self) -> f64 {
+        let p = self.camera.position;
+        let height = f64::from(p.y - self.ground_at(p.x, p.z));
+        max_map_pitch(height, map_tilt_reach_m(&self.bounds))
+    }
+
+    /// The pitch limits and the grazing cap at the eye of `pose`.
+    fn capped(&self, pose: &MapPose) -> MapPose {
+        let ground = self.ground_at(pose.eye[0] as f32, pose.eye[2] as f32);
+        cap_map_tilt(pose, &self.bounds, f64::from(ground))
+    }
+
+    /// The map limits on any pose: eye within the margin of the tiles,
+    /// clear of the ground, tilt within the limits and the grazing cap.
+    fn map_limits(&self, pose: &MapPose) -> MapPose {
+        let pose = constrain(&keep_in_extent(pose, &self.bounds), None, self.sampler());
+        self.capped(&pose)
+    }
+
+    /// A camera entering the map (mode switch): within the margin of the
+    /// tiles and the grazing cap, so the transition flies there.
+    pub(super) fn map_entry_camera(&self, camera: Camera) -> Camera {
+        let pose = self.capped(&keep_in_extent(&pose_of(&camera), &self.bounds));
+        Camera {
+            position: to_vec3(pose.eye),
+            pitch_deg: pose.pitch_deg as f32,
+            ..camera
+        }
     }
 
     /// Terrain under the cursor, else the horizontal plane at the target
@@ -201,7 +241,7 @@ impl App {
             .and_then(|(x, y)| self.terrain_under(f64::from(x), f64::from(y)))
             .or_else(|| self.centre_target());
         if let Some(focus) = focus {
-            self.map.zoom_focus = Some(focus);
+            self.map.zoom_focus = Some(self.in_extent(focus));
             self.map.zoom.add(amount);
         }
     }
@@ -213,22 +253,15 @@ impl App {
         let rotate = button == 2 || (button == 0 && shift);
         self.map.gesture = match self.mode {
             CameraMode::Map if rotate => {
-                let lens = self.lens();
-                let centre = (lens.width * 0.5, lens.height * 0.5);
-                match self.terrain_under(x, y) {
-                    Some(pivot) => Gesture::Orbit {
+                let under = self.terrain_under(x, y).map(|p| self.in_extent(p));
+                let pose = pose_of(&self.camera);
+                match orbit_press_pivot(&pose, &self.lens(), x, y, under, self.centre_target()) {
+                    Some((pivot, fixed_px)) => Gesture::Orbit {
                         pivot,
-                        fixed_px: None,
+                        fixed_px,
                         turned: (0.0, 0.0),
                     },
-                    None => match self.centre_target() {
-                        Some(pivot) => Gesture::Orbit {
-                            pivot,
-                            fixed_px: Some(centre),
-                            turned: (0.0, 0.0),
-                        },
-                        None => Gesture::None,
-                    },
+                    None => Gesture::None,
                 }
             }
             CameraMode::Map if button == 0 => match self.anchor_under(x, y) {
@@ -274,7 +307,7 @@ impl App {
                     // ridge, that is no reason to lift the camera. The target
                     // (centre of the screen) is the first terrain hit, so it
                     // is always in sight.
-                    let fixed = self.keep_in_area(&constrain(&moved, None, self.sampler()));
+                    let fixed = self.map_limits(&moved);
                     self.set_pose(&fixed);
                     self.map.tracker.push(time_s, fixed.eye);
                 }
@@ -285,10 +318,33 @@ impl App {
                 turned,
             } => {
                 let (dh, dp) = orbit_angles(dx, dy);
-                let (cx, cy) = fixed_px.unwrap_or((x, y));
                 let pose = pose_of(&self.camera);
-                let next =
-                    orbit_on_terrain(&pose, &self.lens(), pivot, cx, cy, dh, dp, self.sampler());
+                let lens = self.lens();
+                let max = self.max_pitch();
+                // Once the cursor ray goes above the horizon, the pivot keeps
+                // its pixel for the rest of the drag: no slide, no jump back.
+                let at = match fixed_px {
+                    Some(at) => Some(at),
+                    None => orbit_pixel(&pose, &lens, pivot, x, y, dh, dp, max),
+                };
+                let Some((cx, cy)) = at else {
+                    return;
+                };
+                let fixed_px = fixed_px.or(((cx, cy) != (x, y)).then_some((cx, cy)));
+                // The step stops at the eye box, so the end-of-frame clamp
+                // never moves the eye sideways and the pivot keeps its pixel.
+                let next = orbit_in_extent(
+                    &pose,
+                    &lens,
+                    pivot,
+                    cx,
+                    cy,
+                    dh,
+                    dp,
+                    max,
+                    &self.bounds,
+                    self.sampler(),
+                );
                 self.set_pose(&next);
                 let turned = (turned.0 + dh, turned.1 + dp);
                 self.map.gesture = Gesture::Orbit {
@@ -352,7 +408,7 @@ impl App {
                 let (x, y) = (f64::from(event.client_x()), f64::from(event.client_y()));
                 let focus = self.anchor_under(x, y).or_else(|| self.centre_target());
                 if let Some(focus) = focus {
-                    self.map.zoom_focus = Some(focus);
+                    self.map.zoom_focus = Some(self.in_extent(focus));
                     self.map.zoom.add(amount);
                 }
             }
@@ -396,6 +452,11 @@ impl App {
             }
         };
         let to = constrain(&to, Some(point), self.sampler());
+        // Map: the flight ends within the margin of the tiles, under the cap.
+        let to = match self.mode {
+            CameraMode::Map => self.map_limits(&to),
+            _ => to,
+        };
         let duration = if reduced_motion() {
             GOTO_REDUCED_S
         } else {
@@ -504,6 +565,7 @@ impl App {
                         lens.height * 0.5,
                         dh,
                         dp,
+                        self.max_pitch(),
                         self.sampler(),
                     );
                     self.set_pose(&next);
@@ -548,7 +610,7 @@ impl App {
             match inertia.step(dt) {
                 Some(step) => {
                     let pose = pose_of(&self.camera);
-                    let next = orbit_on_terrain(
+                    let next = orbit_in_extent(
                         &pose,
                         &self.lens(),
                         pivot,
@@ -556,6 +618,8 @@ impl App {
                         at.1,
                         step[0],
                         step[1],
+                        self.max_pitch(),
+                        &self.bounds,
                         self.sampler(),
                     );
                     self.set_pose(&next);
@@ -573,32 +637,26 @@ impl App {
             }
         }
         self.advance_compass(dt);
-        // Whatever moved the camera, it ends above the ground and inside the
-        // area, looking below the horizon.
-        let mut pose = pose_of(&self.camera);
-        pose.pitch_deg = clamp_map_pitch(pose.pitch_deg);
-        let pose = self.keep_in_area(&constrain(&pose, None, self.sampler()));
+        // Whatever moved the camera, it ends above the ground and near the
+        // tiles, looking below the horizon and no flatter than the cap.
+        let pose = self.map_limits(&pose_of(&self.camera));
         self.set_pose(&pose);
         self.wheel = 0.0;
     }
 
-    fn keep_in_area(&self, pose: &MapPose) -> MapPose {
-        let b = &self.bounds;
-        let mut out = *pose;
-        out.eye[0] = out.eye[0].clamp(b.min_x - MAP_EYE_MARGIN_M, b.max_x + MAP_EYE_MARGIN_M);
-        out.eye[2] = out.eye[2].clamp(b.min_y - MAP_EYE_MARGIN_M, b.max_y + MAP_EYE_MARGIN_M);
-        out
-    }
-
     /// Terrain constraint on a flight step (summit, double-click, mode
     /// change): 5 m clearance, ridge check toward `focus`, 8 000 m ceiling;
-    /// in Map mode also the tilt limits.
+    /// in Map mode also the tilt limits and the grazing cap (the eye is
+    /// not moved sideways mid-flight: the flight's end is already in range).
     pub(super) fn constrain_map_step(&mut self, focus: Option<Vec3d>, map_pitch: bool) {
         let mut pose = pose_of(&self.camera);
         if map_pitch {
             pose.pitch_deg = clamp_map_pitch(pose.pitch_deg);
         }
-        let pose = constrain(&pose, focus, self.sampler());
+        let mut pose = constrain(&pose, focus, self.sampler());
+        if map_pitch {
+            pose = self.capped(&pose);
+        }
         self.set_pose(&pose);
     }
 

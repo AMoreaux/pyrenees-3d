@@ -22,6 +22,15 @@
 //!
 //! Terrain samplers take local metres `(x east, y north)` and return the
 //! ground in metres, or `None` without data, as in `placement`.
+//!
+//! US-16b keeps the camera over the tiles: the eye and the gesture anchors
+//! stay within a small margin of the tileset ([`keep_in_extent`],
+//! [`clamp_to_extent`]), the eye's box shrinks toward the middle of the
+//! tiles as it rises ([`map_extent_scale`]) and the grazing limit steepens
+//! with the height above the ground ([`max_map_pitch`]), so zooming far out
+//! ends in a view from above, never a side view of the tile edges.
+
+use crate::ground::AreaBounds;
 
 /// World vector, X east, Y up, Z north.
 pub type Vec3d = [f64; 3];
@@ -76,6 +85,22 @@ pub const KEY_ZOOM_STEP: f64 = 0.25;
 const MIN_RAY_DOWN: f64 = 0.002;
 /// An orbit pivot is never seen along a ray flatter than this (sine, ~1°).
 const ORBIT_MIN_RAY_DOWN: f64 = 0.0175;
+/// The eye and the gesture anchors may stray outside the tileset by this
+/// share of its shorter side (≈ 620 m on the Maladeta, 15.5 km × 18.9 km).
+/// Enough to bring an edge summit to the centre of a steep view; small
+/// enough that, from 1 000 m above the ground, the bottom of the screen at
+/// the grazing cap still lands on the tiles from the outermost eye position.
+pub const MAP_EXTENT_MARGIN_FRACTION: f64 = 0.04;
+/// Grazing cap: the screen centre never lands farther from the eye, along
+/// the ground, than this share of the tileset's shorter side (≈ 4.7 km on
+/// the Maladeta) unless the −10° limit allows it.
+pub const MAP_TILT_REACH_FRACTION: f64 = 0.3;
+/// Up to this eye altitude the eye box is the full tileset plus the margin
+/// (the opening camera, at 4 100 m, is untouched).
+pub const MAP_EXTENT_SHRINK_FROM_M: f64 = 4_100.0;
+/// Share of the eye box's half-extent left at [`MAP_MAX_ALTITUDE_M`] and
+/// above: far out, the eye stays over the middle part of the tiles.
+pub const MAP_EXTENT_SCALE_MIN: f64 = 0.45;
 
 /// Camera pose in the viewer frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -204,6 +229,105 @@ pub fn shortest_arc(from_deg: f64, to_deg: f64) -> f64 {
 /// Map pitch limits: top-down to just below the horizon.
 pub fn clamp_map_pitch(pitch_deg: f64) -> f64 {
     pitch_deg.clamp(MAP_PITCH_MIN_DEG, MAP_PITCH_MAX_DEG)
+}
+
+/// Shorter side of the tileset, metres.
+fn extent_side_m(bounds: &AreaBounds) -> f64 {
+    (bounds.max_x - bounds.min_x)
+        .min(bounds.max_y - bounds.min_y)
+        .max(0.0)
+}
+
+/// How far outside the tileset the map eye and anchors may go, metres.
+pub fn map_extent_margin_m(bounds: &AreaBounds) -> f64 {
+    MAP_EXTENT_MARGIN_FRACTION * extent_side_m(bounds)
+}
+
+/// Ground reach of the grazing cap, metres ([`max_map_pitch`]).
+pub fn map_tilt_reach_m(bounds: &AreaBounds) -> f64 {
+    MAP_TILT_REACH_FRACTION * extent_side_m(bounds)
+}
+
+/// A world point brought horizontally within `margin_m` of the tileset; the
+/// altitude is kept.
+pub fn clamp_to_extent(point: Vec3d, bounds: &AreaBounds, margin_m: f64) -> Vec3d {
+    let m = margin_m.max(0.0);
+    [
+        point[0].clamp(bounds.min_x - m, bounds.max_x + m),
+        point[1],
+        point[2].clamp(bounds.min_y - m, bounds.max_y + m),
+    ]
+}
+
+/// Share of the eye box's half-extent allowed at `altitude_m` (sea level):
+/// 1 up to [`MAP_EXTENT_SHRINK_FROM_M`], then linear down to
+/// [`MAP_EXTENT_SCALE_MIN`] at [`MAP_MAX_ALTITUDE_M`], constant above.
+/// Continuous and non-increasing.
+pub fn map_extent_scale(altitude_m: f64) -> f64 {
+    let t =
+        (altitude_m - MAP_EXTENT_SHRINK_FROM_M) / (MAP_MAX_ALTITUDE_M - MAP_EXTENT_SHRINK_FROM_M);
+    if t.is_nan() {
+        return 1.0;
+    }
+    MAP_EXTENT_SCALE_MIN + (1.0 - t.clamp(0.0, 1.0)) * (1.0 - MAP_EXTENT_SCALE_MIN)
+}
+
+/// The eye brought horizontally into its box: per axis, the centre of the
+/// tileset ± (half-extent + [`map_extent_margin_m`]) ×
+/// [`map_extent_scale`] of the eye altitude. The box shrinks toward the
+/// centre as the eye rises, so far out the side edges of the screen do not
+/// look past the tiles. The altitude, heading and pitch are kept.
+pub fn keep_in_extent(pose: &MapPose, bounds: &AreaBounds) -> MapPose {
+    let m = map_extent_margin_m(bounds);
+    let k = map_extent_scale(pose.eye[1]);
+    let axis = |v: f64, lo: f64, hi: f64| {
+        let centre = 0.5 * (lo + hi);
+        let half = (0.5 * (hi - lo).max(0.0) + m) * k;
+        v.clamp(centre - half, centre + half)
+    };
+    let mut eye = pose.eye;
+    eye[0] = axis(eye[0], bounds.min_x, bounds.max_x);
+    eye[2] = axis(eye[2], bounds.min_y, bounds.max_y);
+    MapPose { eye, ..*pose }
+}
+
+/// How far `eye` lies horizontally outside its box ([`keep_in_extent`]),
+/// metres (0 inside).
+fn outside_extent_m(pose: &MapPose, bounds: &AreaBounds) -> f64 {
+    let kept = keep_in_extent(pose, bounds);
+    (pose.eye[0] - kept.eye[0]).hypot(pose.eye[2] - kept.eye[2])
+}
+
+/// Grazing limit for an eye `height_m` above the ground:
+/// `min(−10°, −atan(height / reach))`, never past top-down (−82°).
+///
+/// The screen centre then lands at most `reach` metres ahead along the
+/// ground once the eye is higher than `reach·tan 10°`; below that the −10°
+/// limit is unchanged. Continuous and non-increasing in the height: zooming
+/// out steepens the view smoothly.
+pub fn max_map_pitch(height_m: f64, reach_m: f64) -> f64 {
+    let h = height_m.max(0.0);
+    let reach = reach_m.max(1.0);
+    let capped = -(h / reach).atan().to_degrees();
+    capped.clamp(MAP_PITCH_MIN_DEG, MAP_PITCH_MAX_DEG)
+}
+
+/// Pitch within the map limits and below `max_pitch_deg` (the cap).
+pub fn clamp_map_pitch_to(pitch_deg: f64, max_pitch_deg: f64) -> f64 {
+    pitch_deg.clamp(
+        MAP_PITCH_MIN_DEG,
+        max_pitch_deg.clamp(MAP_PITCH_MIN_DEG, MAP_PITCH_MAX_DEG),
+    )
+}
+
+/// The tilt limits and the grazing cap for an eye `ground_m` metres above
+/// sea level on the ground under it: the eye stays, the view turns down.
+pub fn cap_map_tilt(pose: &MapPose, bounds: &AreaBounds, ground_m: f64) -> MapPose {
+    let max = max_map_pitch(pose.eye[1] - ground_m, map_tilt_reach_m(bounds));
+    MapPose {
+        pitch_deg: clamp_map_pitch_to(pose.pitch_deg, max),
+        ..*pose
+    }
 }
 
 /// Smoothstep ease in and out on `[0, 1]` (double-click flight).
@@ -351,14 +475,86 @@ pub fn pan_to(pose: &MapPose, lens: &Lens, grab: Vec3d, x: f64, y: f64) -> Optio
     })
 }
 
+/// The ray through `(x, y)` goes down by at least ~1°: an orbit pivot can
+/// sit there. The heading does not change the slope.
+fn pivot_ray_ok(heading_deg: f64, pitch_deg: f64, lens: &Lens, x: f64, y: f64) -> bool {
+    ray_through(heading_deg, pitch_deg, lens, x, y)[1] <= -ORBIT_MIN_RAY_DOWN
+}
+
+/// Orbit pivot at press time: the terrain under the cursor when the cursor
+/// ray goes down by ~1°; otherwise (sky, or a ray above the horizon) the
+/// terrain at the centre of the screen, pinned at the centre pixel for the
+/// whole drag. Returns the pivot and the pinned pixel, if any.
+pub fn orbit_press_pivot(
+    pose: &MapPose,
+    lens: &Lens,
+    x: f64,
+    y: f64,
+    under_cursor: Option<Vec3d>,
+    centre: Option<Vec3d>,
+) -> Option<(Vec3d, Option<(f64, f64)>)> {
+    match under_cursor {
+        Some(pivot) if pivot_ray_ok(pose.heading_deg, pose.pitch_deg, lens, x, y) => {
+            Some((pivot, None))
+        }
+        _ => centre.map(|pivot| (pivot, Some((lens.width * 0.5, lens.height * 0.5)))),
+    }
+}
+
+/// Screen pixel where the orbit pivot sits after this step: the cursor
+/// `(x, y)` when its ray, at the new orientation, goes down by ~1°;
+/// otherwise the pivot keeps its current pixel (the last valid pivot stays
+/// put, it never slides down the column). `None` when the pivot is behind
+/// the camera.
+#[allow(clippy::too_many_arguments)]
+pub fn orbit_pixel(
+    pose: &MapPose,
+    lens: &Lens,
+    pivot: Vec3d,
+    x: f64,
+    y: f64,
+    d_heading: f64,
+    d_pitch: f64,
+    max_pitch_deg: f64,
+) -> Option<(f64, f64)> {
+    let heading = wrap_heading(pose.heading_deg + d_heading);
+    let pitch = clamp_map_pitch_to(pose.pitch_deg + d_pitch, max_pitch_deg);
+    if pivot_ray_ok(heading, pitch, lens, x, y) {
+        return Some((x, y));
+    }
+    project(pose, lens, pivot)
+}
+
+/// Tilt from `from` toward `to` as far as the ray through `(x, y)` keeps
+/// going down by ~1° (bisection); `from` when even it does not.
+fn held_tilt(heading_deg: f64, from: f64, to: f64, lens: &Lens, x: f64, y: f64) -> f64 {
+    if pivot_ray_ok(heading_deg, to, lens, x, y) {
+        return to;
+    }
+    if !pivot_ray_ok(heading_deg, from, lens, x, y) {
+        return from;
+    }
+    let (mut ok, mut bad) = (from, to);
+    for _ in 0..48 {
+        let mid = 0.5 * (ok + bad);
+        if pivot_ray_ok(heading_deg, mid, lens, x, y) {
+            ok = mid;
+        } else {
+            bad = mid;
+        }
+    }
+    ok
+}
+
 /// Shift + left-drag or right-drag: turn by `d_heading`, tilt by `d_pitch`
-/// around `pivot`, keeping the eye–pivot distance; the pivot ends under the
-/// cursor `(x, y)`: `E' = P − d·r(cursor, new orientation)`.
+/// around `pivot`, keeping the eye–pivot distance; the pivot ends at the
+/// pixel chosen by [`orbit_pixel`]: `E' = P − d·r(pixel, new orientation)`.
 ///
-/// Near grazing, a cursor high on the screen would need a ray above the
-/// horizon. Rather than refuse the tilt there, the pivot slides down its
-/// column to the highest row whose ray still goes down ([`pivot_row`]); it
-/// is exactly under the cursor whenever that is possible.
+/// The pitch stays within the map limits and below `max_pitch_deg` (the
+/// grazing cap, [`max_map_pitch`]). When the cursor ray would point above
+/// the horizon, the pivot keeps its pixel: the heading still turns, and the
+/// tilt stops where the pivot's own ray would leave the ground.
+#[allow(clippy::too_many_arguments)]
 pub fn orbit(
     pose: &MapPose,
     lens: &Lens,
@@ -367,48 +563,22 @@ pub fn orbit(
     y: f64,
     d_heading: f64,
     d_pitch: f64,
+    max_pitch_deg: f64,
 ) -> MapPose {
     let d = distance(pose.eye, pivot);
     let heading = wrap_heading(pose.heading_deg + d_heading);
-    let pitch = clamp_map_pitch(pose.pitch_deg + d_pitch);
-    let Some(row) = pivot_row(heading, pitch, lens, x, y) else {
+    let wanted = clamp_map_pitch_to(pose.pitch_deg + d_pitch, max_pitch_deg);
+    let Some((px, py)) = orbit_pixel(pose, lens, pivot, x, y, d_heading, d_pitch, max_pitch_deg)
+    else {
         return *pose;
     };
-    let r = ray_through(heading, pitch, lens, x, row);
+    let pitch = held_tilt(heading, pose.pitch_deg, wanted, lens, px, py);
+    let r = ray_through(heading, pitch, lens, px, py);
     MapPose {
         eye: sub(pivot, scale(r, d)),
         heading_deg: heading,
         pitch_deg: pitch,
     }
-}
-
-/// Screen row where an orbit pivot can sit in column `x`: the cursor row
-/// `y` when its ray goes down by at least ~1°, otherwise the highest row
-/// below it that does (bisection). Rows only matter through the ray's
-/// slope, which the heading does not change.
-pub fn pivot_row(heading_deg: f64, pitch_deg: f64, lens: &Lens, x: f64, y: f64) -> Option<f64> {
-    let down =
-        |row: f64| ray_through(heading_deg, pitch_deg, lens, x, row)[1] <= -ORBIT_MIN_RAY_DOWN;
-    if down(y) {
-        return Some(y);
-    }
-    let mut below = y.max(lens.height);
-    if !down(below) {
-        below = y.max(lens.height) + 3.0 * lens.height;
-        if !down(below) {
-            return None;
-        }
-    }
-    let mut above = y;
-    for _ in 0..48 {
-        let mid = 0.5 * (above + below);
-        if down(mid) {
-            below = mid;
-        } else {
-            above = mid;
-        }
-    }
-    Some(below)
 }
 
 /// Mouse delta to orbit angles. Dragging right swings the scene right around
@@ -434,22 +604,74 @@ pub fn orbit_on_terrain(
     y: f64,
     d_heading: f64,
     d_pitch: f64,
+    max_pitch_deg: f64,
     sample: impl Fn(f64, f64) -> Option<f32> + Copy,
 ) -> MapPose {
-    let mut candidate = orbit(pose, lens, pivot, x, y, d_heading, d_pitch);
+    let mut candidate = orbit(pose, lens, pivot, x, y, d_heading, d_pitch, max_pitch_deg);
     for _ in 0..90 {
         if is_clear(&candidate, Some(pivot), sample)
             || candidate.pitch_deg <= MAP_PITCH_MIN_DEG + 1e-9
         {
             break;
         }
-        let steeper = orbit(&candidate, lens, pivot, x, y, 0.0, -1.0);
+        let steeper = orbit(&candidate, lens, pivot, x, y, 0.0, -1.0, max_pitch_deg);
         if steeper == candidate {
             break;
         }
         candidate = steeper;
     }
     constrain(&candidate, Some(pivot), sample)
+}
+
+/// [`orbit_on_terrain`] that stops at the eye box ([`keep_in_extent`]):
+/// when the full step would take the eye out of its box (or further out,
+/// if it already is), the step is shortened (bisection) so the eye ends
+/// at the box edge. The pivot then stays at its pixel: the end-of-frame
+/// clamp has nothing left to move sideways.
+#[allow(clippy::too_many_arguments)]
+pub fn orbit_in_extent(
+    pose: &MapPose,
+    lens: &Lens,
+    pivot: Vec3d,
+    x: f64,
+    y: f64,
+    d_heading: f64,
+    d_pitch: f64,
+    max_pitch_deg: f64,
+    bounds: &AreaBounds,
+    sample: impl Fn(f64, f64) -> Option<f32> + Copy,
+) -> MapPose {
+    let allowed = outside_extent_m(pose, bounds) + 1e-6;
+    let step = |t: f64| {
+        orbit_on_terrain(
+            pose,
+            lens,
+            pivot,
+            x,
+            y,
+            t * d_heading,
+            t * d_pitch,
+            max_pitch_deg,
+            sample,
+        )
+    };
+    let full = step(1.0);
+    if outside_extent_m(&full, bounds) <= allowed {
+        return full;
+    }
+    let (mut ok, mut bad) = (0.0, 1.0);
+    let mut best = *pose;
+    for _ in 0..24 {
+        let mid = 0.5 * (ok + bad);
+        let candidate = step(mid);
+        if outside_extent_m(&candidate, bounds) <= allowed {
+            ok = mid;
+            best = candidate;
+        } else {
+            bad = mid;
+        }
+    }
+    best
 }
 
 /// Wheel: move the eye along the line to `focus` (the point under the
@@ -876,16 +1098,25 @@ mod tests {
         let (x, y) = (1_000.0, 650.0);
         let pivot = hit(&p, x, y, flat);
         let d = distance(p.eye, pivot);
-        let yawed = orbit(&p, &LENS, pivot, x, y, 30.0, 0.0);
+        let yawed = orbit(&p, &LENS, pivot, x, y, 30.0, 0.0, MAP_PITCH_MAX_DEG);
         assert_under(&yawed, pivot, x, y, 1e-6);
         assert!((distance(yawed.eye, pivot) - d).abs() < 1e-6);
         assert!((shortest_arc(p.heading_deg, yawed.heading_deg) - 30.0).abs() < 1e-9);
-        let tilted = orbit(&p, &LENS, pivot, x, y, 0.0, -20.0);
+        let tilted = orbit(&p, &LENS, pivot, x, y, 0.0, -20.0, MAP_PITCH_MAX_DEG);
         assert_under(&tilted, pivot, x, y, 1e-6);
         assert!((distance(tilted.eye, pivot) - d).abs() < 1e-6);
         assert!((tilted.pitch_deg - (p.pitch_deg - 20.0)).abs() < 1e-9);
         // The cursor moved meanwhile: the pivot follows it.
-        let moved = orbit(&p, &LENS, pivot, 1_050.0, 600.0, 5.0, 5.0);
+        let moved = orbit(
+            &p,
+            &LENS,
+            pivot,
+            1_050.0,
+            600.0,
+            5.0,
+            5.0,
+            MAP_PITCH_MAX_DEG,
+        );
         assert_under(&moved, pivot, 1_050.0, 600.0, 1e-6);
     }
 
@@ -899,13 +1130,17 @@ mod tests {
         let beyond = add(pivot, scale(forward(p.heading_deg, 0.0), 5_000.0));
         let before = project(&p, &LENS, beyond).unwrap().0;
         let (dh, dp) = orbit_angles(40.0, 0.0);
-        let after = project(&orbit(&p, &LENS, pivot, x, y, dh, dp), &LENS, beyond)
-            .unwrap()
-            .0;
+        let after = project(
+            &orbit(&p, &LENS, pivot, x, y, dh, dp, MAP_PITCH_MAX_DEG),
+            &LENS,
+            beyond,
+        )
+        .unwrap()
+        .0;
         assert!(after > before, "before {before} after {after}");
         let (_, dp) = orbit_angles(0.0, 30.0);
         assert!(dp < 0.0);
-        assert!(orbit(&p, &LENS, pivot, x, y, 0.0, dp).pitch_deg < p.pitch_deg);
+        assert!(orbit(&p, &LENS, pivot, x, y, 0.0, dp, MAP_PITCH_MAX_DEG).pitch_deg < p.pitch_deg);
     }
 
     #[test]
@@ -913,27 +1148,49 @@ mod tests {
         let p = pose();
         let (x, y) = (720.0, 450.0);
         let pivot = hit(&p, x, y, flat);
-        let down = orbit(&p, &LENS, pivot, x, y, 0.0, -500.0);
+        let down = orbit(&p, &LENS, pivot, x, y, 0.0, -500.0, MAP_PITCH_MAX_DEG);
         assert_eq!(down.pitch_deg, MAP_PITCH_MIN_DEG);
         assert_under(&down, pivot, x, y, 1e-6);
-        let up = orbit(&p, &LENS, pivot, x, y, 0.0, 500.0);
+        let up = orbit(&p, &LENS, pivot, x, y, 0.0, 500.0, MAP_PITCH_MAX_DEG);
         assert_eq!(up.pitch_deg, MAP_PITCH_MAX_DEG);
         assert!(up.eye[1] > pivot[1], "never under the pivot");
-        // Pivot high on the screen: grazing would put the cursor ray above
-        // the horizon. The tilt still goes to grazing; the pivot slides down
-        // its column to the highest row seen from above (~1° down).
+        // Pivot high on the screen: grazing would put its ray above the
+        // horizon. The pivot does not slide down its column: it stays at its
+        // pixel and the tilt stops where its ray still goes down by ~1°.
         let high = (900.0, 120.0);
         let pivot = hit(&p, high.0, high.1, flat);
-        let grazing = orbit(&p, &LENS, pivot, high.0, high.1, 0.0, 500.0);
-        assert_eq!(grazing.pitch_deg, MAP_PITCH_MAX_DEG);
-        let (px, py) = project(&grazing, &LENS, pivot).expect("in front");
-        assert!((px - high.0).abs() < 1e-6, "same column: {px}");
-        assert!(py > high.1 && py < LENS.height, "slid down: {py}");
-        let r = ray_through(grazing.heading_deg, grazing.pitch_deg, &LENS, px, py);
+        let grazing = orbit(
+            &p,
+            &LENS,
+            pivot,
+            high.0,
+            high.1,
+            0.0,
+            500.0,
+            MAP_PITCH_MAX_DEG,
+        );
+        assert_under(&grazing, pivot, high.0, high.1, 1e-6);
+        assert!(grazing.pitch_deg > p.pitch_deg && grazing.pitch_deg < MAP_PITCH_MAX_DEG);
+        let r = ray_through(
+            grazing.heading_deg,
+            grazing.pitch_deg,
+            &LENS,
+            high.0,
+            high.1,
+        );
         assert!((r[1] + ORBIT_MIN_RAY_DOWN).abs() < 1e-6, "{r:?}");
         assert!(grazing.eye[1] > pivot[1]);
         // A tilt that is possible keeps the pivot exactly under the cursor.
-        let fine = orbit(&p, &LENS, pivot, high.0, high.1, 0.0, -10.0);
+        let fine = orbit(
+            &p,
+            &LENS,
+            pivot,
+            high.0,
+            high.1,
+            0.0,
+            -10.0,
+            MAP_PITCH_MAX_DEG,
+        );
         assert_under(&fine, pivot, high.0, high.1, 1e-6);
     }
 
@@ -1040,7 +1297,17 @@ mod tests {
         let (x, y) = (720.0, 450.0);
         assert!(is_clear(&start, Some(pivot), wall));
         // Swing to look south: the eye ends up north, behind the wall.
-        let turned = orbit_on_terrain(&start, &LENS, pivot, x, y, 90.0, 0.0, wall);
+        let turned = orbit_on_terrain(
+            &start,
+            &LENS,
+            pivot,
+            x,
+            y,
+            90.0,
+            0.0,
+            MAP_PITCH_MAX_DEG,
+            wall,
+        );
         assert!(is_clear(&turned, Some(pivot), wall));
         assert!(turned.pitch_deg < start.pitch_deg, "tilted toward top-down");
         assert_under(&turned, pivot, x, y, 1e-3);
@@ -1424,5 +1691,325 @@ mod tests {
         assert!(key_zoom_amount("Minus").unwrap() > 0.0);
         assert!(key_zoom_amount("NumpadSubtract").unwrap() > 0.0);
         assert_eq!(key_zoom_amount("KeyL"), None);
+    }
+
+    /// The Maladeta tileset box, local metres (15.5 km × 18.9 km).
+    const MALADETA: AreaBounds = AreaBounds {
+        min_x: -9_431.0,
+        max_x: 9_431.0,
+        min_y: -7_776.0,
+        max_y: 7_776.0,
+    };
+
+    #[test]
+    fn eye_and_pivot_outside_the_tiles_are_brought_back_within_the_margin() {
+        let b = MALADETA;
+        let margin = map_extent_margin_m(&b);
+        // Far below the old 15 km: a small share of the tileset.
+        assert!(margin > 300.0 && margin < 1_000.0, "{margin}");
+        let far = MapPose {
+            eye: [40_000.0, 3_500.0, -30_000.0],
+            heading_deg: 300.0,
+            pitch_deg: -10.0,
+        };
+        let kept = keep_in_extent(&far, &b);
+        assert_eq!(kept.eye, [b.max_x + margin, 3_500.0, b.min_y - margin]);
+        assert_eq!((kept.heading_deg, kept.pitch_deg), (300.0, -10.0));
+        // A pivot (or zoom focus, or centre target) off the tiles.
+        let pivot = clamp_to_extent([-25_000.0, 1_200.0, 12_000.0], &b, margin);
+        assert_eq!(pivot, [b.min_x - margin, 1_200.0, b.max_y + margin]);
+        // Inside: untouched.
+        let inside = [1_000.0, 2_500.0, -3_000.0];
+        assert_eq!(clamp_to_extent(inside, &b, margin), inside);
+        assert_eq!(keep_in_extent(&pose(), &b), pose());
+    }
+
+    #[test]
+    fn the_grazing_limit_steepens_smoothly_with_the_height() {
+        let reach = map_tilt_reach_m(&MALADETA);
+        // Close to the terrain: the −10° limit is unchanged.
+        for h in [0.0, 5.0, 100.0, 500.0, 800.0] {
+            assert_eq!(max_map_pitch(h, reach), MAP_PITCH_MAX_DEG, "h {h}");
+        }
+        assert_eq!(max_map_pitch(-50.0, reach), MAP_PITCH_MAX_DEG);
+        // High up: a view from above.
+        assert!(max_map_pitch(3_000.0, reach) < -30.0);
+        assert!(max_map_pitch(6_000.0, reach) < -45.0);
+        assert!(max_map_pitch(1e9, reach) >= MAP_PITCH_MIN_DEG);
+        // Continuous and never less steep as the eye rises.
+        let mut previous = max_map_pitch(0.0, reach);
+        for i in 1..=10_000 {
+            let cap = max_map_pitch(f64::from(i), reach);
+            assert!(cap <= previous + 1e-12, "h {i}");
+            assert!(previous - cap < 0.02, "jump at h {i}: {previous} → {cap}");
+            previous = cap;
+        }
+        // Applied to a pose: the eye stays, a grazing view turns down; a
+        // view already steeper than the cap is untouched.
+        let high = MapPose {
+            eye: [0.0, 8_000.0, 0.0],
+            heading_deg: 40.0,
+            pitch_deg: -10.0,
+        };
+        let capped = cap_map_tilt(&high, &MALADETA, 1_000.0);
+        assert_eq!(capped.eye, high.eye);
+        assert_eq!(capped.pitch_deg, max_map_pitch(7_000.0, reach));
+        let low = MapPose {
+            eye: [0.0, 2_300.0, 0.0],
+            ..high
+        };
+        assert_eq!(cap_map_tilt(&low, &MALADETA, 2_000.0), low);
+        let steep = MapPose {
+            pitch_deg: -80.0,
+            ..high
+        };
+        assert_eq!(cap_map_tilt(&steep, &MALADETA, 1_000.0), steep);
+    }
+
+    /// Far out, even from the outermost eye position looking back at the
+    /// tiles, the bottom of the screen at the grazing cap hits the ground
+    /// inside the tiles.
+    #[test]
+    fn far_out_the_bottom_of_the_screen_stays_on_the_tiles() {
+        let b = MALADETA;
+        let margin = map_extent_margin_m(&b);
+        let reach = map_tilt_reach_m(&b);
+        let ground = 940.0;
+        for h in (1_000..=7_100).step_by(100) {
+            let h = f64::from(h);
+            let p = MapPose {
+                eye: [0.0, ground + h, b.min_y - margin],
+                heading_deg: 0.0,
+                pitch_deg: max_map_pitch(h, reach),
+            };
+            let r = ray_through(p.heading_deg, p.pitch_deg, &LENS, 720.0, LENS.height);
+            let at = ray_plane(p.eye, r, ground).expect("bottom ray goes down");
+            assert!(b.contains(at[0], at[2]), "h {h}: {at:?}");
+        }
+    }
+
+    #[test]
+    fn the_orbit_tilt_respects_the_cap() {
+        let p = pose();
+        let (x, y) = (720.0, 450.0);
+        let pivot = hit(&p, x, y, flat);
+        let up = orbit(&p, &LENS, pivot, x, y, 0.0, 500.0, -40.0);
+        assert_eq!(up.pitch_deg, -40.0);
+        assert_under(&up, pivot, x, y, 1e-6);
+        let turned = orbit_on_terrain(&p, &LENS, pivot, x, y, 20.0, 500.0, -40.0, flat);
+        assert_eq!(turned.pitch_deg, -40.0);
+    }
+
+    /// A cursor that leaves the ground (above the horizon) during the drag:
+    /// the pivot keeps its pixel (the last valid pivot), it does not slide
+    /// down the column, and the heading still turns.
+    #[test]
+    fn a_cursor_above_the_horizon_keeps_the_last_valid_pivot() {
+        let p = pose();
+        let start = (900.0, 650.0);
+        let pivot = hit(&p, start.0, start.1, flat);
+        let sky = (300.0, 10.0);
+        assert!(ray_through(p.heading_deg, p.pitch_deg, &LENS, sky.0, sky.1)[1] > 0.0);
+        let at = orbit_pixel(&p, &LENS, pivot, sky.0, sky.1, 15.0, 0.0, MAP_PITCH_MAX_DEG)
+            .expect("pivot in front");
+        assert!((at.0 - start.0).abs() < 1e-6 && (at.1 - start.1).abs() < 1e-6);
+        let yawed = orbit(&p, &LENS, pivot, sky.0, sky.1, 15.0, 0.0, MAP_PITCH_MAX_DEG);
+        assert!((shortest_arc(p.heading_deg, yawed.heading_deg) - 15.0).abs() < 1e-9);
+        assert_under(&yawed, pivot, start.0, start.1, 1e-6);
+        assert!((distance(yawed.eye, pivot) - distance(p.eye, pivot)).abs() < 1e-6);
+        // Tilting toward grazing meanwhile: same pixel, within the limits.
+        let tilted = orbit(&p, &LENS, pivot, sky.0, sky.1, 5.0, 30.0, MAP_PITCH_MAX_DEG);
+        assert_under(&tilted, pivot, start.0, start.1, 1e-6);
+        assert!(tilted.pitch_deg > p.pitch_deg && tilted.pitch_deg <= MAP_PITCH_MAX_DEG);
+        // A cursor back on the ground anchors under the cursor again.
+        assert_eq!(
+            orbit_pixel(&p, &LENS, pivot, 700.0, 600.0, 0.0, 0.0, MAP_PITCH_MAX_DEG),
+            Some((700.0, 600.0))
+        );
+    }
+
+    /// A press whose ray points above the horizon orbits around the terrain
+    /// at the centre of the screen, pinned there.
+    #[test]
+    fn a_press_above_the_horizon_orbits_around_the_screen_centre() {
+        let p = pose();
+        let centre = hit(&p, 720.0, 450.0, flat);
+        let ground = hit(&p, 400.0, 700.0, flat);
+        assert_eq!(
+            orbit_press_pivot(&p, &LENS, 400.0, 700.0, Some(ground), Some(centre)),
+            Some((ground, None))
+        );
+        let pinned = Some((centre, Some((720.0, 450.0))));
+        assert_eq!(
+            orbit_press_pivot(&p, &LENS, 400.0, 5.0, None, Some(centre)),
+            pinned
+        );
+        // Terrain hit (a summit above the eye) along a ray above the horizon.
+        let summit = [0.0, 5_000.0, 0.0];
+        assert_eq!(
+            orbit_press_pivot(&p, &LENS, 400.0, 5.0, Some(summit), Some(centre)),
+            pinned
+        );
+        assert_eq!(orbit_press_pivot(&p, &LENS, 400.0, 5.0, None, None), None);
+        // The pinned centre keeps its pixel through a full grazing tilt.
+        let up = orbit(
+            &p,
+            &LENS,
+            centre,
+            720.0,
+            450.0,
+            30.0,
+            500.0,
+            MAP_PITCH_MAX_DEG,
+        );
+        assert_eq!(up.pitch_deg, MAP_PITCH_MAX_DEG);
+        assert_under(&up, centre, 720.0, 450.0, 1e-6);
+    }
+
+    #[test]
+    fn the_eye_box_scale_shrinks_continuously_with_the_altitude() {
+        for a in [-500.0, 0.0, 2_000.0, 4_000.0, MAP_EXTENT_SHRINK_FROM_M] {
+            assert_eq!(map_extent_scale(a), 1.0, "altitude {a}");
+        }
+        assert!((map_extent_scale(MAP_MAX_ALTITUDE_M) - MAP_EXTENT_SCALE_MIN).abs() < 1e-12);
+        assert_eq!(map_extent_scale(20_000.0), MAP_EXTENT_SCALE_MIN);
+        assert_eq!(map_extent_scale(f64::NAN), 1.0);
+        let mid = 0.5 * (MAP_EXTENT_SHRINK_FROM_M + MAP_MAX_ALTITUDE_M);
+        assert!((map_extent_scale(mid) - 0.5 * (1.0 + MAP_EXTENT_SCALE_MIN)).abs() < 1e-12);
+        // Continuous (no jump over 1 m) and never growing with the altitude.
+        let mut previous = map_extent_scale(3_000.0);
+        for a in 3_001..=9_000 {
+            let k = map_extent_scale(f64::from(a));
+            assert!(k <= previous && previous - k < 2e-4, "altitude {a}");
+            previous = k;
+        }
+    }
+
+    #[test]
+    fn up_to_4100_m_the_eye_box_is_the_tiles_plus_the_margin() {
+        let b = MALADETA;
+        let margin = map_extent_margin_m(&b);
+        for alt in [1_500.0, 3_000.0, 4_100.0] {
+            let out = MapPose {
+                eye: [1e6, alt, -1e6],
+                heading_deg: 185.0,
+                pitch_deg: -10.0,
+            };
+            let kept = keep_in_extent(&out, &b);
+            assert_eq!(kept.eye, [b.max_x + margin, alt, b.min_y - margin]);
+            // The outer corner itself is allowed.
+            assert_eq!(keep_in_extent(&kept, &b), kept);
+        }
+        // The opening camera (north of the Besurta, 4 100 m, near the north
+        // edge) is untouched.
+        let opening = MapPose {
+            eye: [3_200.0, 4_100.0, 7_998.0],
+            heading_deg: 185.0,
+            pitch_deg: -10.0,
+        };
+        assert_eq!(keep_in_extent(&opening, &b), opening);
+    }
+
+    #[test]
+    fn at_8000_m_the_eye_is_brought_over_the_middle_of_the_tiles() {
+        let b = MALADETA;
+        let margin = map_extent_margin_m(&b);
+        let (hx, hy) = (b.max_x + margin, b.max_y + margin);
+        let corner = MapPose {
+            eye: [hx, MAP_MAX_ALTITUDE_M, hy],
+            heading_deg: 200.0,
+            pitch_deg: -52.0,
+        };
+        let kept = keep_in_extent(&corner, &b);
+        let k = MAP_EXTENT_SCALE_MIN;
+        assert!((kept.eye[0] - hx * k).abs() < 1e-6, "{kept:?}");
+        assert!((kept.eye[2] - hy * k).abs() < 1e-6, "{kept:?}");
+        // Altitude, heading and pitch are kept.
+        assert_eq!(kept.eye[1], MAP_MAX_ALTITUDE_M);
+        assert_eq!(
+            (kept.heading_deg, kept.pitch_deg),
+            (corner.heading_deg, corner.pitch_deg)
+        );
+        // Inside the shrunk box: untouched.
+        let centre = MapPose {
+            eye: [1_000.0, MAP_MAX_ALTITUDE_M, -2_000.0],
+            ..corner
+        };
+        assert_eq!(keep_in_extent(&centre, &b), centre);
+        // The clamp is continuous in the altitude: no jump while climbing.
+        let mut previous = keep_in_extent(
+            &MapPose {
+                eye: [hx, 4_000.0, hy],
+                ..corner
+            },
+            &b,
+        );
+        for a in 4_001..=8_500 {
+            let alt = f64::from(a);
+            let now = keep_in_extent(
+                &MapPose {
+                    eye: [hx, alt, hy],
+                    ..corner
+                },
+                &b,
+            );
+            assert_eq!(now.eye[1], alt);
+            assert!(distance(now.eye, previous.eye) < 5.0, "altitude {a}");
+            previous = now;
+        }
+    }
+
+    /// An orbit drag high up, near the edge of the eye box: the step stops
+    /// at the box, so the end-of-frame clamp moves nothing and the pivot
+    /// stays at its (pinned) pixel.
+    #[test]
+    fn an_orbit_high_up_stops_at_the_eye_box_and_keeps_the_pivot_pixel() {
+        let b = MALADETA;
+        let k = map_extent_scale(7_000.0);
+        let half_x = (b.max_x + map_extent_margin_m(&b)) * k;
+        let p = MapPose {
+            eye: [half_x - 200.0, 7_000.0, 0.0],
+            heading_deg: 90.0,
+            pitch_deg: -50.0,
+        };
+        assert_eq!(keep_in_extent(&p, &b), p);
+        let at = (720.0, 450.0);
+        let pivot = hit(&p, at.0, at.1, flat);
+        let mut pose = p;
+        // Swing the eye round to the east of the pivot, past the box edge.
+        for _ in 0..40 {
+            let next = orbit_in_extent(
+                &pose,
+                &LENS,
+                pivot,
+                at.0,
+                at.1,
+                5.0,
+                0.0,
+                MAP_PITCH_MAX_DEG,
+                &b,
+                flat,
+            );
+            assert_eq!(keep_in_extent(&next, &b), next, "eye left the box");
+            assert_under(&next, pivot, at.0, at.1, 1e-3);
+            assert!((distance(next.eye, pivot) - distance(p.eye, pivot)).abs() < 1e-3);
+            pose = next;
+        }
+        // It did turn, up to the edge.
+        assert!(shortest_arc(p.heading_deg, pose.heading_deg).abs() > 1.0);
+        assert!((pose.eye[0] - half_x).abs() < 1.0, "{pose:?}");
+        // Without the box the same swing would have left it.
+        let free = orbit_on_terrain(
+            &p,
+            &LENS,
+            pivot,
+            at.0,
+            at.1,
+            200.0,
+            0.0,
+            MAP_PITCH_MAX_DEG,
+            flat,
+        );
+        assert_ne!(keep_in_extent(&free, &b), free);
     }
 }
