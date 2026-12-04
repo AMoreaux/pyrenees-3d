@@ -130,9 +130,11 @@ pub fn choose_landing(
     }
 }
 
-/// Camera mode. `Flight` is free flight (US-04), `Ground` walks (US-05).
+/// Camera mode. `Map` orbits the terrain (US-16, the default), `Flight` is
+/// free flight (US-04), `Ground` walks (US-05).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CameraMode {
+    Map,
     Flight,
     Ground,
 }
@@ -141,6 +143,7 @@ impl CameraMode {
     /// Value of `body[data-mode]` and of the pill buttons' `data-mode`.
     pub fn as_str(self) -> &'static str {
         match self {
+            CameraMode::Map => "carte",
             CameraMode::Flight => "vol",
             CameraMode::Ground => "sol",
         }
@@ -148,16 +151,20 @@ impl CameraMode {
 
     pub fn parse(text: &str) -> Option<Self> {
         match text {
+            "carte" => Some(CameraMode::Map),
             "vol" => Some(CameraMode::Flight),
             "sol" => Some(CameraMode::Ground),
             _ => None,
         }
     }
 
-    pub fn toggled(self) -> Self {
+    /// Next mode for `G`: Carte → Vol → Au sol → Carte, the order of the
+    /// segments in the selector.
+    pub fn next(self) -> Self {
         match self {
+            CameraMode::Map => CameraMode::Flight,
             CameraMode::Flight => CameraMode::Ground,
-            CameraMode::Ground => CameraMode::Flight,
+            CameraMode::Ground => CameraMode::Map,
         }
     }
 }
@@ -165,17 +172,20 @@ impl CameraMode {
 /// What a mode key asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeCommand {
-    Toggle,
+    /// `G`: the next mode in the cycle.
+    Cycle,
     Set(CameraMode),
 }
 
-/// Physical mode keys: `G` toggles, `1` is flight, `2` is ground. These are
-/// positions, so the AZERTY `&` / `é` keys (unshifted top row) work too.
+/// Physical mode keys: `G` cycles, `1` is flight, `2` is ground, `3` is the
+/// map. These are positions, so the AZERTY `&` / `é` / `"` keys (unshifted
+/// top row) work too.
 pub fn mode_command(code: &str) -> Option<ModeCommand> {
     match code {
-        "KeyG" => Some(ModeCommand::Toggle),
+        "KeyG" => Some(ModeCommand::Cycle),
         "Digit1" | "Numpad1" => Some(ModeCommand::Set(CameraMode::Flight)),
         "Digit2" | "Numpad2" => Some(ModeCommand::Set(CameraMode::Ground)),
+        "Digit3" | "Numpad3" => Some(ModeCommand::Set(CameraMode::Map)),
         _ => None,
     }
 }
@@ -183,7 +193,7 @@ pub fn mode_command(code: &str) -> Option<ModeCommand> {
 /// Mode after `command` from `current`.
 pub fn apply_mode_command(current: CameraMode, command: ModeCommand) -> CameraMode {
     match command {
-        ModeCommand::Toggle => current.toggled(),
+        ModeCommand::Cycle => current.next(),
         ModeCommand::Set(mode) => mode,
     }
 }
@@ -981,9 +991,12 @@ mod tests {
         }
     }
 
+    /// US-16 replaced the two-way toggle by a three-way cycle (Carte → Vol →
+    /// Au sol → Carte): the toggle assertions became cycle assertions; the
+    /// physical keys 1 and 2 are unchanged, 3 is new.
     #[test]
     fn mode_keys_are_physical() {
-        assert_eq!(mode_command("KeyG"), Some(ModeCommand::Toggle));
+        assert_eq!(mode_command("KeyG"), Some(ModeCommand::Cycle));
         assert_eq!(
             mode_command("Digit1"),
             Some(ModeCommand::Set(CameraMode::Flight))
@@ -992,19 +1005,25 @@ mod tests {
             mode_command("Numpad2"),
             Some(ModeCommand::Set(CameraMode::Ground))
         );
+        assert_eq!(
+            mode_command("Digit3"),
+            Some(ModeCommand::Set(CameraMode::Map))
+        );
         assert_eq!(mode_command("g"), None);
         assert_eq!(mode_command("KeyW"), None);
-        let ground = apply_mode_command(CameraMode::Flight, ModeCommand::Toggle);
+        let flight = apply_mode_command(CameraMode::Map, ModeCommand::Cycle);
+        assert_eq!(flight, CameraMode::Flight);
+        let ground = apply_mode_command(flight, ModeCommand::Cycle);
         assert_eq!(ground, CameraMode::Ground);
         assert_eq!(
-            apply_mode_command(ground, ModeCommand::Toggle),
-            CameraMode::Flight
+            apply_mode_command(ground, ModeCommand::Cycle),
+            CameraMode::Map
         );
         assert_eq!(
             apply_mode_command(ground, ModeCommand::Set(CameraMode::Ground)),
             CameraMode::Ground
         );
-        for mode in [CameraMode::Flight, CameraMode::Ground] {
+        for mode in [CameraMode::Map, CameraMode::Flight, CameraMode::Ground] {
             assert_eq!(CameraMode::parse(mode.as_str()), Some(mode));
         }
         assert_eq!(CameraMode::parse("air"), None);

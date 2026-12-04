@@ -113,9 +113,9 @@ The viewer forces the wgpu GL backend, so the page uses WebGL2 even when the bro
 
 ### Camera
 
-The opening view is 42.712°N, 0.660°E, 4100 m, heading 185° (0 is north, 90 is east), pitch −10°, field of view 55°. It looks south from the north side of the Besurta toward the Aneto.
+The opening view is 42.712°N, 0.660°E, 4100 m, heading 185° (0 is north, 90 is east), pitch −10°, field of view 55°. It looks south from the north side of the Besurta toward the Aneto. Since US-16 it opens in **Map** mode (see below); `#cam=lon,lat,height,heading,pitch` still poses the camera, as a map camera (a pitch above −10° is brought to −20°).
 
-Keys are physical positions (`KeyboardEvent.code`), so the same keys work on AZERTY and QWERTY.
+The table below is **Vol** (free flight). Keys are physical positions (`KeyboardEvent.code`), so the same keys work on AZERTY and QWERTY.
 
 | Key | Action |
 | --- | --- |
@@ -125,8 +125,11 @@ Keys are physical positions (`KeyboardEvent.code`), so the same keys work on AZE
 | Shift / Alt | ×3 / ×0.25 speed |
 | H | Return to the opening view |
 | Left drag | Look |
+| Right drag, or Shift + left drag | Slide sideways and up / down |
 | Wheel | Dolly along the view |
-| G, or 1 / 2 | Toggle flight and ground, or pick Vol / Au sol |
+| Double-click | Fly to the terrain point |
+| G, or 1 / 2 / 3 | Cycle Carte → Vol → Au sol, or pick Vol / Au sol / Carte |
+| N, or the compass | Back to north |
 | T | Open or close the Traces · Photos panel |
 | Left / right (photo open) | Previous / next photo instead of strafing |
 
@@ -134,21 +137,50 @@ Speed is `clamp(0.5 × height above ground, 20, 1200)` metres per second. The ca
 
 ### Ground mode
 
-`G` toggles between flight and ground; `1` selects flight and `2` ground (physical keys, so the AZERTY `&` and `é` keys). The Vol | Au sol pill at the bottom centre does the same. On foot:
+`G` cycles Carte → Vol → Au sol; `1` selects flight, `2` ground and `3` the map (physical keys, so the AZERTY `&`, `é` and `"` keys). The Carte | Vol | Au sol pill at the bottom centre does the same. On foot:
 
 | Key | Action |
 | --- | --- |
 | W / S, or up / down | Walk forward / back (Z / S on AZERTY) |
 | A / D, or left / right | Step sideways (Q / D on AZERTY) |
 | Shift | Run, ×3 |
-| Click | Capture the pointer for mouse look; Escape releases it |
+| Drag | Look around (no pointer capture since US-16) |
 | H | Back to flight at the opening view |
 
 The eye is 1.7 m above the heightmap: the finest loaded tile under the walker, bilinear between posts. A nodata post is left out of the blend; a cell with no data falls back to the next coarser tile, then to the last ground walked on. Rising ground lifts the eye at once and falling ground lowers it over 0.15 s, so the eye is never below ground + 1.7 m. The pace is 1.4 m/s, 4.2 m/s with Shift, normalised on diagonals and scaled by frame time. Uphill it is multiplied by `clamp(1 − slope / 45°, 0.3, 1)`, and a step steeper than 50° is refused (the HUD says `Pente trop raide`). The walker stays inside the tileset box (0.50–0.73°E, 42.57–42.71°N). Pitch is limited to ±85° and the field of view is 70°.
 
-Flight to ground drops onto the terrain under the camera over 1.5 s, pulled into the box first (the opening view at 42.712°N lands on the northern edge), with the pitch levelled. Ground to flight rises vertically to 300 m above the ground over 1.2 s, pitch −20°, field of view back to 55°. Choosing a summit in search while on foot switches to flight and flies there. On foot a click on the terrain captures the pointer instead of closing the summit card; Escape closes it. The HUD at the bottom left shows the position, the ground altitude, the slope under the feet (with ↗ / ↘ along the heading), and the pace. Camera keys do nothing while focus is in the search field or any other text field. The walking logic is `pyren3d-terrain/src/ground.rs` and is unit-tested.
+Flight to ground drops onto the terrain under the camera over 1.5 s, pulled into the box first (the opening view at 42.712°N lands on the northern edge), with the pitch levelled. Ground to flight rises vertically to 300 m above the ground over 1.2 s, pitch −20°, field of view back to 55°. Choosing a summit in search while on foot switches to the map and flies there. On foot a click on the terrain does not close the summit card; Escape closes it. The HUD at the bottom left shows the position, the ground altitude, the slope under the feet (with ↗ / ↘ along the heading), and the pace. Camera keys do nothing while focus is in the search field or any other text field. The walking logic is `pyren3d-terrain/src/ground.rs` and is unit-tested.
 
 Snow in the shader is decorative and on by default. It is not a glacier map.
+
+## Navigation : mode Carte (US-16)
+
+Le viewer s’ouvre en mode **Carte**, à la manière de Google Earth : la caméra tourne autour d’un point du relief au lieu de voler à la première personne. Le sélecteur en bas au centre a trois segments, **Carte · Vol · Au sol** ; `G` les parcourt dans cet ordre, `1` = Vol, `2` = Au sol, `3` = Carte. Les transitions sont animées et ne passent jamais sous le sol.
+
+| Geste | Carte (défaut) | Vol libre | Au sol |
+| --- | --- | --- | --- |
+| Glisser (clic gauche) | Déplacer la carte : le point saisi reste sous le curseur | Tourner le regard | Tourner le regard, sans capture du pointeur |
+| Glisser clic droit, ou Maj + glisser | Tourner (horizontal) et incliner (vertical) autour du point saisi | Déplacer latéralement | — |
+| Molette, pincement du pavé tactile, `+` / `−` | Zoomer vers le point sous le curseur (ou le centre) | Avancer ou reculer (molette) | — |
+| Double-clic | Voler jusqu’au point (centré, deux fois plus près) | Voler jusqu’au point | — |
+| ZQSD / WASD / flèches | Déplacer la carte | Se déplacer | Marcher |
+| Maj + ← / → | Tourner autour du point au centre de l’écran | — | — |
+| Maj + ↑ / ↓ | Incliner (↓ vers la vue de dessus) | — | — |
+| Boussole (clic) ou `N` | Revenir au nord en tournant autour du centre | Revenir au nord | Revenir au nord |
+| `?` | Afficher ou masquer les « Commandes » | idem | idem |
+
+- **Inclinaison** : de 8° de la verticale (presque vue de dessus, tangage −82°) à 80° de la verticale (rasante, 10° sous l’horizon, tangage −10°), jamais au-dessus de l’horizon. Glisser vers le bas (ou Maj + ↓) incline vers la vue de dessus.
+- **Altitude** : plafond de 8 000 m (altitude absolue de l’œil), plancher à 5 m au-dessus du relief.
+- **Double-clic** : vol animé (accélère puis ralentit), jamais un saut ; durée `clamp(0,8 + 0,22 × √distance_km, 0,8, 1,5)` s, soit 0,8 à 1,5 s (0,2 s avec `prefers-reduced-motion`). Le point arrive au centre, deux fois plus près. La collision (5 m, crêtes) s’applique à chaque image. Tout geste de navigation (appui, clic, molette, ZQSD, flèches, + / −, N, G, 1 / 2 / 3, H, Espace, C, Échap) arrête le vol sur place.
+- **Zoom** : multiplicatif (`distance × exp(molette)`), entre 30 m et 40 km du point visé. Les `deltaMode` lignes (×33 px) et pages (×hauteur) sont ramenés en pixels, chaque événement est borné, et Ctrl + molette (pincement dans Chrome et Firefox) zoome la carte sans zoomer la page.
+- **Inertie** : après un déplacement, une rotation ou un coup de molette, le mouvement continue et s’amortit (constante de temps 0,2 s) ; il s’arrête toujours avant 1 s. Un nouvel appui l’arrête.
+- **Clic droit** : pas de menu contextuel sur le relief ; le clic du milieu ne lance pas le défilement automatique.
+- **Collision** : l’œil reste au moins 5 m au-dessus du relief, et le segment œil → point saisi ne traverse pas de crête (la caméra est relevée, ou inclinée vers la vue de dessus pendant une rotation). Le pivot est toujours un point du relief. La contrainte (avec le plafond de 8 000 m) s’applique après chaque geste, pas d’inertie, zoom, animation et changement de mode. Exception : pendant le retour au nord, seuls les 5 m et le plafond sont vérifiés, pour garder l’inclinaison et l’altitude.
+- **Boussole** : en haut à droite, verre comme le reste de l’interface ; l’aiguille montre le nord. Elle se décale à gauche quand une fiche est ouverte à droite. Un clic ou `N` revient au nord en 600 ms (ease-out cubique `1 − (1 − t)³`, 300 ms avec `prefers-reduced-motion`) sans changer le point visé, l’inclinaison ni l’altitude.
+- **Commandes** : le bouton « ? » sous la boussole, ou la touche `?`, ouvre l’aide, en français, avec les gestes du mode actif. Elle s’affiche seule à la première visite (`localStorage` `pyrenees3d.commandes.vuee`) et se ferme avec ×, Échap ou un clic à côté.
+- **Vue enregistrée** (lien magique, US-13) : `SavedView` porte désormais `mode` (`carte`, `vol`, `sol`) en plus de `ground`. Une vue enregistrée avant US-16 n’a pas de `mode` : elle revient en Vol (ou Au sol si `ground`), son sens d’origine.
+
+Les calculs sont dans `pyren3d-terrain/src/map_camera.rs` (fonctions pures, testées) ; `pyren3d-viewer/src/app_map.rs` relie les événements DOM. La caméra Carte est la même caméra que le vol (œil, cap, tangage) rendue par la même `camera_view_proj` main gauche ; seuls les gestes changent. Déplacer : `E' = G − t·r` avec `r` le rayon sous le curseur et `t = (G.y − E.y) / r.y` (altitude conservée). Tourner : `E' = P − d·r(curseur, nouvelle orientation)`, `d = |E − P|`. Zoomer : `E' = P + (E − P)·k`.
 
 ## Account and sync (US-13)
 

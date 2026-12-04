@@ -12,6 +12,10 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 glam = "0.30"
 
+# Native tests check the map camera's closed forms against `camera_view_proj`.
+[dev-dependencies]
+pyren3d-terrain = { path = "../pyren3d-terrain" }
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 pyren3d-terrain = { path = "../pyren3d-terrain" }
 serde_json = "1"
@@ -61,6 +65,7 @@ web-sys = { version = "0.3", features = [
     "IdbTransactionMode",
     "KeyboardEvent",
     "Location",
+    "MediaQueryList",
     "MouseEvent",
     "Navigator",
     "Node",

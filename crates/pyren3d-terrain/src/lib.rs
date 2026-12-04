@@ -13,6 +13,7 @@ mod gpx;
 mod ground;
 mod labels;
 mod lod;
+mod map_camera;
 mod mesh;
 mod occlusion;
 mod peaks;
@@ -70,6 +71,18 @@ pub use labels::{
     LabelMode, LeaderStyle, PlacedLabel,
 };
 pub use lod::{select_gated, select_tiles, Selection, SplitPolicy};
+pub use map_camera::{
+    aim, cancels_flight, centred_on_terrain, clamp_map_pitch, constrain, distance, ease_in_out,
+    ease_out_cubic, eye_looking_at, forward, goto_duration_s, goto_on_terrain, goto_pose, is_clear,
+    key_orbit, key_pan, key_zoom_amount, min_eye_altitude, north_pose, orbit, orbit_angles,
+    orbit_on_terrain, pan_to, pivot_row, project, ray_plane, ray_through, shortest_arc,
+    wheel_zoom_amount, wrap_heading, zoom_about, GotoFlight, Inertia, Lens, MapPose, Vec3d,
+    VelocityTracker, ZoomGlide, COMPASS_REDUCED_S, COMPASS_S, GOTO_DISTANCE_FACTOR, GOTO_MAX_S,
+    GOTO_MIN_S, GOTO_REDUCED_S, INERTIA_MAX_S, INERTIA_TAU_S, KEY_ORBIT_DEG_S, KEY_ZOOM_STEP,
+    MAP_MAX_ALTITUDE_M, MAP_MAX_DISTANCE_M, MAP_MIN_CLEARANCE_M, MAP_MIN_DISTANCE_M,
+    MAP_PITCH_MAX_DEG, MAP_PITCH_MIN_DEG, ORBIT_TILT_DEG_PER_PX, ORBIT_YAW_DEG_PER_PX,
+    PINCH_ZOOM_PER_PX, WHEEL_LINE_PX, WHEEL_MAX_PX, WHEEL_ZOOM_PER_PX, ZOOM_GLIDE_TAU_S,
+};
 pub use mesh::{build_mesh, build_mesh_strided, MeshError, TerrainMesh, TerrainVertex};
 pub use occlusion::{anchor_metres, occluded_by_ridge};
 pub use peaks::{

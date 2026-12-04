@@ -17,6 +17,8 @@
 //! Garder les deux » chooser is for the first import of a same file (US-14).
 
 use serde::{Deserialize, Serialize};
+
+use crate::ground::CameraMode;
 use serde_json::Value;
 
 use crate::photo_store::{PhotoSource, PlacementSource, StoredPhoto, STORED_PHOTO_VERSION};
@@ -473,7 +475,13 @@ pub struct SavedView {
     pub heading_deg: f32,
     pub pitch_deg: f32,
     pub fov_deg: f32,
+    /// On foot. Kept next to `mode` so a view saved by this version still
+    /// reads in an older one.
     pub ground: bool,
+    /// `carte`, `vol` or `sol` (US-16). Views saved before US-16 have none:
+    /// see [`SavedView::camera_mode`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
     pub panel_open: bool,
     /// `tracks` or `photos`.
     pub panel_tab: String,
@@ -483,6 +491,21 @@ pub struct SavedView {
 impl SavedView {
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// Mode to restore. A view saved before US-16 has no `mode`: it was a
+    /// free-flight pose (`ground: false`, possibly looking above the horizon)
+    /// or a walk (`ground: true`), and is restored as exactly that. An
+    /// unknown `mode` falls back the same way.
+    pub fn camera_mode(&self) -> CameraMode {
+        self.mode
+            .as_deref()
+            .and_then(CameraMode::parse)
+            .unwrap_or(if self.ground {
+                CameraMode::Ground
+            } else {
+                CameraMode::Flight
+            })
     }
 }
 
@@ -921,6 +944,7 @@ mod tests {
             pitch_deg: -10.0,
             fov_deg: 55.0,
             ground: false,
+            mode: Some("carte".into()),
             panel_open: true,
             panel_tab: "photos".into(),
             card: Some(SavedCard {
@@ -947,6 +971,28 @@ mod tests {
         assert!(restore_view(&json, 1_000_000.0 - 10_000.0).is_some());
         assert_eq!(restore_view("not json", 0.0), None);
         assert_eq!(restore_view("{}", 0.0), None);
+    }
+
+    /// US-16: a Map view comes back as Map; a view saved before US-16 (no
+    /// `mode`) keeps its meaning, flight or walk.
+    #[test]
+    fn saved_view_mode_is_compatible_with_older_views() {
+        let map = view(1_000.0);
+        let json = map.to_json();
+        assert!(json.contains(r#""mode":"carte""#), "{json}");
+        let back = restore_view(&json, 2_000.0).expect("view");
+        assert_eq!(back.camera_mode(), CameraMode::Map);
+        let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+        old.as_object_mut().unwrap().remove("mode");
+        let flight = restore_view(&old.to_string(), 2_000.0).expect("old view");
+        assert_eq!(flight.mode, None);
+        assert_eq!(flight.camera_mode(), CameraMode::Flight);
+        old["ground"] = serde_json::Value::Bool(true);
+        let walk = restore_view(&old.to_string(), 2_000.0).expect("old view");
+        assert_eq!(walk.camera_mode(), CameraMode::Ground);
+        let mut odd = map.clone();
+        odd.mode = Some("sous-marin".into());
+        assert_eq!(odd.camera_mode(), CameraMode::Flight);
     }
 
     #[test]

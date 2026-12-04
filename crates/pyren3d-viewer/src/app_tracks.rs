@@ -10,9 +10,9 @@ use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
     cursor_label, distance_to_projected, drape_track, frame_box, grade_at, ground_height,
     hex_to_linear_rgba, import_summary, name_from_file, occluded_by_ridge, panel_markup, parse_gpx,
-    prepare_track, profile_at, push_ribbon, track_card_markup, CameraMode, DrapedTrack, GpxError,
-    ProfileScale, RibbonVertex, RowMode, StoredTrack, SyncStatus, TrackCardView, TrackRow,
-    TrackStats, PICK_RADIUS_PX, RIBBON_LIFT_M, TRACK_PALETTE,
+    prepare_track, profile_at, push_ribbon, track_card_markup, DrapedTrack, GpxError, ProfileScale,
+    RibbonVertex, RowMode, StoredTrack, SyncStatus, TrackCardView, TrackRow, TrackStats,
+    PICK_RADIUS_PX, RIBBON_LIFT_M, TRACK_PALETTE,
 };
 use wasm_bindgen::JsValue;
 
@@ -801,16 +801,17 @@ impl App {
             pitch_deg: pose.pitch_deg as f32,
             fov_y_deg: FLIGHT_FOV_DEG,
         };
-        if self.mode == CameraMode::Ground {
-            self.set_mode(CameraMode::Flight);
-        }
+        self.leave_ground();
+        self.map.compass_stop();
         let distance = self.camera.position.distance(to.position);
         self.flight = Some(SummitFlight {
             from: self.camera,
             to,
-            elapsed: 0.0,
-            duration: (distance / 1_200.0).clamp(1.15, 3.4),
+            clock: pyren3d_terrain::GotoFlight::new(f64::from(
+                (distance / 1_200.0).clamp(1.15, 3.4),
+            )),
             kind: FlightKind::Summit,
+            focus: None,
         });
         set_fly_state("going");
     }
