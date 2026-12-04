@@ -445,4 +445,76 @@ mod tests {
         .unwrap_err();
         assert!(format!("{err:#}").contains("tile"), "{err:#}");
     }
+
+    /// The MDT05-style fine levels use the same post order as the base. A
+    /// synthetic fine raster rises 800 m per degree to the east and 500 m per
+    /// degree to the south, over a flat base, so every fine mesh must have
+    /// its eastern posts higher, its southern posts higher, and row 0 on the
+    /// northern edge.
+    #[test]
+    fn fine_levels_keep_columns_west_to_east_and_rows_north_to_south() {
+        use pyren3d_terrain::build_mesh;
+        let dir = temp("columns");
+        let (cols, rows, pixel) = (9_000usize, 9_000usize, 0.4 / 9_000.0);
+        let mut samples = Vec::with_capacity(cols * rows);
+        for row in 0..rows {
+            for col in 0..cols {
+                let lon = 0.40 + (col as f64 + 0.5) * pixel;
+                let lat = 42.80 - (row as f64 + 0.5) * pixel;
+                samples.push((1_500.0 + (lon - 0.50) * 800.0 + (42.65 - lat) * 500.0) as f32);
+            }
+        }
+        let mdt = DemRaster::new(cols, rows, 0.40, 42.80, pixel, pixel, samples).unwrap();
+        let flat = DemRaster::new(
+            cols,
+            rows,
+            0.40,
+            42.80,
+            pixel,
+            pixel,
+            vec![1_500.0; cols * rows],
+        )
+        .unwrap();
+        write_tileset(&flat, BOX, "test", 64, Some(1), 30.0, &dir).unwrap();
+        let index = add_detail(
+            &mdt,
+            &dir,
+            &DetailOptions {
+                levels: 1,
+                feather_m: 50.0,
+            },
+        )
+        .unwrap();
+        let detail = index.detail.as_ref().unwrap();
+        assert!(detail.min_level >= 2);
+        let layout = index.layout();
+        let n = layout.samples();
+        let mut tiles = 0;
+        for id in tiles_in(&detail.levels) {
+            let heights = read_tile(&dir, &format!("{}/{}/{}", id.level, id.x, id.y));
+            let mesh = build_mesh(&layout, id, &heights).unwrap();
+            for row in 0..n {
+                for col in 1..n {
+                    let w = mesh.vertices[(row * n + col - 1) as usize].position;
+                    let e = mesh.vertices[(row * n + col) as usize].position;
+                    assert!(e[0] > w[0]);
+                    assert!(e[1] >= w[1], "{id}: fine height falls to the east");
+                }
+            }
+            for col in 0..n {
+                let north = mesh.vertices[col as usize].position;
+                let south = mesh.vertices[((n - 1) * n + col) as usize].position;
+                assert!(north[2] > south[2]);
+                assert!(
+                    south[1] >= north[1],
+                    "{id}: fine height falls to the south col {col}: north {} south {}",
+                    north[1],
+                    south[1]
+                );
+            }
+            tiles += 1;
+        }
+        assert!(tiles > 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -706,7 +706,9 @@ impl App {
     /// Yaw and pitch from a mouse delta, in degrees. Pitch limits depend on
     /// the mode: flight keeps its −85…80°, on foot ±85°.
     fn look(&mut self, yaw_deg: f32, pitch_deg: f32) {
-        self.camera.heading_deg -= yaw_deg;
+        // Mouse right turns right: clockwise seen from above, heading grows.
+        // With the left-handed camera this turns toward screen right.
+        self.camera.heading_deg += yaw_deg;
         let pitch = self.camera.pitch_deg - pitch_deg;
         self.camera.pitch_deg = match self.mode {
             CameraMode::Flight => pitch.clamp(-85.0, 80.0),
@@ -976,23 +978,17 @@ impl App {
 
 impl Camera {
     fn matrices(&self, aspect: f32, ground: f32) -> (Mat4, Mat4) {
-        let heading = self.heading_deg.to_radians();
-        let pitch = self.pitch_deg.to_radians();
-        let forward = Vec3::new(
-            heading.sin() * pitch.cos(),
-            pitch.sin(),
-            heading.cos() * pitch.cos(),
-        );
-        let view = Mat4::look_at_rh(self.position, self.position + forward, Vec3::Y);
         let clearance = (self.position.y - ground).max(1.0);
         let near = (clearance * 0.04).clamp(0.4, 50.0);
-        let proj = Mat4::perspective_rh(
-            self.fov_y_deg.to_radians(),
+        let view_proj = crate::project::camera_view_proj(
+            self.position,
+            self.heading_deg,
+            self.pitch_deg,
+            self.fov_y_deg,
             aspect.max(0.05),
             near,
             80_000.0,
         );
-        let view_proj = proj * view;
         (view_proj, view_proj.inverse())
     }
 }

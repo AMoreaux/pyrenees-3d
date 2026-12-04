@@ -150,4 +150,110 @@ mod tests {
         }
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// Column order through the tiling chain: a synthetic geographic GeoTIFF whose height
+    /// grows to the east and to the south. In the written tiles, and in the
+    /// meshes built from them, the eastern posts must be the higher ones and
+    /// row 0 must be the northern edge. Guards against an east-west mirror in
+    /// the tile data (the reported mirror came from the camera, not here).
+    #[test]
+    fn geotiff_columns_run_west_to_east_in_tiles_and_meshes() {
+        use pyren3d_terrain::build_mesh;
+        use tiff::encoder::colortype::GrayI16;
+
+        let (width, height) = (400u32, 300u32);
+        let (west, north) = (0.40f64, 42.80f64);
+        let (sx, sy) = (0.001f64, 0.001f64);
+        let value = |col: u32, row: u32| 1_000 + col as i16 * 3 + row as i16;
+        let mut data = Vec::new();
+        for row in 0..height {
+            for col in 0..width {
+                data.push(value(col, row));
+            }
+        }
+        let mut buffer = std::io::Cursor::new(Vec::new());
+        {
+            let mut encoder = tiff::encoder::TiffEncoder::new(&mut buffer).unwrap();
+            let mut image = encoder.new_image::<GrayI16>(width, height).unwrap();
+            image
+                .encoder()
+                .write_tag(tiff::tags::Tag::ModelPixelScaleTag, &[sx, sy, 0.0][..])
+                .unwrap();
+            image
+                .encoder()
+                .write_tag(
+                    tiff::tags::Tag::ModelTiepointTag,
+                    &[0.0, 0.0, 0.0, west, north, 0.0][..],
+                )
+                .unwrap();
+            image.write_data(&data).unwrap();
+        }
+        let dem = crate::read_dem(std::io::Cursor::new(buffer.into_inner())).unwrap();
+
+        let bounds = Wgs84Bounds {
+            west: 0.50,
+            south: 42.57,
+            east: 0.73,
+            north: 42.71,
+        };
+        let dir = std::env::temp_dir().join(format!("pyren3d-columns-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let index = write_tileset(&dem, bounds, "test", 64, Some(2), 30.0, &dir).unwrap();
+        let layout = index.layout();
+        let n = layout.samples();
+
+        let mut checked = 0;
+        for id in layout.all_tiles() {
+            let path = dir
+                .join(id.level.to_string())
+                .join(id.x.to_string())
+                .join(format!("{}.u16", id.y));
+            let heights = decode_u16_le(&fs::read(path).unwrap(), (n * n) as usize).unwrap();
+            let mesh = build_mesh(&layout, id, &heights).unwrap();
+            for row in 0..n {
+                for col in 1..n {
+                    let west_post = mesh.vertices[(row * n + col - 1) as usize].position;
+                    let east_post = mesh.vertices[(row * n + col) as usize].position;
+                    assert!(
+                        east_post[0] > west_post[0],
+                        "column {col} is not east of {}",
+                        col - 1
+                    );
+                    assert!(
+                        east_post[1] > west_post[1],
+                        "{id}: height falls to the east at row {row}, col {col}"
+                    );
+                    checked += 1;
+                }
+            }
+            for col in 0..n {
+                let north_post = mesh.vertices[col as usize].position;
+                let south_post = mesh.vertices[((n - 1) * n + col) as usize].position;
+                assert!(
+                    north_post[2] > south_post[2],
+                    "row 0 is not the northern edge"
+                );
+                assert!(
+                    south_post[1] > north_post[1],
+                    "{id}: height falls to the south at col {col}"
+                );
+            }
+            // Each mesh post sits where the source raster puts that lon/lat.
+            for (col, row) in [(0, 0), (n - 1, 0), (0, n - 1), (n / 2, n / 3)] {
+                let (x, y) = layout.sample_world(id, col, row);
+                let (lon, lat) = layout.projection.to_wgs84(x, y);
+                let source = dem.sample_bilinear(lon, lat).unwrap();
+                let post = mesh.vertices[(row * n + col) as usize];
+                assert!((post.position[0] as f64 - x).abs() < 0.5);
+                assert!((post.position[2] as f64 - y).abs() < 0.5);
+                assert!(
+                    (post.position[1] - source).abs() < 0.2,
+                    "{id}: {} vs {source}",
+                    post.position[1]
+                );
+            }
+        }
+        assert!(checked > 1_000);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
