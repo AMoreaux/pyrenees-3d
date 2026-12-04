@@ -31,11 +31,12 @@ mod track_store;
 mod track_ui;
 
 pub use account::{
-    can_modify, classify_otp_failure, last_write_wins, parse_timestamp_ms, path_in_owner_folder,
-    plan_sign_out, pull_decision, read_link_return, redirect_url, removed_on_server, resend_label,
-    restore_view, should_offer_sync, validate_email, AuthFailure, LinkReturn, OtpOutcome,
-    OtpRequest, PullAction, SavedCard, SavedView, SignOutPlan, Winner, AUTH_EMAIL_KEY,
-    LAST_SYNC_KEY, RESEND_SECONDS, SYNC_LATER_KEY, SYNC_LATER_MS, VIEW_KEY, VIEW_TTL_MS,
+    can_modify, can_modify_photo, classify_otp_failure, last_write_wins, parse_timestamp_ms,
+    path_in_owner_folder, plan_sign_out, pull_decision, read_link_return, redirect_url,
+    removed_on_server, resend_label, restore_view, safe_storage_path, should_offer_sync,
+    validate_email, AuthFailure, LinkReturn, OtpOutcome, OtpRequest, PullAction, SavedCard,
+    SavedView, SignOutPlan, Winner, AUTH_EMAIL_KEY, LAST_SYNC_KEY, RESEND_SECONDS, SYNC_LATER_KEY,
+    SYNC_LATER_MS, VIEW_KEY, VIEW_TTL_MS,
 };
 pub use account_ui::{
     account_row_markup, ago, dialog_markup, foot_markup, import_counts, initials,

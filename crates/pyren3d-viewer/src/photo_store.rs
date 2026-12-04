@@ -14,18 +14,18 @@
 //! photo is never half stored. The panel only needs metadata and thumbnails
 //! at load; the original is read when the photo card opens.
 //!
-//! With an account (US-13) [`SupabasePhotoStore`] is the source of truth:
-//! rows in `public.photos`, files in the private `photos` bucket under
-//! `<uid>/…`. IndexedDB stays the offline cache and holds the local imports;
-//! `sync.rs` decides when records move between the two.
+//! With the family album, [`SupabasePhotoStore`] reads every row of
+//! `public.photos` and every file in the public `photos` bucket. Writes stay
+//! in the owner's folder `<uid>/…`. IndexedDB stays the offline cache and
+//! holds local imports; `sync.rs` decides when records move between the two.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use js_sys::{Array, Promise};
 use pyren3d_terrain::{
-    parse_timestamp_ms, path_in_owner_folder, AuthFailure, StoredPhoto, STORE_PHOTOS,
-    STORE_PHOTO_FILES, STORE_PHOTO_THUMBS,
+    parse_timestamp_ms, path_in_owner_folder, safe_storage_path, AuthFailure, StoredPhoto,
+    STORE_PHOTOS, STORE_PHOTO_FILES, STORE_PHOTO_THUMBS,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -385,9 +385,9 @@ impl PhotoStore for MemoryPhotoStore {
     }
 }
 
-/// `public.photos` and the private `photos` bucket, through the session of
-/// the bridge. RLS limits rows and objects to the owner: every path starts
-/// with `<owner>/`, which the migration also checks.
+/// `public.photos` and the public `photos` bucket, through the bridge.
+/// Anyone may read; writes stay in the owner's folder `<owner>/`, which the
+/// migration also checks.
 pub struct SupabasePhotoStore {
     pub owner: String,
 }
@@ -533,7 +533,7 @@ impl SupabasePhotoStore {
             .as_ref()
             .and_then(|r| r.get(key))
             .and_then(|p| p.as_str())
-            .filter(|p| path_in_owner_folder(&self.owner, p))
+            .filter(|p| safe_storage_path(p))
         else {
             return Ok(None);
         };
@@ -566,20 +566,19 @@ pub async fn load_thumbs() -> Result<Vec<(String, Blob)>, String> {
 }
 
 /// The original for the card: the browser copy first; a photo pulled from
-/// the account has none until it is opened, so it is downloaded from the
-/// private bucket then and cached.
+/// the family album has none until it is opened, so it is downloaded from
+/// the public bucket then and cached.
 pub async fn load_original(id: &str) -> Result<Option<Blob>, String> {
     let store = local().ok_or("no photo store")?;
     if let Some(blob) = store.load_original(id).await? {
         return Ok(Some(blob));
     }
-    let Some(owner) = account::owner() else {
-        return Ok(None);
-    };
-    if !account::can_sync_now() {
+    if !account::can_fetch_shared() {
         return Ok(None);
     }
-    let remote = SupabasePhotoStore { owner };
+    let remote = SupabasePhotoStore {
+        owner: account::owner().unwrap_or_default(),
+    };
     let blob = remote.load_original(id).await?;
     if let Some(blob) = &blob {
         let _ = store.put_files(id, None, Some(blob)).await;

@@ -68,6 +68,8 @@ pub struct PhotoRow {
     pub placed: bool,
     pub selected: bool,
     pub sync: SyncStatus,
+    /// Place, move and delete. False for a family photo the visitor does not own.
+    pub editable: bool,
 }
 
 pub fn photos_panel_markup(
@@ -156,19 +158,26 @@ fn photo_row_markup(row: &PhotoRow, mode: Option<RowMode>) -> String {
         None => r#"<span class="tp-thumb is-empty"></span>"#.to_string(),
     };
     let place_label = if row.placed { "Déplacer" } else { "Placer" };
-    let place_button = if row.placed {
-        String::new()
-    } else {
+    let place_button = if row.editable && !row.placed {
         r#"<button type="button" class="tp-place" data-action="ph-place">Placer</button>"#
             .to_string()
+    } else {
+        String::new()
     };
-    let expanded = if mode == Some(RowMode::Menu) {
+    let expanded = if row.editable && mode == Some(RowMode::Menu) {
         "true"
     } else {
         "false"
     };
+    let menu_button = if row.editable {
+        format!(
+            r#"<button type="button" class="tp-more" data-action="ph-menu" aria-haspopup="menu" aria-expanded="{expanded}" aria-label="Actions pour « {name} »">⋯</button>"#
+        )
+    } else {
+        String::new()
+    };
     let mut html = format!(
-        r#"<li class="{class}" data-photo="{id}">{thumb}<button type="button" class="tp-main" data-action="ph-open" title="{name}"><span class="tp-name">{name}</span><span class="tp-meta">{meta}</span></button>{place_button}{retry}{badge}<button type="button" class="tp-more" data-action="ph-menu" aria-haspopup="menu" aria-expanded="{expanded}" aria-label="Actions pour « {name} »">⋯</button>"#,
+        r#"<li class="{class}" data-photo="{id}">{thumb}<button type="button" class="tp-main" data-action="ph-open" title="{name}"><span class="tp-name">{name}</span><span class="tp-meta">{meta}</span></button>{place_button}{retry}{badge}{menu_button}"#,
         meta = esc(&row.meta),
         badge = row.sync.badge_markup(),
         retry = if row.sync == SyncStatus::SyncError {
@@ -177,14 +186,16 @@ fn photo_row_markup(row: &PhotoRow, mode: Option<RowMode>) -> String {
             ""
         },
     );
-    match mode {
-        Some(RowMode::Menu) => html.push_str(&format!(
-            r#"<div class="tp-menu" role="menu"><button type="button" role="menuitem" data-action="ph-place">{place_label}</button><button type="button" role="menuitem" class="is-danger" data-action="ph-delete">Supprimer</button></div>"#
-        )),
-        Some(RowMode::ConfirmDelete) => {
-            html.push_str(&photo_confirm_markup(&row.name, "ph-", row.sync))
+    if row.editable {
+        match mode {
+            Some(RowMode::Menu) => html.push_str(&format!(
+                r#"<div class="tp-menu" role="menu"><button type="button" role="menuitem" data-action="ph-place">{place_label}</button><button type="button" role="menuitem" class="is-danger" data-action="ph-delete">Supprimer</button></div>"#
+            )),
+            Some(RowMode::ConfirmDelete) => {
+                html.push_str(&photo_confirm_markup(&row.name, "ph-", row.sync))
+            }
+            _ => {}
         }
-        _ => {}
     }
     html.push_str("</li>");
     html
@@ -232,6 +243,8 @@ pub struct PhotoCardView<'a> {
     pub size_bytes: u64,
     pub sync: SyncStatus,
     pub confirm_delete: bool,
+    /// Move and delete. False for a family photo the visitor does not own.
+    pub editable: bool,
 }
 
 pub fn photo_card_markup(view: &PhotoCardView<'_>) -> String {
@@ -310,12 +323,14 @@ pub fn photo_card_markup(view: &PhotoCardView<'_>) -> String {
     ));
     html.push_str("</dl>");
 
-    let place = if view.placed { "Déplacer" } else { "Placer" };
-    html.push_str(&format!(
-        r#"<div class="tc-actions"><button type="button" class="pc-primary" data-action="move">{place}</button><button type="button" class="tc-ghost" data-action="delete">Supprimer</button></div>"#
-    ));
-    if view.confirm_delete {
-        html.push_str(&photo_confirm_markup(view.file_name, "", view.sync));
+    if view.editable {
+        let place = if view.placed { "Déplacer" } else { "Placer" };
+        html.push_str(&format!(
+            r#"<div class="tc-actions"><button type="button" class="pc-primary" data-action="move">{place}</button><button type="button" class="tc-ghost" data-action="delete">Supprimer</button></div>"#
+        ));
+        if view.confirm_delete {
+            html.push_str(&photo_confirm_markup(view.file_name, "", view.sync));
+        }
     }
     html.push_str(r#"<p class="tc-hint">← → : photo précédente / suivante · Échap : fermer</p>"#);
     html
@@ -484,6 +499,7 @@ mod tests {
             placed,
             selected: false,
             sync: SyncStatus::Local,
+            editable: true,
         }
     }
 
@@ -559,6 +575,26 @@ mod tests {
     }
 
     #[test]
+    fn a_read_only_family_photo_has_no_edit_actions() {
+        let mut row = row("a", true);
+        row.editable = false;
+        row.sync = SyncStatus::Synced;
+        let html = photo_row_markup(&row, Some(RowMode::Menu));
+        assert!(!html.contains("ph-menu"), "{html}");
+        assert!(!html.contains("ph-place"), "{html}");
+        assert!(!html.contains("ph-delete"), "{html}");
+        assert!(html.contains(r#"data-action="ph-open""#), "{html}");
+        let mut view = card();
+        view.editable = false;
+        view.sync = SyncStatus::Synced;
+        view.confirm_delete = true;
+        let html = photo_card_markup(&view);
+        assert!(!html.contains(r#"data-action="move""#), "{html}");
+        assert!(!html.contains(r#"data-action="delete""#), "{html}");
+        assert!(!html.contains("alertdialog"), "{html}");
+    }
+
+    #[test]
     fn names_are_escaped() {
         let mut r = row("x", true);
         r.name = "<b>\"a\"</b>.jpg".into();
@@ -595,6 +631,7 @@ mod tests {
             size_bytes: 4_200_000,
             sync: SyncStatus::Local,
             confirm_delete: false,
+            editable: true,
         }
     }
 
