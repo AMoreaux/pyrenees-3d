@@ -92,6 +92,17 @@ A slider at the bottom right with four steps. It sets both how close the camera 
 
 Dev hooks, for screenshots: `window.pyren3dSetReliefDetail(level)` (0 to 3, remembered like a click), `window.pyren3dReliefDetail()` (the current step) and `window.pyren3dReliefInfo()` (JSON: step, deepest level, mesh stride, fine tiles loaded / drawn / wanted / pending / failed, renderer string, GPU class). In a software-rendered browser the default is Économe: call `pyren3dSetReliefDetail(3)` to see level 6.
 
+## Orthophotos PNOA (US-17)
+
+The terrain is draped with the IGN Spain PNOA orthophotos, fetched **at run time by the browser** from the official WMTS; nothing is baked into the repository or the deploy. Details in [`docs/pnoa.md`](docs/pnoa.md).
+
+- Endpoint `https://www.ign.es/wmts/pnoa-ma` (KVP only), layer `OI.OrthoimageCoverage`, style `default`, JPEG, tile matrix set `GoogleMapsCompatible` (EPSG:3857, 256 px). URL: `…/pnoa-ma?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=OI.OrthoimageCoverage&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}`. CORS `*`, cached a year by the browser.
+- Licence CC BY 4.0 scne.es. While a photo is on screen the credits add `PNOA cedido por © Instituto Geográfico Nacional de España` (`lang="es"`); hidden in « Relief » or when no photo shows.
+- Zoom per terrain tile: texels no larger than the tile's mesh spacing nor a screen pixel at its distance, capped at z18 (≈ 0.44 m/px) and at a 6 × 6 grid of WMTS tiles, with hysteresis; zooms drop globally if the visible set would not fit the cache. A loaded coarser parent is drawn while the wanted zoom loads.
+- French side: the olive/khaki placeholder (large flat olive blocks, black border line) is detected per tile and becomes zero coverage, feathered over 16 px; the stylised relief shows there. Failures retry with back-off (2 s, 8 s, 30 s, then 15 min) and a breaker pauses fetching after 8 failures in a row.
+- Cache: one texture array, 64 MiB (32 MiB on weak GPUs or narrow screens), at most 256 tiles, LRU, never evicting a tile drawn this frame; 6 requests in flight, stale ones aborted.
+- « Habillage » panel (bottom right, above « Détail du relief », desktop only): Photo / Mélange (0–100 % slider) / Relief, **default Photo**, kept in `localStorage` (`pyren3d.habillage`). Switching only animates the mix (200 ms), no reload. Labels take a 4 px halo over the photo. Dev hooks: `window.pyren3dSetHabillage(mode, mix?)`, `window.pyren3dHabillage()`, `window.pyren3dOrthoInfo()`.
+
 ## Run the viewer
 
 Install [Trunk 0.22](https://trunkrs.dev/) (the CI workflow uses 0.22.2) and put it on `PATH`. From the viewer crate:

@@ -16,6 +16,7 @@ mod lod;
 mod map_camera;
 mod mesh;
 mod occlusion;
+mod ortho;
 mod peaks;
 mod photo_store;
 mod photo_ui;
@@ -88,6 +89,18 @@ pub use map_camera::{
 };
 pub use mesh::{build_mesh, build_mesh_strided, MeshError, TerrainMesh, TerrainVertex};
 pub use occlusion::{anchor_metres, occluded_by_ridge};
+pub use ortho::{
+    animate_factor, box_in_frustum, desired_zoom_f, detect_coverage, distance_to_tile,
+    downsample_rgba, fit_zoom, ground_resolution, initial_habillage, lonlat_to_mercator,
+    mercator_to_lonlat, mip_count, ortho_label_halo, plan_frame, pnoa_credit_visible,
+    range_for_rect, reprojection, resolve_cell, screen_metres_per_pixel, shader_pixel, tile_bounds,
+    tile_for_lonlat, tile_uniform, world_pixel, zoom_for_resolution, zoom_with_hysteresis,
+    CellBinding, CellSource, CoverageReport, FetchHealth, FramePlan, Habillage, LocalRect,
+    OrthoTileUniform, PlanParams, SlotCache, SlotEntry, TerrainTileView, TilePlan, WmtsKey,
+    WmtsRange, ATTRIBUTION_PNOA, DEFAULT_HABILLAGE, DEFAULT_MIX_PERCENT, FADE_S,
+    HABILLAGE_STORAGE_KEY, MAX_CELLS, MAX_GRID, MAX_ZOOM, MIN_ZOOM, TILE_PX, WMTS_ENDPOINT,
+    WMTS_LAYER, WMTS_MATRIX_SET,
+};
 pub use peaks::{
     format_metres, peaks_from_geojson, peaks_from_overpass, peaks_to_geojson, tier_of, Peak, Tier,
 };

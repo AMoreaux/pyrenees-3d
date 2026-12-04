@@ -4,8 +4,10 @@
 use std::borrow::Cow;
 
 use glam::Mat4;
-use pyren3d_terrain::{RibbonVertex, TerrainMesh};
+use pyren3d_terrain::{RibbonVertex, TerrainMesh, TileId};
 use wgpu::util::DeviceExt;
+
+use crate::ortho_gpu::{self, OrthoFrame, OrthoGpu};
 
 const SHADER: &str = include_str!("shader.wgsl");
 
@@ -46,6 +48,8 @@ pub struct Gpu {
     ribbon_count: u32,
     /// Seconds, wrapped; drives the pulse of the selected track.
     pub time_s: f32,
+    /// PNOA orthophotos draped on the terrain (US-17).
+    pub ortho: OrthoGpu,
 }
 
 pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
@@ -141,6 +145,13 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         bind_group_layouts: &[Some(&bind_layout)],
         immediate_size: 0,
     });
+    // The terrain also binds its orthophoto grid (group 1).
+    let ortho_layout = ortho_gpu::bind_group_layout(&device);
+    let terrain_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("terrain"),
+        bind_group_layouts: &[Some(&bind_layout), Some(&ortho_layout)],
+        immediate_size: 0,
+    });
     let vertex_layout = wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<pyren3d_terrain::TerrainVertex>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
@@ -190,7 +201,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
     });
     let terrain = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("terrain"),
-        layout: Some(&pipeline_layout),
+        layout: Some(&terrain_layout),
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_terrain"),
@@ -293,6 +304,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         cache: None,
     });
 
+    let ortho = OrthoGpu::new(&device, ortho_layout);
     Ok(Gpu {
         device,
         queue,
@@ -308,6 +320,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         ribbons: None,
         ribbon_count: 0,
         time_s: 0.0,
+        ortho,
     })
 }
 
@@ -364,6 +377,16 @@ impl Gpu {
         }
     }
 
+    /// Drawing-buffer height, pixels.
+    pub fn height_px(&self) -> u32 {
+        self.config.height
+    }
+
+    /// Orthophoto fetches, uploads and per-tile grids, once per frame.
+    pub fn update_ortho(&mut self, frame: OrthoFrame<'_>) {
+        self.ortho.update(&self.device, &self.queue, frame);
+    }
+
     /// Replaces the track ribbons drawn after the terrain.
     pub fn set_ribbons(&mut self, vertices: &[RibbonVertex]) {
         self.ribbon_count = vertices.len() as u32;
@@ -382,7 +405,7 @@ impl Gpu {
         view_proj: Mat4,
         inv_view_proj: Mat4,
         camera: glam::Vec3,
-        meshes: &[&GpuMesh],
+        meshes: &[(TileId, &GpuMesh)],
         selected: [f32; 4],
         device_pixel_ratio: f32,
     ) -> bool {
@@ -415,7 +438,11 @@ impl Gpu {
                 device_pixel_ratio,
             ],
             selected,
-            _pad: [0.0; 16],
+            _pad: {
+                let mut pad = [0.0; 16];
+                pad[0] = self.ortho.factor();
+                pad
+            },
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniforms));
@@ -458,10 +485,11 @@ impl Gpu {
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
             pass.set_pipeline(&self.terrain);
-            for mesh in meshes {
+            for (id, mesh) in meshes {
                 if mesh.index_count == 0 {
                     continue;
                 }
+                pass.set_bind_group(1, self.ortho.bind_group(*id), &[]);
                 pass.set_vertex_buffer(0, mesh.vertex.slice(..));
                 pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);

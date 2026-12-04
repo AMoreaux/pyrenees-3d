@@ -14,6 +14,10 @@ mod backend;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
 #[cfg(target_arch = "wasm32")]
+mod ortho;
+#[cfg(target_arch = "wasm32")]
+mod ortho_gpu;
+#[cfg(target_arch = "wasm32")]
 mod overlay;
 #[cfg(target_arch = "wasm32")]
 mod photo_store;
