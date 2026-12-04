@@ -87,13 +87,16 @@ pas appliquée (elles restent dans la copie IndexedDB).
 
 ## 7. Ce qui reste tel quel
 
-- Les migrations `20261201000000_tracks.sql` et `20261201010000_photos.sql`,
-  leurs politiques RLS (`owner = auth.uid()` pour le rôle `authenticated`) et
-  le bucket **privé** `photos` (dossier `<uid>/…` par utilisateur) sont déjà
-  appliqués : ne rien modifier.
-- Les photos ne passent jamais par des URL publiques : l’application les lit
-  par le téléchargement Storage authentifié (`storage.from("photos").download`)
-  avec la session de l’utilisateur, sous le contrôle des politiques RLS de
-  `storage.objects`.
+- La migration `20261201000000_tracks.sql` et ses politiques RLS
+  (`owner = auth.uid()` pour le rôle `authenticated`) restent inchangées :
+  les traces restent privées.
+- Les photos sont un album de famille. `20261201010000_photos.sql` crée la
+  table et le bucket ; `20261204162000_photos_public_read.sql` ouvre la
+  lecture : `SELECT` pour `anon` et `authenticated` sur `public.photos` et
+  `storage.objects`, bucket `photos` public. Les écritures (upload, mise à
+  jour, suppression) restent limitées au propriétaire connecté, dans le
+  dossier `<uid>/…`. L’application charge l’album au démarrage, même sans
+  session, via le client supabase-js et la clé publishable (téléchargement
+  Storage ou URL publique `/storage/v1/object/public/photos/…`).
 - Realtime n’est pas utilisé ; aucune autre table, fonction ni tâche planifiée
   n’est à créer pour cette story.

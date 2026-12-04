@@ -16,7 +16,8 @@ use pyren3d_terrain::{
     account_row_markup, ago, classify_otp_failure, dialog_markup, read_link_return, restore_view,
     service_banner_markup, should_offer_sync, sync_error_markup, sync_offer_markup, validate_email,
     AccountLine, AccountPanel, AuthFailure, DialogView, LinkReturn, OtpOutcome, OtpRequest,
-    SavedView, SyncStatus, AUTH_EMAIL_KEY, LAST_SYNC_KEY, RESEND_SECONDS, SYNC_LATER_KEY, VIEW_KEY,
+    SavedView, StoredPhoto, SyncStatus, AUTH_EMAIL_KEY, LAST_SYNC_KEY, RESEND_SECONDS,
+    SYNC_LATER_KEY, VIEW_KEY,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -160,10 +161,32 @@ pub fn can_modify(sync: SyncStatus) -> bool {
     pyren3d_terrain::can_modify(sync, signed_in())
 }
 
+/// Family photos are visible to everyone; only the owner may change one
+/// that already lives on the server.
+pub fn can_modify_photo(photo: &StoredPhoto) -> bool {
+    pyren3d_terrain::can_modify_photo(
+        photo.sync,
+        signed_in(),
+        photo.owner.as_deref(),
+        owner().as_deref(),
+    )
+}
+
 /// A record that may exist on the server is deleted there first, which
 /// needs a connection; a local import never does.
 pub fn can_delete(sync: SyncStatus) -> bool {
     sync == SyncStatus::Local || can_sync_now()
+}
+
+/// Like [`can_delete`], and also requires ownership of a family photo.
+pub fn can_delete_photo(photo: &StoredPhoto) -> bool {
+    can_modify_photo(photo) && can_delete(photo.sync)
+}
+
+/// The backend is loaded and the browser is online: family photos can be
+/// fetched without a session.
+pub fn can_fetch_shared() -> bool {
+    st(|s| s.backend_ready) && online()
 }
 
 /// The notification for a refused change or deletion.
@@ -810,7 +833,17 @@ async fn resume() {
 /// uploaded again). A page that started offline with a stored session has
 /// no client yet: it is loaded and the session checked first.
 async fn reconnect() {
-    if !signed_in() || st(|s| s.debug.is_some()) {
+    if st(|s| s.debug.is_some()) {
+        return;
+    }
+    if !signed_in() {
+        if !st(|s| s.backend_ready) {
+            if let Err(failure) = ensure_backend().await {
+                web_sys::console::warn_1(&format!("photos famille : {}", failure.message).into());
+                return;
+            }
+        }
+        let _ = sync::pull_shared_photos().await;
         return;
     }
     if st(|s| s.backend_ready) {
@@ -840,6 +873,9 @@ async fn signed_out_elsewhere() {
     });
     storage_remove(LAST_SYNC_KEY);
     sync::after_sign_out().await;
+    if can_fetch_shared() {
+        let _ = sync::pull_shared_photos().await;
+    }
     paint_banner();
 }
 
@@ -859,8 +895,8 @@ fn sign_out() {
         signed_out_elsewhere().await;
         toast_ok(
             "Déconnecté",
-            "copies synchronisées retirées",
-            Some("Vos imports locaux jamais synchronisés restent sur cet ordinateur."),
+            "traces synchronisées retirées",
+            Some("Les photos de la famille restent visibles. Vos imports locaux jamais synchronisés restent sur cet ordinateur."),
         );
     });
 }
@@ -885,15 +921,16 @@ pub async fn boot() {
     if let Some(at) = storage_get(LAST_SYNC_KEY).and_then(|v| v.parse::<f64>().ok()) {
         st(|s| s.last_sync_ms = Some(at));
     }
-    // The client is only fetched when there is something to do with it.
-    if link == LinkReturn::None && stored.is_none() {
-        return;
-    }
+    // supabase-js is loaded on every visit so family photos can be fetched
+    // without a session. A blocked CDN leaves the relief usable; only the
+    // online album is missing.
     if let Err(failure) = ensure_backend().await {
         if link != LinkReturn::None {
             open_dialog(Dialog::Pause);
         }
-        report_failure(&failure);
+        if stored.is_some() || link != LinkReturn::None {
+            report_failure(&failure);
+        }
         return;
     }
     match link {
@@ -904,8 +941,12 @@ pub async fn boot() {
                     s.auth = Some(Auth::SignedOut);
                     s.dirty = true;
                 });
+                let _ = sync::pull_shared_photos().await;
             }
-            Err(failure) => report_failure(&failure),
+            Err(failure) => {
+                report_failure(&failure);
+                let _ = sync::pull_shared_photos().await;
+            }
         },
         LinkReturn::Expired => {
             clean_address();

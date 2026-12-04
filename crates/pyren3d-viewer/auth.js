@@ -165,7 +165,7 @@ export const backend = {
     }
   },
 
-  /** All rows of a table, newest first. RLS limits them to the user's. */
+  /** All rows of a table, newest first. Photos are readable by everyone; tracks stay owner-only. */
   async select(table) {
     try {
       const { data, error, status } = await client
@@ -212,7 +212,7 @@ export const backend = {
     }
   },
 
-  /** Puts a Blob in the private `photos` bucket, under `<uid>/…`. */
+  /** Puts a Blob in the `photos` bucket, under `<uid>/…` (owner-only write). */
   async upload(path, blob, contentType) {
     const { error } = await client.storage
       .from("photos")
@@ -220,7 +220,7 @@ export const backend = {
     if (error) throw new Error(fail(error));
   },
 
-  /** The Blob at `path` in the private `photos` bucket. */
+  /** The Blob at `path` in the public `photos` bucket. */
   async download(path) {
     const { data, error } = await client.storage.from("photos").download(path);
     if (error || !data) throw new Error(fail(error || new Error("empty")));

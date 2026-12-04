@@ -102,6 +102,11 @@ pub struct StoredPhoto {
     pub version: u32,
     /// UUID v4, also the future Supabase primary key.
     pub id: String,
+    /// Account that owns the row on the server. Missing on a local import
+    /// that has never been pulled (`serde(default)` keeps old IndexedDB
+    /// records readable without bumping [`STORED_PHOTO_VERSION`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
     pub file_name: String,
     pub mime_type: String,
     pub size_bytes: u64,
@@ -424,6 +429,7 @@ mod tests {
         StoredPhoto {
             version: STORED_PHOTO_VERSION,
             id: "0b9d6f0a-6c5e-4c1d-9d2b-3b6a1f7a2c11".into(),
+            owner: None,
             file_name: "IMG_2034.jpg".into(),
             mime_type: "image/jpeg".into(),
             size_bytes: 4_200_000,
@@ -534,6 +540,12 @@ mod tests {
         assert!(migration.contains("placement_source in ('exif', 'manual', 'google_photos')"));
         assert!(migration.contains("source in ('upload', 'google_photos')"));
         assert!(migration.contains("storage_path like owner::text || '/%'"));
+        let public_read =
+            include_str!("../../../supabase/migrations/20261204162000_photos_public_read.sql");
+        assert!(public_read.contains("photos_select_all"));
+        assert!(public_read.contains("to anon, authenticated"));
+        assert!(public_read.contains("photos_objects_select_public"));
+        assert!(public_read.contains("set public = true"));
     }
 
     #[test]

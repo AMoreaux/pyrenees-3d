@@ -451,6 +451,7 @@ async fn read_and_thumb(name: &str, blob: &Blob, batch: usize) -> Result<ReadyPh
         placement_source: None,
         near_summit_osm_id: None,
         source: PhotoSource::Upload,
+        owner: crate::account::owner(),
         sync: SyncStatus::Local,
         created_at_ms: now,
         updated_at_ms: now,

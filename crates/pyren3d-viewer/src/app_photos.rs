@@ -396,7 +396,7 @@ impl App {
         let Some(stored) = self.photo_state.get(id).map(|p| p.stored.clone()) else {
             return;
         };
-        if !account::can_modify(stored.sync) || !account::can_delete(stored.sync) {
+        if !account::can_modify_photo(&stored) || !account::can_delete_photo(&stored) {
             account::toast_needs_account(&stored.file_name, true);
             return;
         }
@@ -489,7 +489,7 @@ impl App {
             self.photo_state.placing = None;
             return;
         };
-        if !account::can_modify(photo.stored.sync) {
+        if !account::can_modify_photo(&photo.stored) {
             let name = photo.stored.file_name.clone();
             self.photo_state.placing = None;
             account::toast_needs_account(&name, false);
@@ -668,6 +668,7 @@ impl App {
                     placed: s.is_placed(),
                     selected: state.selected.as_deref() == Some(s.id.as_str()),
                     sync: account::display_sync(s.sync, index),
+                    editable: account::can_modify_photo(s),
                 }
             })
             .collect();
@@ -748,6 +749,7 @@ impl App {
             size_bytes: s.size_bytes,
             sync: account::display_sync(s.sync, 0),
             confirm_delete: state.card_confirm,
+            editable: account::can_modify_photo(s),
         };
         photos::paint_card(Some((&s.id, &photo_card_markup(&view))));
     }

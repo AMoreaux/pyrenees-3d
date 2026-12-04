@@ -11,6 +11,7 @@
 //!   server); this module only carries them out.
 //! - **Push**: one record is upserted (photos: the files first, at
 //!   `<uid>/…`), then marked `Synced`, or `SyncError` with « Réessayer ».
+//!   Family photos are pulled for every visitor (signed out included).
 //! - **Sign-out**: the synced copies are removed from IndexedDB, the rest
 //!   stays as `Local`.
 //!
@@ -241,14 +242,14 @@ async fn pull_once() -> Result<(), AuthFailure> {
     let (Some(tracks), Some(photos_store)) = (store::local(), photo_store::local()) else {
         return Ok(());
     };
-    let Some(owner) = account::owner() else {
+    if account::owner().is_none() {
         return Ok(());
-    };
+    }
     let mut pending_tracks = Vec::new();
     let mut pending_photos = Vec::new();
     let outcome = async {
         pending_tracks = pull_tracks(&tracks).await?;
-        pending_photos = pull_photos(&photos_store, &owner).await?;
+        pending_photos = pull_photos(&photos_store).await?;
         Ok::<(), AuthFailure>(())
     }
     .await;
@@ -346,14 +347,26 @@ async fn pull_tracks(local: &std::rc::Rc<dyn TrackStore>) -> Result<Vec<StoredTr
     Ok(to_push)
 }
 
+/// Every family photo, for visitors who are not signed in (and again after
+/// sign-out, once the synced copies have been dropped from this browser).
+/// Does not upload local imports: that stays behind « Synchroniser » and a
+/// session.
+pub async fn pull_shared_photos() -> Result<(), AuthFailure> {
+    let Some(photos_store) = photo_store::local() else {
+        return Ok(());
+    };
+    let _ = pull_photos(&photos_store).await?;
+    Ok(())
+}
+
 /// Carries out the plan for photos; answers with the records to upload and
-/// whether the server already has a row for them.
+/// whether the server already has a row for them. The server list is the
+/// whole family album: anyone may read it.
 async fn pull_photos(
     local: &std::rc::Rc<dyn PhotoStore>,
-    owner: &str,
 ) -> Result<Vec<(StoredPhoto, bool)>, AuthFailure> {
     let remote = SupabasePhotoStore {
-        owner: owner.to_string(),
+        owner: account::owner().unwrap_or_default(),
     };
     let rows = remote.rows().await?;
     let server: Vec<(StoredPhoto, Value)> = rows
@@ -431,7 +444,7 @@ async fn pull_photos(
             let Some(path) = row.get("thumb_path").and_then(Value::as_str) else {
                 return;
             };
-            if !pyren3d_terrain::path_in_owner_folder(owner, path) {
+            if !pyren3d_terrain::safe_storage_path(path) {
                 return;
             }
             if let Ok(blob) = crate::backend::download(path).await {

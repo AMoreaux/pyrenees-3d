@@ -88,6 +88,23 @@ pub fn can_modify(sync: SyncStatus, signed_in: bool) -> bool {
     signed_in || sync != SyncStatus::Synced
 }
 
+/// Family photos are readable by everyone, but only the owner (when signed
+/// in) may change or delete a photo that already lives on the server. A
+/// photo without an `owner` is a local import of this browser.
+pub fn can_modify_photo(
+    sync: SyncStatus,
+    signed_in: bool,
+    photo_owner: Option<&str>,
+    current_uid: Option<&str>,
+) -> bool {
+    if let Some(owner) = photo_owner {
+        if current_uid != Some(owner) {
+            return false;
+        }
+    }
+    can_modify(sync, signed_in)
+}
+
 /// What sign-out does to the records of this browser.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SignOutPlan {
@@ -484,15 +501,38 @@ pub fn restore_view(json: &str, now_ms: f64) -> Option<SavedView> {
 // ---------------------------------------------------------------------------
 // Storage paths
 
-/// True when `path` is inside the folder `<owner>/`, the rule the migration
-/// and the Storage policies enforce.
+/// True when `path` is a Storage object key we may request: a relative
+/// `<folder>/…` path, without `..` or other traversal.
+pub fn safe_storage_path(path: &str) -> bool {
+    if path.is_empty() || path.starts_with('/') || path.ends_with('/') || path.contains('\\') {
+        return false;
+    }
+    let mut parts = path.split('/');
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    if first.is_empty() || first == "." || first == ".." {
+        return false;
+    }
+    let mut rest = 0;
+    for part in parts {
+        if part.is_empty() || part == "." || part == ".." {
+            return false;
+        }
+        rest += 1;
+    }
+    rest >= 1
+}
+
+/// True when `path` is inside the folder `<owner>/`, the rule write
+/// policies and the check constraint on `public.photos` enforce.
 pub fn path_in_owner_folder(owner: &str, path: &str) -> bool {
     !owner.is_empty()
         && !owner.contains('/')
         && path
             .strip_prefix(owner)
             .is_some_and(|rest| rest.starts_with('/'))
-        && !path.contains("..")
+        && safe_storage_path(path)
 }
 
 // ---------------------------------------------------------------------------
@@ -676,6 +716,7 @@ impl StoredPhoto {
         Some(StoredPhoto {
             version: STORED_PHOTO_VERSION,
             id,
+            owner: text(row, "owner"),
             file_name: text(row, "file_name").unwrap_or_default(),
             mime_type: text(row, "mime_type").unwrap_or_else(|| "image/jpeg".into()),
             size_bytes: row.get("size_bytes").and_then(Value::as_u64).unwrap_or(0),
@@ -949,6 +990,37 @@ mod tests {
         assert!(!path_in_owner_folder(UID, &format!("{UID}x/p1.jpg")));
         assert!(!path_in_owner_folder(UID, &format!("{UID}/../x.jpg")));
         assert!(!path_in_owner_folder("", "/p1.jpg"));
+        assert!(safe_storage_path(&format!("{UID}/p1.jpg")));
+        assert!(safe_storage_path(&format!("{UID}/p1_thumb.jpg")));
+        assert!(!safe_storage_path("p1.jpg"));
+        assert!(!safe_storage_path("/abs/p1.jpg"));
+        assert!(!safe_storage_path("uid/../p1.jpg"));
+        assert!(!safe_storage_path("uid//p1.jpg"));
+        assert!(!safe_storage_path(""));
+    }
+
+    #[test]
+    fn only_the_owner_can_change_a_family_photo() {
+        assert!(!can_modify_photo(
+            SyncStatus::Synced,
+            true,
+            Some(UID),
+            Some("someone-else")
+        ));
+        assert!(can_modify_photo(
+            SyncStatus::Synced,
+            true,
+            Some(UID),
+            Some(UID)
+        ));
+        assert!(!can_modify_photo(
+            SyncStatus::Synced,
+            false,
+            Some(UID),
+            None
+        ));
+        // A local import has no owner yet: the existing sync rule applies.
+        assert!(can_modify_photo(SyncStatus::Local, false, None, None));
     }
 
     #[test]
@@ -1096,6 +1168,7 @@ mod tests {
             "updated_at": "2026-12-01T10:00:00+00:00"
         });
         let p = StoredPhoto::from_server_row(&row).unwrap();
+        assert_eq!(p.owner.as_deref(), Some(UID));
         assert_eq!(p.sync, SyncStatus::Synced);
         assert_eq!(p.taken_at.as_deref(), Some("2026-07-14T08:12:09"));
         assert_eq!(p.taken_offset.as_deref(), Some("+00:00"));
