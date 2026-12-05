@@ -360,6 +360,17 @@ pub fn ground_height(
     x: f64,
     y: f64,
 ) -> Option<f32> {
+    ground_height_and_level(layout, tiles, x, y).map(|(height, _)| height)
+}
+
+/// [`ground_height`] with the quadtree level of the tile that answered, so a
+/// draped line knows which resolution its heights come from (US-23).
+pub fn ground_height_and_level(
+    layout: &QuadtreeLayout,
+    tiles: &HashMap<TileId, Vec<u16>>,
+    x: f64,
+    y: f64,
+) -> Option<(f32, u32)> {
     if !x.is_finite() || !y.is_finite() || layout.root_size_m <= 0.0 {
         return None;
     }
@@ -382,7 +393,7 @@ pub fn ground_height(
             continue;
         };
         if let Some(height) = sample_tile_lenient(layout, heights, id, x, y) {
-            return Some(height);
+            return Some((height, level));
         }
     }
     None

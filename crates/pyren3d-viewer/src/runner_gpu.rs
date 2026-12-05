@@ -6,7 +6,6 @@
 use std::borrow::Cow;
 
 use pyren3d_terrain::trail_mode::glb::GlbMesh;
-use pyren3d_terrain::trail_mode::skeleton::Zone;
 use wgpu::util::DeviceExt;
 
 const RUNNER_WGSL: &str = include_str!("runner.wgsl");
@@ -20,7 +19,8 @@ pub struct RunnerVertex {
     pub normal: [f32; 3],
     pub joints: [u8; 4],
     pub weights: [f32; 4],
-    pub zone: f32,
+    /// Linear outfit colour baked in the asset; alpha is the tee-shirt mask.
+    pub color: [f32; 4],
 }
 
 #[repr(C)]
@@ -53,14 +53,14 @@ pub struct RunnerGpu {
     pub shadow_on: bool,
 }
 
-pub fn vertices(mesh: &GlbMesh, zones: &[Zone]) -> Vec<RunnerVertex> {
+pub fn vertices(mesh: &GlbMesh) -> Vec<RunnerVertex> {
     (0..mesh.positions.len())
         .map(|i| RunnerVertex {
             position: mesh.positions[i],
             normal: mesh.normals[i],
             joints: mesh.joints[i],
             weights: mesh.weights[i],
-            zone: zones.get(i).map_or(0.0, |z| *z as u8 as f32),
+            color: mesh.colors[i],
         })
         .collect()
 }
@@ -139,7 +139,7 @@ impl RunnerGpu {
                 shader_location: 3,
             },
             wgpu::VertexAttribute {
-                format: wgpu::VertexFormat::Float32,
+                format: wgpu::VertexFormat::Float32x4,
                 offset: 44,
                 shader_location: 4,
             },

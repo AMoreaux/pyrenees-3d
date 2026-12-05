@@ -106,9 +106,21 @@ impl TrailsGpu {
         }
     }
 
-    /// Every trail, built once when the extract is draped.
+    /// Every trail, built when the extract is draped (and again should a
+    /// re-drape change a way's segment count).
     pub fn set_all(&mut self, device: &wgpu::Device, segments: &[TrailSegment]) {
         self.all = upload(device, "trail-segments", segments);
+    }
+
+    /// Rewrites the segments from instance `first` on, in place: a re-draped
+    /// way keeps its segment count, so only its bytes change (US-23).
+    pub fn write_all(&self, queue: &wgpu::Queue, first: usize, segments: &[TrailSegment]) {
+        if let Some((buffer, count)) = &self.all {
+            if first + segments.len() <= *count as usize && !segments.is_empty() {
+                let offset = (first * std::mem::size_of::<TrailSegment>()) as u64;
+                queue.write_buffer(buffer, offset, bytemuck::cast_slice(segments));
+            }
+        }
     }
 
     /// The open trail, drawn again on top (wider, with a halo).
@@ -155,7 +167,8 @@ fn upload(
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
             contents: bytemuck::cast_slice(segments),
-            usage: wgpu::BufferUsages::VERTEX,
+            // COPY_DST: the re-drape rewrites a way in place (US-23).
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
         (buffer, segments.len() as u32)
     })

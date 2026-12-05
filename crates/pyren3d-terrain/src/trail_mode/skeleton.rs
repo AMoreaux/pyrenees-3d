@@ -8,7 +8,7 @@
 use glam::{Mat4, Quat, Vec3};
 
 use super::anim::AnimWeights;
-use super::glb::{Glb, GlbMesh, Track, Trs};
+use super::glb::{Glb, Track, Trs};
 use super::spec::FOOT_TILT_MAX_DEG;
 
 /// The four clips the runner uses, in the order of [`AnimWeights`].
@@ -372,61 +372,6 @@ impl Rig {
     }
 }
 
-/// Colour zone of a vertex, from its joint weights and bind height.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Zone {
-    Skin = 0,
-    /// The tee-shirt: track colour in Rejeu, accent in Course libre.
-    Tee = 1,
-    /// Shorts and tights.
-    Dark = 2,
-    Shoes = 3,
-    Cap = 4,
-}
-
-/// Zone of every vertex: the joint group with the largest summed weight
-/// (torso, collar bones and upper arms make the tee-shirt; pelvis and
-/// thighs the shorts; feet the shoes); the top of the head is the cap.
-pub fn vertex_zones(mesh: &GlbMesh, names: &[String]) -> Vec<Zone> {
-    let group = |name: &str| -> Zone {
-        if name.starts_with("spine") || name.starts_with("clavicle") || name.starts_with("upperarm")
-        {
-            Zone::Tee
-        } else if name == "pelvis" || name.starts_with("thigh") {
-            Zone::Dark
-        } else if name.starts_with("foot") || name.starts_with("ball") {
-            Zone::Shoes
-        } else {
-            Zone::Skin
-        }
-    };
-    let top = mesh.positions.iter().map(|p| p[1]).fold(0.0f32, f32::max);
-    mesh.positions
-        .iter()
-        .zip(&mesh.joints)
-        .zip(&mesh.weights)
-        .map(|((p, j), w)| {
-            let mut sums = [0.0f32; 5];
-            for k in 0..4 {
-                let name = names.get(usize::from(j[k])).map_or("", String::as_str);
-                sums[group(name) as usize] += w[k];
-            }
-            let best = (0..5)
-                .max_by(|&a, &b| sums[a].total_cmp(&sums[b]))
-                .unwrap_or(0);
-            let head = names.iter().position(|n| n == "Head");
-            let on_head =
-                head.is_some_and(|h| (0..4).any(|k| usize::from(j[k]) == h && w[k] > 0.5));
-            if on_head && p[1] > top - 0.11 {
-                Zone::Cap
-            } else {
-                [Zone::Skin, Zone::Tee, Zone::Dark, Zone::Shoes, Zone::Cap][best]
-            }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::anim::target_weights;
@@ -563,13 +508,85 @@ mod tests {
     }
 
     #[test]
-    fn zones_cover_the_body() {
+    fn the_trail_outfit_is_baked_in_the_vertex_colours() {
+        // US-23: tools/build_runner_glb.mjs writes COLOR_0 (linear RGB, u8)
+        // with the tee-shirt mask in the alpha, and a cap skinned to Head.
         let (glb, rig) = rig();
-        let zones = vertex_zones(&glb.meshes[0], &rig.names);
-        for z in [Zone::Skin, Zone::Tee, Zone::Dark, Zone::Shoes, Zone::Cap] {
-            assert!(zones.contains(&z), "{z:?}");
+        let head = rig.names.iter().position(|n| n == "Head").unwrap();
+        let linear = |hex: u32| {
+            let channel = |shift: u32| {
+                let c = ((hex >> shift) & 0xFF) as f32 / 255.0;
+                let l = if c <= 0.04045 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                };
+                (l * 255.0).round() / 255.0
+            };
+            [channel(16), channel(8), channel(0)]
+        };
+        let same = |c: [f32; 4], rgb: [f32; 3]| (0..3).all(|k| (c[k] - rgb[k]).abs() < 1e-3);
+        let (skin, shorts, shoe, sole, cap) = (
+            linear(0xC99A7A),
+            linear(0x2B3440),
+            linear(0xE6E9EE),
+            linear(0x22C7E0),
+            linear(0x1E2630),
+        );
+        for mesh in &glb.meshes {
+            assert_eq!(mesh.colors.len(), mesh.positions.len(), "{}", mesh.name);
+            let count = |rgb: [f32; 3]| {
+                mesh.colors
+                    .iter()
+                    .filter(|c| c[3] == 0.0 && same(**c, rgb))
+                    .count()
+            };
+            let tee = mesh.colors.iter().filter(|c| c[3] == 1.0).count();
+            assert!(tee * 10 > mesh.colors.len(), "{}: tee {tee}", mesh.name);
+            assert!(mesh.colors.iter().all(|c| c[3] == 0.0 || c[3] == 1.0));
+            for (name, rgb) in [
+                ("skin", skin),
+                ("shorts", shorts),
+                ("shoe", shoe),
+                ("sole", sole),
+            ] {
+                assert!(count(rgb) > 10, "{}: {name}", mesh.name);
+            }
+            // The cap: rigidly on the head, above the skull.
+            let top_of_body = mesh
+                .positions
+                .iter()
+                .zip(&mesh.colors)
+                .filter(|(_, c)| !same(**c, cap))
+                .map(|(p, _)| p[1])
+                .fold(0.0f32, f32::max);
+            let caps: Vec<usize> = (0..mesh.positions.len())
+                .filter(|&i| same(mesh.colors[i], cap))
+                .collect();
+            assert!(caps.len() >= 30, "{}: cap {}", mesh.name, caps.len());
+            for &i in &caps {
+                assert_eq!(usize::from(mesh.joints[i][0]), head, "{}", mesh.name);
+                assert_eq!(mesh.weights[i], [1.0, 0.0, 0.0, 0.0]);
+            }
+            let cap_top = caps
+                .iter()
+                .map(|&i| mesh.positions[i][1])
+                .fold(0.0f32, f32::max);
+            assert!(
+                cap_top > top_of_body,
+                "{}: {cap_top} {top_of_body}",
+                mesh.name
+            );
+            // Shoes low, shorts around the hips.
+            for (i, c) in mesh.colors.iter().enumerate() {
+                let y = mesh.positions[i][1];
+                if c[3] == 0.0 && (same(*c, shoe) || same(*c, sole)) {
+                    assert!(y < 0.25, "{} shoe at {y}", mesh.name);
+                }
+                if c[3] == 0.0 && same(*c, shorts) {
+                    assert!(y > 0.6 && y < 1.15, "{} shorts at {y}", mesh.name);
+                }
+            }
         }
-        let tee = zones.iter().filter(|&&z| z == Zone::Tee).count();
-        assert!(tee * 10 > zones.len(), "{tee}");
     }
 }

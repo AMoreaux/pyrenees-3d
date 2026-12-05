@@ -26,6 +26,7 @@ mod placement;
 mod projection;
 mod quadtree;
 mod raster;
+mod redrape;
 mod refuges;
 mod relief;
 mod search;
@@ -67,12 +68,12 @@ pub use gpx::{
     parse_iso8601, GpxError, GpxFile, GpxPoint, GpxTrack, MAX_GPX_BYTES, MAX_GPX_POINTS,
 };
 pub use ground::{
-    apply_mode_command, choose_landing, clamp_ground_pitch, ground_height, ground_hud_lines,
-    heading_towards, is_text_entry, is_walk_key, mode_command, sample_tile_lenient, slope_at,
-    slope_factor, walk_displacement, walk_speed, walk_step, AreaBounds, CameraMode, EyeFollower,
-    ModeCommand, SlopeReading, WalkKeys, WalkStep, DEFAULT_FACING_LAT, DEFAULT_FACING_LON,
-    DEFAULT_LANDING_LAT, DEFAULT_LANDING_LON, EYE_HEIGHT_M, FLIGHT_LIFT_M, FLIGHT_RETURN_PITCH_DEG,
-    GROUND_FOV_DEG, RUN_MULTIPLIER, WALK_SPEED_MPS,
+    apply_mode_command, choose_landing, clamp_ground_pitch, ground_height, ground_height_and_level,
+    ground_hud_lines, heading_towards, is_text_entry, is_walk_key, mode_command,
+    sample_tile_lenient, slope_at, slope_factor, walk_displacement, walk_speed, walk_step,
+    AreaBounds, CameraMode, EyeFollower, ModeCommand, SlopeReading, WalkKeys, WalkStep,
+    DEFAULT_FACING_LAT, DEFAULT_FACING_LON, DEFAULT_LANDING_LAT, DEFAULT_LANDING_LON, EYE_HEIGHT_M,
+    FLIGHT_LIFT_M, FLIGHT_RETURN_PITCH_DEG, GROUND_FOV_DEG, RUN_MULTIPLIER, WALK_SPEED_MPS,
 };
 pub use labels::{
     altitude_tooltip, format_distance_km, visibility, LabelInput, LabelLayout, LabelMember,
@@ -141,6 +142,11 @@ pub use placement::{
 pub use projection::LocalProjection;
 pub use quadtree::{LayoutError, QuadtreeLayout, TileId, DEFAULT_SEGMENTS, TARGET_SPACING_M};
 pub use raster::{DemRaster, RasterError};
+pub use redrape::{
+    mark_lines, max_line_gap, max_queued_gap, pending_spans, redrape_step, RedrapeLine,
+    RedrapeReport, TileChange, REDRAPE_GAP_SAMPLES, REDRAPE_POINTS_PER_FRAME,
+    REDRAPE_SPAN_SEGMENTS,
+};
 pub use refuges::{
     format_capacity, marker_on_screen, marker_visible, parse_refuges, refuge_card_markup,
     refuge_hit_markup, refuge_marker_markup, search_places, search_refuges, PlaceHit, Refuge,
@@ -170,11 +176,12 @@ pub use tileindex::{
     ATTRIBUTION_WORLDDEM30, ENCODING_U16_DECIMETERS, FORMAT_NAME, FORMAT_VERSION,
 };
 pub use track::{
-    clip_to_box, densify, distance_to_projected, drape_track, elevation_gain, frame_box, grade_at,
-    hex_to_linear_rgba, median_filter, prepare_track, profile_at, project_segments, push_ribbon,
-    simplify, ClipResult, DrapedPoint, DrapedTrack, FramePose, LocalPoint, ProfileSample,
-    RibbonVertex, TrackGeometry, TrackStats, DRAPE_SPACING_M, ELEVATION_THRESHOLD_M, MEDIAN_WINDOW,
-    PICK_RADIUS_PX, PROFILE_MAX_SAMPLES, RIBBON_LIFT_M, SIMPLIFY_TOLERANCE_M, TRACK_PALETTE,
+    clip_to_box, densify, distance_to_projected, drape_track, drape_track_with_levels,
+    elevation_gain, frame_box, grade_at, hex_to_linear_rgba, median_filter, prepare_track,
+    profile_at, project_segments, push_ribbon, simplify, ClipResult, DrapedPoint, DrapedTrack,
+    FramePose, LocalPoint, ProfileSample, RibbonVertex, TrackGeometry, TrackStats, DRAPE_SPACING_M,
+    ELEVATION_THRESHOLD_M, MEDIAN_WINDOW, PICK_RADIUS_PX, PROFILE_MAX_SAMPLES, RIBBON_LIFT_M,
+    SIMPLIFY_TOLERANCE_M, TRACK_PALETTE,
 };
 pub use track_store::{
     format_storage, is_missing_point_times_column, point_times_from_json, StoredTrack,
@@ -186,8 +193,8 @@ pub use track_ui::{
     DEM_SOURCE, PROFILE_H, PROFILE_W,
 };
 pub use trails::{
-    drape_trail, key_toggles_trails, parse_trails, push_trail_segments, trail_card_markup,
-    trail_tooltip, Difficulty, Stroke, Trail, TrailRoute, TrailSegment, TrailsToggle, DASH_CHUNK_M,
-    OSM_COPYRIGHT_URL, TRAILS_ATTRIBUTION, TRAILS_URL, TRAIL_CASING_COLOR, TRAIL_CASING_EXTRA_PX,
-    TRAIL_HALO_PX, TRAIL_SELECTED_EXTRA_PX,
+    drape_trail, drape_trail_with_levels, key_toggles_trails, parse_trails, push_trail_segments,
+    trail_card_markup, trail_tooltip, Difficulty, Stroke, Trail, TrailRoute, TrailSegment,
+    TrailsToggle, DASH_CHUNK_M, OSM_COPYRIGHT_URL, TRAILS_ATTRIBUTION, TRAILS_URL,
+    TRAIL_CASING_COLOR, TRAIL_CASING_EXTRA_PX, TRAIL_HALO_PX, TRAIL_SELECTED_EXTRA_PX,
 };

@@ -1,8 +1,9 @@
 // Trail runner (US-22), appended to shader.wgsl (frame uniforms, sun,
 // shadow map, fog, srgb_to_linear). GPU skinning: four joints per vertex,
 // joint matrices in the uniform below (WebGL2: no storage buffer in the
-// vertex stage). One material: a neutral base with colour zones, the
-// tee-shirt tinted by `runner.tee`. Lit like the vegetation: sun with the
+// vertex stage). One material: the trail outfit baked as vertex colours
+// by tools/build_runner_glb.mjs (US-23), whose alpha is the tee-shirt mask:
+// there the colour is `runner.tee`. Lit like the vegetation: sun with the
 // terrain's cast shadows, sky ambient, bounce, haze.
 //
 // The shadow pipeline (`vs_runner_shadow`) draws the LOD1 mesh flattened
@@ -28,14 +29,15 @@ struct RunnerIn {
     @location(1) normal: vec3<f32>,
     @location(2) joints: vec4<u32>,
     @location(3) weights: vec4<f32>,
-    @location(4) zone: f32,
+    // Linear RGB of the outfit, alpha the tee-shirt mask.
+    @location(4) color: vec4<f32>,
 }
 
 struct RunnerOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
-    @location(2) zone: f32,
+    @location(2) color: vec4<f32>,
 }
 
 fn runner_skin(in: RunnerIn) -> mat4x4<f32> {
@@ -61,7 +63,7 @@ fn vs_runner(in: RunnerIn) -> RunnerOut {
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
     out.normal = (m * vec4<f32>(in.normal, 0.0)).xyz;
-    out.zone = in.zone;
+    out.color = in.color;
     return out;
 }
 
@@ -75,17 +77,7 @@ fn fs_runner(in: RunnerOut) -> @location(0) vec4<f32> {
     if (dot(n, view_dir) < 0.0) {
         n = -n;
     }
-    let zone = i32(in.zone + 0.5);
-    var color = srgb_to_linear(vec3<f32>(0.788, 0.604, 0.478));
-    if (zone == 1) {
-        color = runner.tee.rgb;
-    } else if (zone == 2) {
-        color = srgb_to_linear(vec3<f32>(0.169, 0.204, 0.251));
-    } else if (zone == 3) {
-        color = srgb_to_linear(vec3<f32>(0.902, 0.914, 0.933));
-    } else if (zone == 4) {
-        color = srgb_to_linear(vec3<f32>(0.118, 0.149, 0.188));
-    }
+    let color = mix(in.color.rgb, runner.tee.rgb, clamp(in.color.a, 0.0, 1.0));
     let sun = normalize(frame.sun_dir.xyz);
     let ndl = dot(n, sun);
     let wrap = clamp((ndl + 0.3) / 1.3, 0.0, 1.0);

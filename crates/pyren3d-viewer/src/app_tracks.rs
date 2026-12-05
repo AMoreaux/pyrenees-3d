@@ -8,11 +8,11 @@ use std::cell::RefCell;
 
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
-    cursor_label, distance_to_projected, drape_track, frame_box, grade_at, ground_height,
-    hex_to_linear_rgba, import_summary, name_from_file, occluded_by_ridge, panel_markup, parse_gpx,
-    prepare_track, profile_at, push_ribbon, track_card_markup, DrapedTrack, GpxError, ProfileScale,
-    RibbonVertex, RowMode, StoredTrack, SyncStatus, TrackCardView, TrackRow, TrackStats,
-    PICK_RADIUS_PX, RIBBON_LIFT_M, TRACK_PALETTE,
+    cursor_label, distance_to_projected, drape_track_with_levels, frame_box, grade_at,
+    ground_height_and_level, hex_to_linear_rgba, import_summary, name_from_file, occluded_by_ridge,
+    panel_markup, parse_gpx, prepare_track, profile_at, push_ribbon, track_card_markup,
+    DrapedTrack, GpxError, ProfileScale, RedrapeLine, RibbonVertex, RowMode, StoredTrack,
+    SyncStatus, TrackCardView, TrackRow, TrackStats, PICK_RADIUS_PX, RIBBON_LIFT_M, TRACK_PALETTE,
 };
 use wasm_bindgen::JsValue;
 
@@ -48,6 +48,11 @@ pub(super) struct LoadedTrack {
     pub draped: DrapedTrack,
     /// Draped parts in the viewer frame, lifted by `RIBBON_LIFT_M`.
     pub world: Vec<Vec<[f32; 3]>>,
+    /// Per part, its heights and spans for the re-drape on fine tiles
+    /// (US-23). A re-drape moves `draped.parts` heights and `world`; the
+    /// statistics and the profile stay those of the drape at import or load
+    /// (see `app_redrape`).
+    pub lines: Vec<RedrapeLine>,
     pub json_len: usize,
 }
 
@@ -166,13 +171,19 @@ impl App {
         });
     }
 
-    fn sample_ground(&self) -> impl Fn(f64, f64) -> Option<f32> + '_ {
-        |x, y| ground_height(&self.layout, &self.heights, x, y)
-    }
-
     fn drape(&self, stored: StoredTrack) -> LoadedTrack {
         let parts = stored.local_parts(&self.layout.projection);
-        let draped = drape_track(&parts, self.sample_ground(), self.elevation_min);
+        let (draped, levels) = drape_track_with_levels(
+            &parts,
+            |x, y| ground_height_and_level(&self.layout, &self.heights, x, y),
+            self.elevation_min,
+        );
+        let lines = draped
+            .parts
+            .iter()
+            .zip(&levels)
+            .map(|(part, levels)| RedrapeLine::new(part, levels))
+            .collect();
         let world = draped
             .parts
             .iter()
@@ -187,6 +198,7 @@ impl App {
             stored,
             draped,
             world,
+            lines,
             json_len,
         }
     }

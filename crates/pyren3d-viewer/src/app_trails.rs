@@ -5,19 +5,19 @@
 //! Parsing, styles and draping are `pyren3d_terrain::trails`; the pipeline is
 //! `trails_gpu`.
 //!
-//! The extract is draped once, on the height tiles loaded when it arrives
-//! (the whole GLO-30 base, and whatever fine tiles are already there), like
-//! a GPX track. Fine tiles come and go with the camera; re-draping 1 400
-//! ways on each change would cost far more than it shows, and the ribbons'
-//! pull toward the camera already covers the gap between the levels.
+//! The extract is draped on the height tiles loaded when it arrives (the
+//! whole GLO-30 base, and whatever fine tiles are already there), like a GPX
+//! track. Fine tiles come and go with the camera: the spans of ways they
+//! touch are then re-draped a few at a time (US-23, `app_redrape`), and only
+//! those ways' segments are rewritten in the instance buffer.
 
 use std::rc::Rc;
 
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
-    distance_to_projected, drape_trail, ground_height, push_trail_segments, trail_card_markup,
-    trail_tooltip, Difficulty, OsmAreas, Trail, TrailSegment, TrailsToggle, PICK_RADIUS_PX,
-    TRAIL_SELECTED_EXTRA_PX,
+    distance_to_projected, drape_trail_with_levels, ground_height_and_level, push_trail_segments,
+    trail_card_markup, trail_tooltip, Difficulty, OsmAreas, RedrapeLine, Trail, TrailSegment,
+    TrailsToggle, PICK_RADIUS_PX, RIBBON_LIFT_M, TRAIL_SELECTED_EXTRA_PX,
 };
 
 use super::App;
@@ -29,6 +29,10 @@ pub(super) struct TrailState {
     pub trails: Vec<Trail>,
     /// Draped ways, viewer frame, lifted like the GPX ribbons.
     pub world: Vec<Vec<[f32; 3]>>,
+    /// Per way, its draped heights and spans for the re-drape (US-23).
+    pub lines: Vec<RedrapeLine>,
+    /// Per way, its first segment and segment count in the instance buffer.
+    slots: Vec<(usize, usize)>,
     pub loaded: bool,
     pub failed: bool,
     pub selected: Option<usize>,
@@ -49,6 +53,8 @@ impl TrailState {
             toggle: TrailsToggle::default(),
             trails: Vec::new(),
             world: Vec::new(),
+            lines: Vec::new(),
+            slots: Vec::new(),
             loaded: false,
             failed: false,
             selected: None,
@@ -93,33 +99,88 @@ impl App {
     fn drape_trails(&mut self, list: Vec<Trail>) {
         let layout = &self.layout;
         let heights = &self.heights;
-        let sample = |x: f64, y: f64| ground_height(layout, heights, x, y);
-        let world: Vec<Vec<[f32; 3]>> = list
-            .iter()
-            .map(|trail| {
-                drape_trail(
-                    &layout.projection,
-                    &trail.coords,
-                    sample,
-                    self.elevation_min,
-                )
-            })
-            .collect();
+        let sample = |x: f64, y: f64| ground_height_and_level(layout, heights, x, y);
+        let mut world: Vec<Vec<[f32; 3]>> = Vec::with_capacity(list.len());
+        let mut lines = Vec::with_capacity(list.len());
+        for trail in &list {
+            let (lifted, points, levels) = drape_trail_with_levels(
+                &layout.projection,
+                &trail.coords,
+                sample,
+                self.elevation_min,
+            );
+            world.push(lifted);
+            lines.push(RedrapeLine::new(&points, &levels));
+        }
+        let state = &mut self.trail_state;
+        state.trails = list;
+        state.world = world;
+        state.lines = lines;
+        state.loaded = true;
+        self.upload_trails();
+        self.update_redrape_gaps();
+    }
+
+    /// Builds every segment again and uploads them, noting where each way's
+    /// segments sit for the partial updates.
+    fn upload_trails(&mut self) {
+        let state = &mut self.trail_state;
         // Neutral layer first, the hardest grades on top.
         let mut segments: Vec<TrailSegment> = Vec::new();
+        let mut slots = vec![(0, 0); state.trails.len()];
         for difficulty in Difficulty::ALL {
-            for (trail, points) in list.iter().zip(&world) {
+            for (i, (trail, points)) in state.trails.iter().zip(&state.world).enumerate() {
                 if trail.difficulty == difficulty {
+                    let first = segments.len();
                     push_trail_segments(&mut segments, points, difficulty, 0.0);
+                    slots[i] = (first, segments.len() - first);
                 }
             }
         }
-        self.gpu.set_trails(&segments);
-        let state = &mut self.trail_state;
+        state.slots = slots;
         state.segment_count = segments.len();
-        state.trails = list;
-        state.world = world;
-        state.loaded = true;
+        self.gpu.set_trails(&segments);
+    }
+
+    /// After a re-drape (US-23): the lifted points of way `index` over
+    /// `range` follow its new heights, and its segments are rewritten in
+    /// place. Returns `false` when its segment count changed (then the caller
+    /// uploads everything again).
+    pub(super) fn redraped_trail(
+        &mut self,
+        index: usize,
+        range: std::ops::RangeInclusive<usize>,
+    ) -> bool {
+        let state = &mut self.trail_state;
+        let (Some(line), Some(points), Some(trail)) = (
+            state.lines.get(index),
+            state.world.get_mut(index),
+            state.trails.get(index),
+        ) else {
+            return true;
+        };
+        for k in range {
+            if let (Some(p), Some(&h)) = (points.get_mut(k), line.heights().get(k)) {
+                p[1] = h + RIBBON_LIFT_M;
+            }
+        }
+        let mut segments = Vec::new();
+        push_trail_segments(&mut segments, points, trail.difficulty, 0.0);
+        let (first, count) = state.slots.get(index).copied().unwrap_or((0, 0));
+        if segments.len() != count {
+            return false;
+        }
+        self.gpu.update_trails(first, &segments);
+        if self.trail_state.selected == Some(index) {
+            self.upload_selected_trail();
+        }
+        true
+    }
+
+    /// Uploads the whole instance buffer again (a way's segment count moved).
+    pub(super) fn reupload_trails(&mut self) {
+        self.upload_trails();
+        self.upload_selected_trail();
     }
 
     fn apply_trail_action(&mut self, action: TrailAction) {
@@ -175,8 +236,13 @@ impl App {
         }
         self.trail_state.selected = index;
         self.trail_state.ui_dirty = true;
+        self.upload_selected_trail();
+    }
+
+    /// The open trail's segments, drawn again on top.
+    fn upload_selected_trail(&mut self) {
         let mut segments = Vec::new();
-        if let Some(i) = index {
+        if let Some(i) = self.trail_state.selected {
             let state = &self.trail_state;
             if let (Some(trail), Some(points)) = (state.trails.get(i), state.world.get(i)) {
                 push_trail_segments(
@@ -255,6 +321,12 @@ impl App {
             .and_then(|i| state.trails.get(i))
             .map(trail_card_markup);
         trails::paint_card(card.as_deref());
+        self.publish_trails_info();
+    }
+
+    /// `pyren3dTrailsInfo()`: the layer, and the re-drape counters (US-23).
+    pub(super) fn publish_trails_info(&self) {
+        let state = &self.trail_state;
         let id = |i: Option<usize>| {
             i.and_then(|i| state.trails.get(i))
                 .map(|t| serde_json::Value::from(t.osm_id))
@@ -269,6 +341,7 @@ impl App {
             "vertices": state.world.iter().map(Vec::len).sum::<usize>(),
             "selected": id(state.selected),
             "hover": id(state.hover),
+            "redrape": self.redrape_info(),
         });
         trails::set_info_json(info.to_string());
     }

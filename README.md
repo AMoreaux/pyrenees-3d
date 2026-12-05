@@ -92,6 +92,10 @@ A slider at the bottom right with four steps. It sets both how close the camera 
 
 Dev hooks, for screenshots: `window.pyren3dSetReliefDetail(level)` (0 to 3, remembered like a click), `window.pyren3dReliefDetail()` (the current step) and `window.pyren3dReliefInfo()` (JSON: step, deepest level, mesh stride, fine tiles loaded / drawn / wanted / pending / failed, renderer string, GPU class). In a software-rendered browser the default is Économe: call `pyren3dSetReliefDetail(3)` to see level 6.
 
+### Re-draping trails and tracks on fine tiles (US-23)
+
+Trails (US-19) and GPX tracks (US-11) are draped on the height tiles loaded at that moment, often only the GLO-30 base. When a finer tile arrives (or a tile leaves: eviction, a lower « Détail du relief »), the stretches it touches are draped again: each line is cut into spans of 16 segments that remember the coarsest and finest quadtree level behind their heights, the spans a tile makes stale are queued, and at most `REDRAPE_POINTS_PER_FRAME` (1 024) height samples are taken per frame (`pyren3d-terrain/src/redrape.rs`, unit-tested; frame side `app_redrape.rs`). Only the re-draped trails' segments are rewritten in the GPU buffer; the replay's metre samples follow without moving the playhead. A track's statistics and profile stay those of its first drape, so the figures do not jitter while tiles stream. `window.pyren3dTrailsInfo().redrape` exposes the counters: re-draped segments, pending spans, and the largest |line − ground| (`maxGapM`, without the 0.6 m ribbon lift) on up to 2 000 evenly spread points, for trails and tracks.
+
 ## Orthophotos PNOA (US-17)
 
 The terrain is draped with the IGN Spain PNOA orthophotos, fetched **at run time by the browser** from the official WMTS; nothing is baked into the repository or the deploy. Details in [`docs/pnoa.md`](docs/pnoa.md).
@@ -129,7 +133,7 @@ A runner on the relief, in third person. **R** (`KeyR`) enters from Carte, Vol o
 - **Rejeu** replays a visible track at its recorded pace (Space, J / K for 0.5× to 64×, ← / → by 1 %, Home), or at Tobler × 2 when it has no timestamps (« Allure estimée »); stops over 60 s are played in 2 s from 2×; the sun follows the track's time within daylight. « Rejouer » ▶ on the track rows and card opens it.
 - **Course libre**: ZQSD / WASD or arrows relative to the camera, Shift to run; Tobler × 2 (2.8 m/s on the flat, Shift × 1.5 up to 5 m/s), refused beyond 50° up or down, stopped by lakes and the map edge, × 0.7 on glaciers; snapping to the OSM trails within 8 m (**I**). Au sol is unchanged.
 - Chase camera (drag to orbit, wheel or + / − for 3 to 15 m), trees fading around the runner, a dock above the mode pill, settings in `localStorage` (`pyrenees3d.trail`). Dev hooks: `window.pyren3dTrailInfo()`, `window.pyren3dTrailSet({...})`.
-- Runner: « Universal Animation Library » by Quaternius (CC0 1.0), trimmed to `assets/runner.glb` (7 000 triangles, 25 joints, 4 clips, 396 KB) by `tools/build_runner_glb.mjs`. Credits in [`crates/pyren3d-viewer/assets/CREDITS.md`](crates/pyren3d-viewer/assets/CREDITS.md).
+- Runner: « Universal Animation Library » by Quaternius (CC0 1.0), trimmed to `assets/runner.glb` (7 136 triangles, 25 joints, 4 clips, 427 KB) by `tools/build_runner_glb.mjs`, which also adds a cap and bakes the trail outfit's colours (authored in the script; still CC0, no other asset). Credits in [`crates/pyren3d-viewer/assets/CREDITS.md`](crates/pyren3d-viewer/assets/CREDITS.md).
 
 ## Run the viewer
 

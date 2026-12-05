@@ -328,6 +328,50 @@ impl Timeline {
         }
     }
 
+    /// After a re-drape of the track (US-23): `draped` are the points of
+    /// timeline part `part`, whose heights changed over the point indices
+    /// `changed`. The metre samples that depend on them (from the point
+    /// before the range to the point after) take their height again,
+    /// interpolated as [`resample`] does. Positions, distances, timing keys, stops and the
+    /// cumulative D+ are left as built, so the playhead, the direction and the
+    /// speed of the playback are untouched and the D+ still ends on the track
+    /// card's figure. Returns the number of samples refreshed.
+    pub fn refresh_heights(
+        &mut self,
+        part: usize,
+        draped: &[DrapedPoint],
+        changed: std::ops::RangeInclusive<usize>,
+    ) -> usize {
+        let Some(samples) = self.parts.get_mut(part) else {
+            return 0;
+        };
+        let (Some(first), Some(last)) = (draped.first(), draped.last()) else {
+            return 0;
+        };
+        let lo = changed.start().saturating_sub(1).min(draped.len() - 1);
+        let hi = (changed.end() + 1).min(draped.len() - 1);
+        let (d0, d1) = (draped[lo].d, draped[hi].d);
+        let mut count = 0;
+        for s in samples.iter_mut().filter(|s| s.d >= d0 && s.d <= d1) {
+            let j = draped.partition_point(|p| p.d <= s.d + 1e-9).max(1);
+            s.h = if (s.d - first.d).abs() <= 1e-9 {
+                f64::from(first.h)
+            } else if j >= draped.len() {
+                f64::from(last.h)
+            } else {
+                let (a, b) = (draped[j - 1], draped[j]);
+                let u = if b.d > a.d {
+                    (s.d - a.d) / (b.d - a.d)
+                } else {
+                    0.0
+                };
+                f64::from(a.h) + f64::from(b.h - a.h) * u
+            };
+            count += 1;
+        }
+        count
+    }
+
     /// Track duration, seconds (recorded, or estimated).
     pub fn duration(&self) -> f64 {
         self.keys.last().map_or(0.0, |k| k.t)
@@ -949,6 +993,50 @@ mod tests {
         let at = path_at(&s, 5.0).unwrap();
         assert!((at.y - 5.0).abs() < 1e-9 && at.x.abs() < 1e-9);
         assert!((catmull_rom(0.0, 1.0, 2.0, 3.0, 0.5) - 1.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn refreshing_heights_follows_the_re_drape_and_keeps_the_playback() {
+        let parts = vec![
+            vec![(0.0, 0.0), (0.0, 400.0)],
+            vec![(0.0, 600.0), (0.0, 800.0)],
+        ];
+        let mut draped = drape_track(&parts, |_, y| Some(1_000.0 + (y * 0.1) as f32), 0.0);
+        let mut tl = Timeline::build(&draped.parts, &[]);
+        let mut p = Playback {
+            playing: true,
+            multiplier_index: 3,
+            ..Playback::default()
+        };
+        p.advance(&tl, 30.0);
+        let (t, before) = (p.t, tl.point(p.t));
+        let keys = tl.keys.clone();
+        let ascent = tl.ascent.clone();
+        // The fine tile lifts points 5..=10 of part 0 (y 100 to 200) by 6 m.
+        for q in &mut draped.parts[0][5..=10] {
+            q.h += 6.0;
+        }
+        let refreshed = tl.refresh_heights(0, &draped.parts[0], 5..=10);
+        // Samples from point 4 (80 m) to point 11 (220 m).
+        assert_eq!(refreshed, 141);
+        // Same samples as a timeline resampled from scratch.
+        let fresh = resample(&draped.parts[0], RESAMPLE_M);
+        assert_eq!(tl.parts[0].len(), fresh.len());
+        for (a, b) in tl.parts[0].iter().zip(&fresh) {
+            assert!((a.h - b.h).abs() < 1e-6, "{a:?} {b:?}");
+            assert_eq!((a.x, a.y, a.d), (b.x, b.y, b.d));
+        }
+        assert!((tl.parts[0][150].h - (1_015.0 + 6.0)).abs() < 1e-3);
+        // Outside the span, and the other part, nothing moves.
+        assert!((tl.parts[0][50].h - 1_005.0).abs() < 1e-3);
+        assert!((tl.parts[0][250].h - 1_025.0).abs() < 1e-3);
+        assert_eq!(tl.refresh_heights(7, &draped.parts[0], 5..=10), 0);
+        // Timing, D+ and the playhead are the same: the runner stays put.
+        assert_eq!(tl.keys, keys);
+        assert_eq!(tl.ascent, ascent);
+        assert_eq!(p.t, t);
+        let after = tl.point(p.t);
+        assert_eq!((after.x, after.y, after.d), (before.x, before.y, before.d));
     }
 
     #[test]
