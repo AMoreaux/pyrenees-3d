@@ -949,6 +949,31 @@ impl App {
         self.publish_trail_info();
     }
 
+    /// What US-24 broadcasts in the Trail: the runner's feet (east, north),
+    /// its heading and, in the Rejeu, the multiplier index.
+    pub(super) fn trail_broadcast(&self) -> (f64, f64, f64, Option<u8>) {
+        let st = &self.trail;
+        let replay =
+            (st.sub == SubMode::Replay).then_some(st.playback.multiplier_index.min(7) as u8);
+        (st.feet[0], st.feet[2], st.heading, replay)
+    }
+
+    /// The runner's rig, lent to draw other players (US-24): the asset is
+    /// requested on first use, outside the Trail as well. Give it back with
+    /// [`App::return_runner_rig`].
+    pub(super) fn borrow_runner_rig(&mut self) -> Option<Rig> {
+        if !self.trail.asset_requested {
+            self.trail.asset_requested = true;
+            request_asset();
+        }
+        self.trail_asset();
+        self.trail.rig.take()
+    }
+
+    pub(super) fn return_runner_rig(&mut self, rig: Rig) {
+        self.trail.rig = Some(rig);
+    }
+
     fn trail_keys(&self) -> Vec<String> {
         self.keys
             .iter()

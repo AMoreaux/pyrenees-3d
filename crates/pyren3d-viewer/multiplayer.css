@@ -1,0 +1,399 @@
+/* « Multijoueur simple » (US-24): the « En ligne » pill under « Traces ·
+   Photos », its panel on the left edge (exclusive with Traces), and the
+   player markers in the HUD. Desktop only, like Traces. */
+
+#mp-toggle {
+  position: fixed;
+  top: 110px;
+  left: 16px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  color: #f3f5f7;
+  font: 400 12px/26px Inter, "Segoe UI", sans-serif;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  cursor: pointer;
+}
+
+#mp-toggle:hover {
+  background: rgba(14, 20, 30, 0.78);
+}
+
+#mp-toggle[aria-expanded="true"] {
+  border-color: rgba(255, 122, 61, 0.6);
+}
+
+.mp-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f3f5f7;
+}
+
+#mp-toggle kbd,
+.mp-key {
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border: 1px solid #8592a3;
+  border-radius: 4px;
+  color: #b7c0cc;
+  font: 500 10px/14px ui-monospace, "SFMono-Regular", Menlo, monospace;
+  text-align: center;
+}
+
+#mp-toggle[hidden],
+#mp-panel[hidden] {
+  display: none;
+}
+
+#mp-panel {
+  position: fixed;
+  top: 148px;
+  left: 16px;
+  z-index: 5;
+  box-sizing: border-box;
+  width: 280px;
+  max-height: calc(100vh - 260px);
+  overflow: auto;
+  padding: 10px 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  color: #f3f5f7;
+  font-family: Inter, "Segoe UI", sans-serif;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.mp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 6px 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.mp-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mp-count {
+  flex: 1;
+  color: #b7c0cc;
+  font-size: 12px;
+}
+
+.mp-close {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: #b7c0cc;
+  font-size: 16px;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+.mp-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.mp-join {
+  margin: 4px 16px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #b7c0cc;
+}
+
+.mp-join p {
+  margin: 0 0 8px;
+}
+
+.mp-join-btn {
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #ff7a3d;
+  color: #0b1018;
+  font: 600 12px/28px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.mp-rows {
+  margin: 0;
+  padding: 0 2px;
+  list-style: none;
+}
+
+.mp-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 14px 0 16px;
+  cursor: pointer;
+}
+
+.mp-row.is-me {
+  background: rgba(255, 255, 255, 0.04);
+  cursor: default;
+}
+
+.mp-row:hover:not(.is-me) {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.mp-row.is-selected {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 2px 0 0 #ff7a3d;
+}
+
+.mp-row.is-dim {
+  opacity: 0.55;
+}
+
+.mp-dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.mp-dot.is-dark {
+  border: 1.5px solid rgba(243, 245, 247, 0.7);
+}
+
+.mp-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mp-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mp-state {
+  color: #b7c0cc;
+  font-size: 11px;
+}
+
+.mp-row.is-dim .mp-state {
+  color: #8592a3;
+}
+
+.mp-dist {
+  color: #b7c0cc;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mp-foot {
+  margin: 8px 16px 0;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.mp-inv {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mp-inv-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.mp-inv-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mp-inv-sub {
+  color: #b7c0cc;
+  font-size: 11px;
+}
+
+.mp-switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: rgba(133, 146, 163, 0.4);
+  cursor: pointer;
+}
+
+.mp-switch[aria-checked="true"] {
+  background: #ff7a3d;
+}
+
+.mp-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #f3f5f7;
+  transition: transform 0.15s;
+}
+
+.mp-switch[aria-checked="true"] .mp-knob {
+  transform: translateX(18px);
+}
+
+.mp-note,
+.mp-net {
+  margin: 8px 0 0;
+  color: #8592a3;
+  font-size: 11px;
+}
+
+#mp-toggle:focus-visible,
+#mp-panel button:focus-visible,
+.mp-row:focus-visible,
+.mp-pin:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+/* Markers: a 24 × 24 px hit area centred on the player. */
+#mp-markers {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mp-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.mp-mark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.mp-pin.is-ring .mp-mark {
+  width: 16px;
+  height: 16px;
+  border: 2.5px solid var(--mp-colour);
+  box-shadow: 0 0 0 1px rgba(11, 16, 24, 0.35);
+}
+
+.mp-pin.is-fill .mp-mark {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid rgba(243, 245, 247, 0.7);
+  background: var(--mp-colour);
+}
+
+/* On foot beyond 250 m: the 8 px dot without a name. */
+.mp-pin.is-fill.no-label .mp-mark {
+  width: 8px;
+  height: 8px;
+  border-width: 1px;
+}
+
+.mp-pin.is-selected .mp-mark::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border: 2px solid #ff7a3d;
+  border-radius: 50%;
+}
+
+.mp-pin.is-dim .mp-mark {
+  filter: saturate(0.15);
+}
+
+.mp-label {
+  position: absolute;
+  bottom: calc(100% + 2px + var(--mp-raise, 0px));
+  left: 50%;
+  box-sizing: border-box;
+  height: 16px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(14, 20, 30, 0.78);
+  color: #f3f5f7;
+  font: 600 11px/14px Inter, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  opacity: var(--mp-label, 1);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.mp-pin.no-label .mp-label {
+  display: none;
+}
+
+.mp-tip {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  display: none;
+  height: 22px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 11px;
+  background: rgba(14, 20, 30, 0.85);
+  color: #f3f5f7;
+  font: 400 11px/20px Inter, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.mp-pin:hover .mp-tip {
+  display: block;
+}
+
+@media (max-width: 759px) {
+  #mp-toggle,
+  #mp-panel,
+  #mp-markers {
+    display: none;
+  }
+}
