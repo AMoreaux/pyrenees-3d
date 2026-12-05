@@ -1,0 +1,1704 @@
+//! « Mode Trail » (US-22) in the frame loop: entering and leaving, the two
+//! sub-modes (Rejeu along a visible track, Course libre on the keyboard),
+//! the runner's animation and its GPU uniform, the chase camera, the fades
+//! of the vegetation around the runner, the dock, the replay sun, the
+//! auto-pauses and `pyren3dTrailInfo`.
+//!
+//! Child module of `app`. The arithmetic is `pyren3d_terrain::trail_mode`;
+//! the page side is `crate::trail_mode`, the GPU side `crate::runner_gpu`.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use glam::{Mat4, Vec3};
+use pyren3d_terrain::trail_mode::anim::{
+    animated_track_speed, cadence_factor, clip_rate, descent_posture, ik_enabled, target_weights,
+    AnimWeights, WeightBlender,
+};
+use pyren3d_terrain::trail_mode::camera::{ChaseCamera, Recentre};
+use pyren3d_terrain::trail_mode::daylight::daylight_clamp;
+use pyren3d_terrain::trail_mode::glb::parse_glb;
+use pyren3d_terrain::trail_mode::hud::{
+    arrival_message, format_alt, format_chrono, format_km, format_multiplier, format_pace,
+    format_progress, format_slope, format_speed_kmh, format_time, gap_message, photo_message,
+    stop_message, TrailPrefs, ESTIMATED_LABEL, NO_TRACK_MESSAGE, OUTSIDE_MESSAGE, RUNNER_CREDIT,
+    SUN_MESSAGE,
+};
+use pyren3d_terrain::trail_mode::keys::{SubMode, TrailKey, UNAVAILABLE_MESSAGE};
+use pyren3d_terrain::trail_mode::replay::{
+    cumulative, step_multiplier, PartTimes, Playback, ReplayEvent, Timeline,
+};
+use pyren3d_terrain::trail_mode::skeleton::{vertex_zones, Rig};
+use pyren3d_terrain::trail_mode::snap::{SnapIndex, SnapStatus, Snapper};
+use pyren3d_terrain::trail_mode::spec::*;
+use pyren3d_terrain::trail_mode::speed::{
+    find_start, free_step, wrap_deg, Blocked, FreeRunner, RunKeys, Terrain, GLACIER_MESSAGE,
+};
+use pyren3d_terrain::{
+    ground_height, hex_to_linear_rgba, AreaBounds, CameraMode, OsmAreas, QuadtreeLayout, TileId,
+    EYE_HEIGHT_M, GROUND_FOV_DEG,
+};
+
+use super::{now_ms, App, Camera, FLIGHT_FOV_DEG};
+use crate::runner_gpu::{self, RunnerUniform, MAX_JOINTS};
+use crate::trail_mode::{self as ui, DockView, TrailAction};
+
+const ASSET_URL: &str = "assets/runner.glb";
+/// Opacity of the runner's shadow on the ground.
+const SHADOW_OPACITY: f64 = 0.42;
+/// The replay sun moves in steps of this much track time (the shadow map is
+/// redrawn when the sun moves).
+const SUN_STEP_S: f64 = 300.0;
+/// The remaining part of the active track is redrawn when the runner moved
+/// this far along it, metres.
+const SPLIT_STEP_M: f64 = 2.0;
+/// Course libre: the altitude profile keeps this much distance, metres.
+const LAST_KM_M: f64 = 1_000.0;
+
+thread_local! {
+    static ASSET: RefCell<Option<Result<Vec<u8>, String>>> = const { RefCell::new(None) };
+}
+
+/// The terrain as the free run sees it.
+struct World<'a> {
+    layout: &'a QuadtreeLayout,
+    heights: &'a HashMap<TileId, Vec<u16>>,
+    bounds: &'a AreaBounds,
+    areas: Option<&'a OsmAreas>,
+}
+
+impl Terrain for World<'_> {
+    fn height(&self, x: f64, y: f64) -> Option<f32> {
+        ground_height(self.layout, self.heights, x, y)
+    }
+    fn in_bounds(&self, x: f64, y: f64) -> bool {
+        self.bounds.contains(x, y)
+    }
+    fn in_water(&self, x: f64, y: f64) -> bool {
+        self.areas.is_some_and(|a| a.in_water(x, y))
+    }
+    fn in_glacier(&self, x: f64, y: f64) -> bool {
+        self.areas.is_some_and(|a| a.in_glacier(x, y))
+    }
+}
+
+/// Distance, D+ and time of the Course libre (↺ resets them).
+#[derive(Default)]
+struct FreeStats {
+    distance: f64,
+    ascent: f64,
+    time: f64,
+    /// Lowest height since the last counted climb (5 m hysteresis, US-11).
+    low: Option<f64>,
+    /// (distance, altitude) of the last kilometre.
+    history: VecDeque<(f64, f64)>,
+}
+
+impl FreeStats {
+    fn push(&mut self, step: f64, h: f64, dt: f64) {
+        self.time += dt;
+        self.distance += step;
+        let low = self.low.get_or_insert(h);
+        if h < *low {
+            *low = h;
+        } else if h - *low > pyren3d_terrain::ELEVATION_THRESHOLD_M {
+            self.ascent += h - *low;
+            *low = h;
+        }
+        if self
+            .history
+            .back()
+            .is_none_or(|(d, _)| self.distance - d >= 5.0)
+        {
+            self.history.push_back((self.distance, h));
+        }
+        while self
+            .history
+            .front()
+            .is_some_and(|(d, _)| self.distance - d > LAST_KM_M)
+        {
+            self.history.pop_front();
+        }
+    }
+}
+
+pub(super) struct TrailModeState {
+    prefs: TrailPrefs,
+    pub sub: SubMode,
+    previous: CameraMode,
+    rig: Option<Rig>,
+    asset_requested: bool,
+    asset_error: Option<String>,
+    /// Active track of the Rejeu.
+    track_id: Option<String>,
+    timeline: Option<(String, usize, Timeline)>,
+    playback: Playback,
+    /// Last playhead of each track during the session.
+    session_t: HashMap<String, f64>,
+    free: FreeRunner,
+    stats: FreeStats,
+    snapper: Snapper,
+    snap_index: Option<(usize, SnapIndex)>,
+    snap_status: SnapStatus,
+    camera: ChaseCamera,
+    blender: WeightBlender,
+    phases: [f32; 4],
+    posture: (f64, f64),
+    ik: f64,
+    /// Feet of the runner, `[east, up, north]`, and its body heading.
+    feet: [f64; 3],
+    heading: f64,
+    speed: f64,
+    slope: f64,
+    fade: f64,
+    blocked_shown: Option<&'static str>,
+    glacier_shown: bool,
+    resume_at: Option<f64>,
+    auto_paused: bool,
+    /// Instant lighting the replay (Unix ms), decision 25.
+    pub sun: Option<f64>,
+    sun_announced: bool,
+    held: Vec<String>,
+    held_until: f64,
+    /// « Rejouer »: play once the entry transition is over.
+    autoplay: bool,
+    photos_seen: HashSet<String>,
+    split_d: f64,
+    profile_d: f64,
+    dock_estimated: bool,
+    /// Terrain tiles drawn last frame, sorted: the runner stands on their
+    /// mesh, not on the bilinear DEM (a coarse mesh would hide its legs).
+    drawn: Vec<(u32, u32, u32)>,
+}
+
+impl TrailModeState {
+    pub fn new() -> Self {
+        let prefs = ui::load_prefs();
+        let replay = prefs.sub_mode() == SubMode::Replay;
+        Self {
+            sub: prefs.sub_mode(),
+            previous: CameraMode::Map,
+            rig: None,
+            asset_requested: false,
+            asset_error: None,
+            track_id: None,
+            timeline: None,
+            playback: Playback {
+                multiplier_index: prefs.multiplier_index,
+                ..Playback::default()
+            },
+            session_t: HashMap::new(),
+            free: FreeRunner::new(0.0, 0.0, 0.0),
+            stats: FreeStats::default(),
+            snapper: Snapper::new(prefs.snap),
+            snap_index: None,
+            snap_status: SnapStatus::Free,
+            camera: ChaseCamera::new(replay, prefs.camera_distance_m),
+            blender: WeightBlender::default(),
+            phases: [0.0; 4],
+            posture: (0.0, 0.0),
+            ik: 0.0,
+            feet: [0.0; 3],
+            heading: 0.0,
+            speed: 0.0,
+            slope: 0.0,
+            fade: 0.0,
+            blocked_shown: None,
+            glacier_shown: false,
+            resume_at: None,
+            auto_paused: false,
+            sun: None,
+            sun_announced: false,
+            held: Vec::new(),
+            held_until: 0.0,
+            autoplay: false,
+            photos_seen: HashSet::new(),
+            split_d: f64::NAN,
+            profile_d: f64::NAN,
+            dock_estimated: false,
+            drawn: Vec::new(),
+            prefs,
+        }
+    }
+
+    fn save(&mut self) {
+        self.prefs.set_sub_mode(self.sub);
+        self.prefs.multiplier_index = self.playback.multiplier_index;
+        self.prefs.snap = self.snapper.enabled;
+        self.prefs.camera_distance_m = Some(self.camera.distance);
+        ui::save_prefs(&self.prefs);
+    }
+}
+
+fn now_s() -> f64 {
+    now_ms() / 1_000.0
+}
+
+fn request_asset() {
+    wasm_bindgen_futures::spawn_local(async {
+        let result = super::fetch_bytes(ASSET_URL).await;
+        ASSET.with(|slot| *slot.borrow_mut() = Some(result));
+    });
+}
+
+fn esc(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+impl App {
+    fn trail_world(&self) -> World<'_> {
+        World {
+            layout: &self.layout,
+            heights: &self.heights,
+            bounds: &self.bounds,
+            areas: self.trail_state.areas.as_deref(),
+        }
+    }
+
+    fn trail_ground(&self, x: f64, y: f64) -> f64 {
+        drawn_ground(
+            &self.layout,
+            &self.heights,
+            &self.trail.drawn,
+            self.relief.stride(),
+            x,
+            y,
+        )
+        .map_or(f64::from(self.elevation_min), f64::from)
+    }
+
+    /// The tiles drawn this frame (called after the LOD selection).
+    pub(super) fn trail_note_drawn(&mut self, drawn: &[TileId]) {
+        if self.mode != CameraMode::Trail {
+            return;
+        }
+        let mut keys: Vec<(u32, u32, u32)> = drawn.iter().map(|t| (t.level, t.x, t.y)).collect();
+        keys.sort_unstable();
+        self.trail.drawn = keys;
+    }
+
+    /// Visible tracks, the selected one first, then the most recent.
+    fn trail_tracks(&self) -> Vec<&super::app_tracks::LoadedTrack> {
+        let selected = self.track_state.selected.as_deref();
+        let mut list: Vec<_> = self
+            .track_state
+            .tracks
+            .iter()
+            .filter(|t| t.stored.visible && t.draped.stats.distance_m > 1.0)
+            .collect();
+        list.sort_by_key(|t| Some(t.stored.id.as_str()) != selected);
+        list
+    }
+
+    fn trail_track(&self) -> Option<&super::app_tracks::LoadedTrack> {
+        let id = self.trail.track_id.as_deref()?;
+        self.track_state
+            .tracks
+            .iter()
+            .find(|t| t.stored.id == id && t.stored.visible)
+    }
+
+    /// The timeline of the active track, rebuilt when it changed.
+    fn trail_timeline(&mut self) -> bool {
+        let Some(track) = self.trail_track() else {
+            self.trail.timeline = None;
+            return false;
+        };
+        let points: usize = track.draped.parts.iter().map(Vec::len).sum();
+        let id = track.stored.id.clone();
+        if self
+            .trail
+            .timeline
+            .as_ref()
+            .is_some_and(|(tid, n, _)| *tid == id && *n == points)
+        {
+            return true;
+        }
+        let local = track.stored.local_parts(&self.layout.projection);
+        let times: Vec<PartTimes> = local
+            .iter()
+            .zip(&track.draped.parts)
+            .enumerate()
+            .filter(|(_, (_, draped))| !draped.is_empty())
+            .map(|(i, (part, draped))| PartTimes {
+                d: cumulative(part, draped[0].d),
+                t: (0..part.len())
+                    .map(|k| track.stored.point_time(i, k))
+                    .collect(),
+            })
+            .collect();
+        let timeline = Timeline::build(&track.draped.parts, &times);
+        self.trail.timeline = Some((id, points, timeline));
+        true
+    }
+
+    // --- entering and leaving ------------------------------------------
+
+    /// Camera of the transition into the Trail; sets the runner up.
+    pub(super) fn trail_enter(&mut self, from: CameraMode) -> Camera {
+        if from != CameraMode::Trail {
+            self.trail.previous = from;
+        }
+        if !self.trail.asset_requested {
+            self.trail.asset_requested = true;
+            request_asset();
+        }
+        ui::set_active(true);
+        self.trail.fade = 0.0;
+        self.trail.sun_announced = false;
+        self.trail.photos_seen.clear();
+        self.trail.stats = FreeStats::default();
+        let tracks = self.trail_tracks();
+        let wanted = self
+            .trail
+            .track_id
+            .clone()
+            .filter(|id| tracks.iter().any(|t| t.stored.id == *id))
+            .or_else(|| tracks.first().map(|t| t.stored.id.clone()));
+        let can_replay = wanted.is_some();
+        let sub = if can_replay
+            && (self.trail.prefs.sub_mode() == SubMode::Replay || self.trail.autoplay)
+        {
+            SubMode::Replay
+        } else {
+            SubMode::FreeRun
+        };
+        self.trail.track_id = wanted;
+        if !can_replay {
+            ui::show_pill(NO_TRACK_MESSAGE, TOAST_NO_TRACK_S, false, now_s());
+        }
+        self.trail.sub = sub;
+        match sub {
+            SubMode::Replay => {
+                self.trail_timeline();
+                let id = self.trail.track_id.clone().unwrap_or_default();
+                let t = self.trail.session_t.get(&id).copied().unwrap_or(0.0);
+                if let Some((_, _, tl)) = &self.trail.timeline {
+                    self.trail.playback.seek(tl, t);
+                }
+                self.trail.playback.playing = false;
+                self.trail_place_replay(0.0);
+            }
+            SubMode::FreeRun => {
+                let start = if from == CameraMode::Ground {
+                    self.walker.unwrap_or((
+                        f64::from(self.camera.position.x),
+                        f64::from(self.camera.position.z),
+                    ))
+                } else {
+                    self.centre_target().map(|p| (p[0], p[2])).unwrap_or((
+                        f64::from(self.camera.position.x),
+                        f64::from(self.camera.position.z),
+                    ))
+                };
+                let (x, y) = self.trail_valid_start(start);
+                self.trail.free = FreeRunner::new(x, y, f64::from(self.camera.heading_deg));
+                self.trail_place_free();
+            }
+        }
+        let replay = sub == SubMode::Replay;
+        self.trail.camera = ChaseCamera::new(replay, self.trail.prefs.camera_distance_m);
+        let layout = &self.layout;
+        let heights = &self.heights;
+        let sample = |x: f64, z: f64| ground_height(layout, heights, x, z);
+        let (eye, heading, pitch) = self.trail.camera.update(
+            self.trail.feet,
+            self.trail.heading,
+            Recentre::None,
+            false,
+            0.0,
+            &sample,
+        );
+        self.trail.save();
+        Camera {
+            position: Vec3::new(eye[0] as f32, eye[1] as f32, eye[2] as f32),
+            heading_deg: heading as f32,
+            pitch_deg: pitch as f32,
+            fov_y_deg: TRAIL_FOV_DEG as f32,
+        }
+    }
+
+    /// Start point: as asked when valid, else within 50 m, else the nearest
+    /// trail point, else as asked.
+    fn trail_valid_start(&mut self, (x, y): (f64, f64)) -> (f64, f64) {
+        let (x, y) = self.bounds.clamp(x, y);
+        if let Some(p) = find_start(&self.trail_world(), x, y) {
+            return p;
+        }
+        self.trail_snap_index();
+        self.trail
+            .snap_index
+            .as_ref()
+            .and_then(|(_, index)| index.nearest([x, y], 3_000.0))
+            .map_or((x, y), |c| (c.point[0], c.point[1]))
+    }
+
+    /// Duration of the entry transition.
+    pub(super) fn trail_enter_s(&self) -> f32 {
+        if super::app_map::reduced_motion() {
+            ENTER_REDUCED_S as f32
+        } else {
+            ENTER_S as f32
+        }
+    }
+
+    /// Camera when leaving the Trail for `target`. Map: an orbit centred on
+    /// the runner; Flight: the pose kept; Au sol: the runner's place and
+    /// heading, eye at 1.7 m.
+    pub(super) fn trail_exit_camera(&mut self, target: CameraMode) -> Camera {
+        let [x, y, z] = self.trail.feet;
+        match target {
+            CameraMode::Ground => {
+                self.eye.reset();
+                self.walker = Some((x, z));
+                let ground = self.walk_ground(x as f32, z as f32);
+                Camera {
+                    position: Vec3::new(x as f32, ground + EYE_HEIGHT_M, z as f32),
+                    heading_deg: self.trail.heading as f32,
+                    pitch_deg: 0.0,
+                    fov_y_deg: GROUND_FOV_DEG,
+                }
+            }
+            CameraMode::Map => {
+                let heading = f64::from(self.camera.heading_deg);
+                let (pitch, distance) = (-40.0f64, 900.0);
+                let h = heading.to_radians();
+                let back = distance * pitch.to_radians().cos();
+                Camera {
+                    position: Vec3::new(
+                        (x - h.sin() * back) as f32,
+                        (y + distance * (-pitch).to_radians().sin()) as f32,
+                        (z - h.cos() * back) as f32,
+                    ),
+                    heading_deg: heading as f32,
+                    pitch_deg: pitch as f32,
+                    fov_y_deg: FLIGHT_FOV_DEG,
+                }
+            }
+            _ => Camera {
+                fov_y_deg: FLIGHT_FOV_DEG,
+                ..self.camera
+            },
+        }
+    }
+
+    /// The mode left the Trail: hide everything, restore the sun.
+    pub(super) fn trail_left(&mut self) {
+        ui::set_active(false);
+        ui::paint_dock(None);
+        ui::hide_pill();
+        self.trail.sun = None;
+        self.trail.autoplay = false;
+        self.trail.playback.playing = false;
+        self.trail.auto_paused = false;
+        self.trail.resume_at = None;
+        self.trail.held.clear();
+        self.gpu.runner.visible = false;
+        self.gpu.vegetation.runner_fade = [0.0; 4];
+        self.track_state.trail_split = None;
+        self.track_state.ribbons_dirty = true;
+        self.trail.split_d = f64::NAN;
+        if let Some(id) = &self.trail.track_id {
+            self.trail
+                .session_t
+                .insert(id.clone(), self.trail.playback.t);
+        }
+        self.publish_trail_info();
+    }
+
+    /// The mode the Trail returns to.
+    pub(super) fn trail_previous(&self) -> CameraMode {
+        self.trail.previous
+    }
+
+    // --- sub-modes ---------------------------------------------------------
+
+    fn trail_set_sub(&mut self, sub: SubMode) {
+        if sub == self.trail.sub {
+            return;
+        }
+        match sub {
+            SubMode::Replay => {
+                if self.trail.track_id.is_none() || self.trail_track().is_none() {
+                    self.trail.track_id = self.trail_tracks().first().map(|t| t.stored.id.clone());
+                }
+                if self.trail_track().is_none() {
+                    ui::show_pill(NO_TRACK_MESSAGE, TOAST_NO_TRACK_S, false, now_s());
+                    return;
+                }
+                self.trail.sub = SubMode::Replay;
+                self.trail_timeline();
+                self.trail.playback.playing = false;
+                self.trail.fade = 0.0;
+                self.trail_place_replay(0.0);
+                self.trail.camera.snap();
+            }
+            SubMode::FreeRun => {
+                self.trail.sub = SubMode::FreeRun;
+                let [x, _, z] = self.trail.feet;
+                let (x, z) = self.trail_valid_start((x, z));
+                self.trail.free = FreeRunner::new(x, z, self.trail.heading);
+                self.trail.sun = None;
+                self.trail.stats = FreeStats::default();
+                self.trail_place_free();
+            }
+        }
+        self.trail.save();
+    }
+
+    fn trail_choose_track(&mut self, id: String) {
+        if !self.track_state.tracks.iter().any(|t| t.stored.id == id) {
+            return;
+        }
+        if let Some(old) = &self.trail.track_id {
+            self.trail
+                .session_t
+                .insert(old.clone(), self.trail.playback.t);
+        }
+        self.trail.track_id = Some(id);
+        self.trail.timeline = None;
+        self.trail.sun_announced = false;
+        self.trail.photos_seen.clear();
+        self.trail.playback.t = 0.0;
+        self.trail.playback.playing = false;
+        self.trail.playback.ended = false;
+        if self.trail.sub == SubMode::Replay {
+            self.trail_timeline();
+            self.trail_place_replay(0.0);
+            self.trail.camera.snap();
+        } else {
+            self.trail_set_sub(SubMode::Replay);
+        }
+    }
+
+    /// « Rejouer » ▶: shows the track, opens its Rejeu, plays at the end of
+    /// the transition (from the profile cursor if it was just hovered).
+    fn trail_replay_track(&mut self, id: String) {
+        let Some(track) = self
+            .track_state
+            .tracks
+            .iter_mut()
+            .find(|t| t.stored.id == id)
+        else {
+            return;
+        };
+        if !track.stored.visible {
+            track.stored.visible = true;
+            track.stored.updated_at_ms = js_sys::Date::now();
+            crate::store::persist(track.stored.clone());
+            self.track_state.ribbons_dirty = true;
+            self.track_state.ui_dirty = true;
+        }
+        let hovered = crate::tracks::profile_hover()
+            .filter(|_| self.track_state.selected.as_deref() == Some(id.as_str()));
+        self.trail.autoplay = true;
+        self.trail.track_id = Some(id.clone());
+        self.trail.timeline = None;
+        self.trail.session_t.remove(&id);
+        if self.mode == CameraMode::Trail {
+            self.trail_choose_track(id);
+            self.trail_set_sub(SubMode::Replay);
+        } else {
+            self.trail.prefs.set_sub_mode(SubMode::Replay);
+            self.switch_mode(CameraMode::Trail);
+        }
+        if self.trail_timeline() {
+            if let Some((_, _, tl)) = &self.trail.timeline {
+                let t = hovered.map_or(0.0, |d| tl.time_at_distance(d));
+                self.trail.playback.seek(tl, t);
+            }
+            self.trail_place_replay(0.0);
+        }
+    }
+
+    // --- actions and keys ------------------------------------------------
+
+    pub(super) fn trail_actions(&mut self) {
+        for action in ui::take_actions() {
+            let in_trail = self.mode == CameraMode::Trail;
+            match action {
+                TrailAction::Toggle => {
+                    if in_trail {
+                        let back = self.trail.previous;
+                        self.switch_mode(back);
+                    } else {
+                        self.switch_mode(CameraMode::Trail);
+                    }
+                }
+                TrailAction::Exit if in_trail => {
+                    let back = self.trail.previous;
+                    self.switch_mode(back);
+                }
+                TrailAction::SetSub(sub) if in_trail => self.trail_set_sub(sub),
+                TrailAction::Key(key) if in_trail => self.trail_key(key),
+                TrailAction::Seek(f) if in_trail => {
+                    if let Some((_, _, tl)) = &self.trail.timeline {
+                        let t = f * tl.duration();
+                        self.trail.playback.seek(tl, t);
+                        self.trail.camera.snap();
+                    }
+                }
+                TrailAction::SeekDistance(d) if in_trail => self.trail_seek_distance(d),
+                TrailAction::ChooseTrack(id) if in_trail => self.trail_choose_track(id),
+                TrailAction::Replay(id) => self.trail_replay_track(id),
+                TrailAction::ResetStats => self.trail.stats = FreeStats::default(),
+                TrailAction::Debug(json) => self.trail_debug(&json),
+                _ => {}
+            }
+        }
+    }
+
+    fn trail_seek_distance(&mut self, d: f64) {
+        if self.trail.sub != SubMode::Replay {
+            return;
+        }
+        if let Some((_, _, tl)) = &self.trail.timeline {
+            let t = tl.time_at_distance(d);
+            self.trail.playback.seek(tl, t);
+            self.trail.camera.snap();
+        }
+    }
+
+    fn trail_key(&mut self, key: TrailKey) {
+        let now = now_s();
+        match key {
+            TrailKey::ToggleSubMode => {
+                let next = match self.trail.sub {
+                    SubMode::Replay => SubMode::FreeRun,
+                    SubMode::FreeRun => SubMode::Replay,
+                };
+                self.trail_set_sub(next);
+            }
+            TrailKey::PlayPause => {
+                self.trail.playback.toggle();
+                self.trail.auto_paused = false;
+                self.trail.resume_at = None;
+            }
+            TrailKey::Slower | TrailKey::Faster => {
+                let i = step_multiplier(
+                    self.trail.playback.multiplier_index,
+                    key == TrailKey::Faster,
+                );
+                self.trail.playback.multiplier_index = i;
+                self.trail.save();
+            }
+            TrailKey::Back | TrailKey::Forward => {
+                if let Some((_, _, tl)) = &self.trail.timeline {
+                    self.trail.playback.step(tl, key == TrailKey::Forward);
+                    self.trail.camera.snap();
+                }
+            }
+            TrailKey::Start => {
+                if let Some((_, _, tl)) = &self.trail.timeline {
+                    self.trail.playback.seek(tl, 0.0);
+                    self.trail.camera.snap();
+                }
+            }
+            TrailKey::ToggleSnap => {
+                if self.trail_state.toggle.visible {
+                    self.trail.snapper.toggle();
+                    self.trail.save();
+                } else {
+                    ui::show_pill("Sentiers masqués (L)", TOAST_UNAVAILABLE_S, false, now);
+                }
+            }
+            TrailKey::ZoomIn | TrailKey::ZoomOut => {
+                self.trail
+                    .camera
+                    .zoom(if key == TrailKey::ZoomIn { 1.0 } else { -1.0 });
+                self.trail.save();
+            }
+            TrailKey::Unavailable => {
+                ui::show_pill(UNAVAILABLE_MESSAGE, TOAST_UNAVAILABLE_S, false, now);
+            }
+            TrailKey::Move => {}
+        }
+    }
+
+    /// Mouse drag in the Trail: orbit around the runner.
+    pub(super) fn trail_orbit(&mut self, yaw_deg: f32, pitch_deg: f32) {
+        self.trail
+            .camera
+            .orbit(f64::from(yaw_deg), f64::from(pitch_deg));
+    }
+
+    /// Wheel in the Trail: camera distance (3 to 15 m).
+    pub(super) fn trail_wheel(&mut self, delta_y: f64) {
+        if delta_y != 0.0 {
+            self.trail.camera.zoom(-delta_y.signum());
+            self.trail.save();
+        }
+    }
+
+    /// N or the compass: north-up, then the recentring resumes.
+    pub(super) fn trail_north(&mut self) {
+        self.trail.camera.north(self.trail.heading);
+    }
+
+    /// A click on the terrain: in Rejeu, on the active track jumps the
+    /// playhead to the nearest point; elsewhere it recentres the camera.
+    pub(super) fn trail_click(&mut self, x: f32, y: f32) {
+        if self.trail.sub == SubMode::Replay {
+            if let Some(d) = self.trail_pick_active(x, y) {
+                self.trail_seek_distance(d);
+                return;
+            }
+        }
+        self.trail.camera.recentre();
+    }
+
+    fn trail_pick_active(&self, x: f32, y: f32) -> Option<f64> {
+        let track = self.trail_track()?;
+        let css_w = self.canvas.client_width().max(1) as f32;
+        let css_h = self.canvas.client_height().max(1) as f32;
+        let view_proj = self.track_state.view_proj;
+        let mut best: Option<(f32, f64)> = None;
+        for (part, draped) in track.world.iter().zip(&track.draped.parts) {
+            let projected: Vec<Option<[f32; 2]>> = part
+                .iter()
+                .map(|p| {
+                    crate::project::project_css(view_proj, Vec3::from(*p), css_w, css_h)
+                        .map(|(a, b)| [a, b])
+                })
+                .collect();
+            if let Some((dist, i)) = pyren3d_terrain::distance_to_projected(&projected, [x, y]) {
+                if dist <= pyren3d_terrain::PICK_RADIUS_PX && best.is_none_or(|(b, _)| dist < b) {
+                    best = draped.get(i).map(|p| (dist, p.d));
+                }
+            }
+        }
+        best.map(|(_, d)| d)
+    }
+
+    /// `pyren3dTrailSet({...})`: enter / exit, sub-mode, track, multiplier,
+    /// play, seek, snapping, camera distance, and held keys for N seconds.
+    fn trail_debug(&mut self, json: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+            return;
+        };
+        if v["enter"].as_bool() == Some(true) && self.mode != CameraMode::Trail {
+            self.switch_mode(CameraMode::Trail);
+        }
+        if v["exit"].as_bool() == Some(true) && self.mode == CameraMode::Trail {
+            let back = self.trail.previous;
+            self.switch_mode(back);
+            return;
+        }
+        if let Some(id) = v["track"].as_str() {
+            self.trail_choose_track(id.to_string());
+        }
+        if let Some(sub) = v["submode"].as_str().and_then(SubMode::parse) {
+            self.trail_set_sub(sub);
+        }
+        if let Some(m) = v["multiplier"].as_f64() {
+            if let Some(i) = MULTIPLIERS.iter().position(|&x| (x - m).abs() < 1e-9) {
+                self.trail.playback.multiplier_index = i;
+            }
+        }
+        if let Some(f) = v["seek"].as_f64() {
+            if let Some((_, _, tl)) = &self.trail.timeline {
+                self.trail.playback.seek(tl, f * tl.duration());
+            }
+        }
+        if let Some(play) = v["play"].as_bool() {
+            self.trail.playback.playing = play;
+            self.trail.playback.ended = false;
+        }
+        if let Some(snap) = v["snap"].as_bool() {
+            if snap != self.trail.snapper.enabled {
+                self.trail.snapper.toggle();
+            }
+        }
+        if let Some(d) = v["distance"].as_f64() {
+            self.trail.camera.distance = pyren3d_terrain::trail_mode::camera::clamp_distance(d);
+        }
+        if let Some(keys) = v["keys"].as_array() {
+            self.trail.held = keys
+                .iter()
+                .filter_map(|k| k.as_str().map(str::to_string))
+                .collect();
+            self.trail.held_until = now_s() + v["seconds"].as_f64().unwrap_or(1.0);
+        }
+        if let (Some(x), Some(y)) = (v["lon"].as_f64(), v["lat"].as_f64()) {
+            if self.trail.sub == SubMode::FreeRun {
+                let (px, pz) = self.layout.projection.to_local(x, y);
+                let (px, pz) = self.trail_valid_start((px, pz));
+                self.trail.free = FreeRunner::new(px, pz, v["heading"].as_f64().unwrap_or(0.0));
+                self.trail_place_free();
+                self.trail.camera.snap();
+            }
+        }
+        if let Some(h) = v["heading"].as_f64() {
+            self.trail.free.heading = wrap_deg(h);
+            self.trail.camera.heading = wrap_deg(h);
+            self.trail.camera.yaw_offset = 0.0;
+            self.trail.camera.snap();
+            self.trail.heading = wrap_deg(h);
+        }
+    }
+
+    // --- the frame -----------------------------------------------------
+
+    /// Once per frame, before drawing. `changing_mode`: the entry or exit
+    /// transition is flying the camera.
+    pub(super) fn trail_frame(&mut self, dt: f32, changing_mode: bool) {
+        if self.mode != CameraMode::Trail {
+            return;
+        }
+        let dt = f64::from(dt);
+        let now = now_s();
+        self.trail_asset();
+        if self.trail.autoplay && !changing_mode {
+            self.trail.autoplay = false;
+            if self.trail.sub == SubMode::Replay {
+                self.trail.playback.playing = true;
+                self.trail.playback.ended = false;
+            }
+        }
+        // Simulated keys of `pyren3dTrailSet`.
+        if !self.trail.held.is_empty() && now >= self.trail.held_until {
+            self.trail.held.clear();
+        }
+        self.trail_snap_index();
+        match self.trail.sub {
+            SubMode::Replay => {
+                if self.trail_track().is_none() {
+                    // The active track was hidden: Course libre, in place.
+                    self.trail_set_sub(SubMode::FreeRun);
+                    self.trail_free_frame(dt);
+                } else {
+                    self.trail_auto_pause(now);
+                    self.trail_replay_frame(dt, now);
+                }
+            }
+            SubMode::FreeRun => self.trail_free_frame(dt),
+        }
+        self.trail.fade = (self.trail.fade + dt / RUNNER_FADE_S).min(1.0);
+        self.trail_animate(dt);
+        if !changing_mode {
+            let layout = &self.layout;
+            let heights = &self.heights;
+            let sample = |x: f64, z: f64| ground_height(layout, heights, x, z);
+            let recentre = match self.trail.sub {
+                SubMode::Replay if self.trail.playback.playing => Recentre::Replay,
+                SubMode::FreeRun
+                    if self.trail.speed > 0.0
+                        && RunKeys::from_codes(self.trail_keys().iter().map(String::as_str))
+                            .axes()
+                            .1
+                            > 0.0 =>
+                {
+                    Recentre::FreeRun
+                }
+                _ => Recentre::None,
+            };
+            let reduced = super::app_map::reduced_motion();
+            let (eye, heading, pitch) = self.trail.camera.update(
+                self.trail.feet,
+                self.trail.heading,
+                recentre,
+                reduced,
+                dt,
+                &sample,
+            );
+            self.camera = Camera {
+                position: Vec3::new(eye[0] as f32, eye[1] as f32, eye[2] as f32),
+                heading_deg: heading as f32,
+                pitch_deg: pitch as f32,
+                fov_y_deg: TRAIL_FOV_DEG as f32,
+            };
+        }
+        let [x, y, z] = self.trail.feet;
+        self.gpu.vegetation.runner_fade = [
+            x as f32,
+            (y + AIM_HEIGHT_M) as f32,
+            z as f32,
+            if self.trail.fade > 0.0 { 1.0 } else { 0.0 },
+        ];
+        ui::tick_pill(now);
+        self.trail_paint_dock();
+        self.trail_ribbon_split();
+        self.publish_trail_info();
+    }
+
+    fn trail_keys(&self) -> Vec<String> {
+        self.keys
+            .iter()
+            .cloned()
+            .chain(self.trail.held.iter().cloned())
+            .collect()
+    }
+
+    fn trail_asset(&mut self) {
+        if self.trail.rig.is_some() || self.trail.asset_error.is_some() {
+            return;
+        }
+        let Some(result) = ASSET.with(|slot| slot.borrow_mut().take()) else {
+            return;
+        };
+        let parsed = result.and_then(|bytes| {
+            let glb = parse_glb(&bytes)?;
+            let rig = Rig::from_glb(&glb)?;
+            if rig.joint_count() > MAX_JOINTS {
+                return Err(format!("runner.glb: {} joints", rig.joint_count()));
+            }
+            Ok((glb, rig))
+        });
+        match parsed {
+            Ok((glb, rig)) => {
+                let mesh = |name: &str| glb.meshes.iter().find(|m| m.name == name);
+                let lod0 = mesh("Mannequin").or(glb.meshes.first());
+                let lod1 = mesh("Mannequin_LOD1").or(lod0);
+                if let (Some(lod0), Some(lod1)) = (lod0, lod1) {
+                    let v0 = runner_gpu::vertices(lod0, &vertex_zones(lod0, &rig.names));
+                    let v1 = runner_gpu::vertices(lod1, &vertex_zones(lod1, &rig.names));
+                    self.gpu
+                        .upload_runner((&v0, &lod0.indices), (&v1, &lod1.indices));
+                }
+                self.trail.rig = Some(rig);
+            }
+            Err(err) => {
+                web_sys::console::error_1(&format!("Coureur : {err}").into());
+                self.trail.asset_error = Some(err);
+            }
+        }
+    }
+
+    fn trail_snap_index(&mut self) {
+        let count = self.trail_state.world.len();
+        if self
+            .trail
+            .snap_index
+            .as_ref()
+            .is_some_and(|(n, _)| *n == count)
+        {
+            return;
+        }
+        let ways: Vec<Vec<[f64; 2]>> = self
+            .trail_state
+            .world
+            .iter()
+            .map(|w| {
+                w.iter()
+                    .map(|p| [f64::from(p[0]), f64::from(p[2])])
+                    .collect()
+            })
+            .collect();
+        self.trail.snap_index = Some((count, SnapIndex::new(&ways)));
+    }
+
+    /// Auto-pauses: photo card, help or search (resume 0.5 s after they
+    /// close if it was playing); hidden tab (no resume).
+    fn trail_auto_pause(&mut self, now: f64) {
+        let st = &mut self.trail;
+        if ui::page_hidden() {
+            if st.playback.playing {
+                st.playback.playing = false;
+            }
+            st.auto_paused = false;
+            st.resume_at = None;
+            return;
+        }
+        let cause = crate::photos::card_open() || super::app_map::help_open() || ui::search_open();
+        if cause {
+            if st.playback.playing {
+                st.playback.playing = false;
+                st.auto_paused = true;
+            }
+            st.resume_at = None;
+        } else if st.auto_paused {
+            match st.resume_at {
+                None => st.resume_at = Some(now + RESUME_DELAY_S),
+                Some(at) if now >= at => {
+                    st.playback.playing = true;
+                    st.auto_paused = false;
+                    st.resume_at = None;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn trail_place_replay(&mut self, dt: f64) {
+        let Some((_, _, tl)) = &self.trail.timeline else {
+            return;
+        };
+        let t = self.trail.playback.t;
+        let p = tl.point(t);
+        let h = drawn_ground(
+            &self.layout,
+            &self.heights,
+            &self.trail.drawn,
+            self.relief.stride(),
+            p.x,
+            p.y,
+        )
+        .map_or(p.h, f64::from);
+        self.trail.feet = [p.x, h, p.y];
+        self.trail.heading = tl.heading_at(t, self.trail.heading);
+        self.trail.speed = if self.trail.playback.playing && dt > 0.0 {
+            animated_track_speed(tl.speed_at(t))
+        } else {
+            0.0
+        };
+        self.trail.slope = tl.slope_deg(t);
+    }
+
+    fn trail_replay_frame(&mut self, dt: f64, now: f64) {
+        if !self.trail_timeline() {
+            return;
+        }
+        let events = {
+            let st = &mut self.trail;
+            let (_, _, tl) = st.timeline.as_ref().expect("timeline");
+            st.playback.advance(tl, dt)
+        };
+        let estimated = self
+            .trail
+            .timeline
+            .as_ref()
+            .is_some_and(|(_, _, tl)| !tl.timed);
+        for event in events {
+            match event {
+                ReplayEvent::StopCompressed(s) => {
+                    ui::show_pill(&stop_message(s), TOAST_STOP_S, false, now)
+                }
+                ReplayEvent::Gap(m) => ui::show_pill(&gap_message(m), TOAST_DEFAULT_S, false, now),
+                ReplayEvent::OutsideSkipped => {
+                    ui::show_pill(OUTSIDE_MESSAGE, TOAST_DEFAULT_S, false, now)
+                }
+                ReplayEvent::Arrived => {
+                    let total = self
+                        .trail
+                        .timeline
+                        .as_ref()
+                        .map_or(0.0, |(_, _, tl)| tl.duration());
+                    ui::show_pill(
+                        &arrival_message(total, estimated),
+                        TOAST_NO_TRACK_S,
+                        false,
+                        now,
+                    );
+                }
+            }
+        }
+        self.trail_place_replay(dt);
+        if let Some(id) = &self.trail.track_id {
+            self.trail
+                .session_t
+                .insert(id.clone(), self.trail.playback.t);
+        }
+        // Decision 25: the sun of the recording, within daylight.
+        let start = self
+            .trail
+            .timeline
+            .as_ref()
+            .and_then(|(_, _, tl)| tl.start_unix_s);
+        self.trail.sun = start.map(|s| {
+            let t = (self.trail.playback.t / SUN_STEP_S).floor() * SUN_STEP_S;
+            daylight_clamp(
+                (s + t) * 1_000.0,
+                self.layout.projection.center_lat_deg,
+                self.layout.projection.center_lon_deg,
+            )
+        });
+        if self.trail.sun.is_some() && !self.trail.sun_announced {
+            self.trail.sun_announced = true;
+            if ui::pill_text().is_none() {
+                ui::show_pill(SUN_MESSAGE, TOAST_STOP_S, false, now);
+            }
+        }
+        // Photos passed within 30 m: a pill, once per photo.
+        if self.trail.playback.playing {
+            let [x, _, z] = self.trail.feet;
+            let projection = &self.layout.projection;
+            let mut shown = None;
+            for photo in &self.photo_state.photos {
+                let (Some(lon), Some(lat)) = (photo.stored.lon, photo.stored.lat) else {
+                    continue;
+                };
+                let (px, pz) = projection.to_local(lon, lat);
+                if (px - x).hypot(pz - z) <= PHOTO_NEAR_M
+                    && !self.trail.photos_seen.contains(&photo.stored.id)
+                {
+                    shown = Some((photo.stored.id.clone(), photo.stored.taken_at.clone()));
+                    break;
+                }
+            }
+            if let Some((id, taken)) = shown {
+                self.trail.photos_seen.insert(id);
+                let hm = taken.as_deref().and_then(|t| {
+                    let h = t.get(11..13)?.parse().ok()?;
+                    let m = t.get(14..16)?.parse().ok()?;
+                    Some((h, m))
+                });
+                let text = hm.map_or("Photo".to_string(), |(h, m)| photo_message(h, m));
+                ui::show_pill(&text, TOAST_PHOTO_S, false, now);
+            }
+        }
+        // The panel's profile cursor follows the runner.
+        let d = self
+            .trail
+            .timeline
+            .as_ref()
+            .map(|(_, _, tl)| tl.locate(self.trail.playback.t).1);
+        if let Some(d) = d {
+            if self.track_state.selected == self.trail.track_id
+                && crate::tracks::profile_hover().is_none()
+                && nan_or_ge((d - self.trail.profile_d).abs(), 1.0)
+            {
+                self.trail.profile_d = d;
+                self.paint_profile_cursor(Some(d));
+            }
+        }
+    }
+
+    fn trail_place_free(&mut self) {
+        let f = self.trail.free;
+        let h = self.trail_ground(f.x, f.y);
+        self.trail.feet = [f.x, h, f.y];
+        self.trail.heading = f.heading;
+        self.trail.speed = f.speed;
+        self.trail.slope = f.slope_deg();
+    }
+
+    fn trail_free_frame(&mut self, dt: f64) {
+        let keys = RunKeys::from_codes(self.trail_keys().iter().map(String::as_str));
+        // Keys are relative to the chase camera (its heading and orbit), not
+        // to the view, which is still flying during the 1.2 s entry.
+        let camera_heading = wrap_deg(self.trail.camera.heading + self.trail.camera.yaw_offset);
+        let asked = keys.direction(camera_heading);
+        let visible = self.trail_state.toggle.visible;
+        let p = [self.trail.free.x, self.trail.free.y];
+        let guide = match &self.trail.snap_index {
+            Some((_, index)) => self.trail.snapper.update(index, visible, p, asked, dt),
+            None => None,
+        };
+        self.trail.snap_status = self.trail.snapper.status(visible);
+        let world = World {
+            layout: &self.layout,
+            heights: &self.heights,
+            bounds: &self.bounds,
+            areas: self.trail_state.areas.as_deref(),
+        };
+        let mut free = self.trail.free;
+        let step = free_step(
+            &mut free,
+            keys,
+            camera_heading,
+            guide.map(|g| (g.tangent_deg, g.pull)),
+            dt,
+            &world,
+        );
+        self.trail.free = free;
+        self.trail_place_free();
+        let h = self.trail.feet[1];
+        self.trail.stats.push(step, h, dt);
+        let now = now_s();
+        let blocked = free.blocked.map(Blocked::key);
+        if blocked != self.trail.blocked_shown {
+            self.trail.blocked_shown = blocked;
+            if let Some(b) = free.blocked {
+                ui::show_pill(&b.message(), TOAST_STOP_S, true, now);
+            }
+        }
+        if free.on_glacier && !self.trail.glacier_shown && free.speed > 0.0 {
+            ui::show_pill(GLACIER_MESSAGE, TOAST_STOP_S, false, now);
+        }
+        self.trail.glacier_shown = free.on_glacier;
+    }
+
+    // --- animation and GPU ---------------------------------------------
+
+    fn trail_animate(&mut self, dt: f64) {
+        let Some(rig) = self.trail.rig.take() else {
+            self.gpu.runner.visible = false;
+            return;
+        };
+        self.trail_pose(&rig, dt);
+        self.trail.rig = Some(rig);
+    }
+
+    fn trail_pose(&mut self, rig: &Rig, dt: f64) {
+        let st = &mut self.trail;
+        let replay = st.sub == SubMode::Replay;
+        let multiplier = if replay {
+            st.playback.multiplier()
+        } else {
+            1.0
+        };
+        let v = st.speed;
+        let weights = st.blender.update(target_weights(v, st.slope), dt);
+        let cadence = if replay {
+            cadence_factor(multiplier)
+        } else {
+            1.0
+        };
+        for (c, clip) in rig.clips.iter().enumerate() {
+            let rate = if c == 0 {
+                1.0
+            } else {
+                clip_rate(v.max(0.01), f64::from(clip.speed_mps)) * cadence
+            };
+            st.phases[c] = (st.phases[c] + (dt * rate) as f32 / clip.duration).fract();
+        }
+        // The climb is the walk re-posed: same steps, same phase.
+        st.phases[2] = st.phases[1];
+        let (pelvis, torso) = descent_posture(st.slope, v >= IDLE_BELOW_MPS);
+        let k = (dt / ANIM_BLEND_S).min(1.0);
+        st.posture.0 += (pelvis - st.posture.0) * k;
+        st.posture.1 += (torso - st.posture.1) * k;
+        let idle = weights.idle > 0.5;
+        let ik_target = if ik_enabled(multiplier, idle, st.camera.distance) {
+            1.0
+        } else {
+            0.0
+        };
+        st.ik += (ik_target - st.ik).clamp(-k, k);
+        let mut pose = rig.blend(weights, st.phases);
+        rig.apply_posture(&mut pose, st.posture.0 as f32, st.posture.1 as f32);
+        let feet = Vec3::new(st.feet[0] as f32, st.feet[1] as f32, st.feet[2] as f32);
+        let model = Mat4::from_translation(feet)
+            * Mat4::from_rotation_y(st.heading.to_radians() as f32)
+            * Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        let inverse = model.inverse();
+        let layout = &self.layout;
+        let heights = &self.heights;
+        let drawn = &st.drawn;
+        let stride = self.relief.stride();
+        let height = |x: f32, z: f32| {
+            drawn_ground(layout, heights, drawn, stride, f64::from(x), f64::from(z))
+                .unwrap_or(feet.y)
+        };
+        let normal_at = |x: f32, z: f32| {
+            let e = 1.0;
+            let gx = (height(x + e, z) - height(x - e, z)) / (2.0 * e);
+            let gz = (height(x, z + e) - height(x, z - e)) / (2.0 * e);
+            Vec3::new(-gx, 1.0, -gz).normalize()
+        };
+        if st.ik > 0.0 {
+            let ground = |mx: f32, mz: f32| {
+                let w = model.transform_point3(Vec3::new(mx, 0.0, mz));
+                (height(w.x, w.z) - feet.y).clamp(-0.5, 0.5)
+            };
+            let normal = |mx: f32, mz: f32| {
+                let w = model.transform_point3(Vec3::new(mx, 0.0, mz));
+                inverse.transform_vector3(normal_at(w.x, w.z)).normalize()
+            };
+            rig.foot_ik(&mut pose, &ground, &normal, st.ik as f32);
+        }
+        let mut joints = [[0.0f32; 16]; MAX_JOINTS];
+        for (slot, m) in joints.iter_mut().zip(rig.skin_matrices(&pose)) {
+            *slot = m;
+        }
+        let tee = match st.sub {
+            SubMode::Replay => self
+                .track_state
+                .tracks
+                .iter()
+                .find(|t| Some(&t.stored.id) == st.track_id.as_ref())
+                .map_or(TEE_FREE_RUN.to_string(), |t| t.stored.color.clone()),
+            SubMode::FreeRun => TEE_FREE_RUN.to_string(),
+        };
+        let n = normal_at(feet.x, feet.z);
+        let light = &self.gpu.lighting;
+        let sun_up = ((light.elevation_deg - 2.0) / 6.0).clamp(0.0, 1.0);
+        let shadow = SHADOW_OPACITY as f32 * sun_up * st.fade as f32;
+        let uniform = RunnerUniform {
+            model: model.to_cols_array(),
+            tee: hex_to_linear_rgba(&tee, 1.0),
+            params: [st.fade as f32, shadow, 0.0, 0.0],
+            plane: [n.x, n.y, n.z, n.dot(feet)],
+            joints,
+        };
+        self.gpu.write_runner(&uniform);
+        self.gpu.runner.visible = self.gpu.runner.loaded();
+        self.gpu.runner.shadow_on = shadow > 0.01 && light.casts_shadows;
+    }
+
+    /// Played part of the active track at full opacity, the rest at 50 %.
+    fn trail_ribbon_split(&mut self) {
+        let split = match (&self.trail.sub, &self.trail.timeline) {
+            (SubMode::Replay, Some((id, _, tl))) => {
+                Some((id.clone(), tl.locate(self.trail.playback.t).1))
+            }
+            _ => None,
+        };
+        match split {
+            Some((id, d)) => {
+                if nan_or_ge((d - self.trail.split_d).abs(), SPLIT_STEP_M)
+                    || self.track_state.trail_split.as_ref().map(|(i, _)| i) != Some(&id)
+                {
+                    self.trail.split_d = d;
+                    self.track_state.trail_split = Some((id, d));
+                    self.track_state.ribbons_dirty = true;
+                }
+            }
+            None => {
+                if self.track_state.trail_split.take().is_some() {
+                    self.track_state.ribbons_dirty = true;
+                }
+                self.trail.split_d = f64::NAN;
+            }
+        }
+    }
+
+    // --- dock and info -------------------------------------------------
+
+    fn trail_paint_dock(&mut self) {
+        let st = &self.trail;
+        let replay = st.sub == SubMode::Replay;
+        let has_track = !self.trail_tracks().is_empty();
+        let seg = |active: bool, key: &str, label: &str, disabled: bool| {
+            format!(
+                r#"<button type="button" class="td-opt" role="radio" data-ta="{key}" aria-checked="{active}"{dis}>{label}</button>"#,
+                dis = if disabled {
+                    r#" disabled title="Aucune trace affichée (T)""#
+                } else {
+                    ""
+                }
+            )
+        };
+        let switch = format!(
+            r#"<div class="td-seg" role="radiogroup" aria-label="Sous-mode (B)">{}{}</div><button type="button" class="td-close" data-ta="close" aria-label="Quitter le Trail (R)" title="Quitter le Trail (R)">×</button>"#,
+            seg(replay, "rejeu", "Rejeu", !has_track),
+            seg(!replay, "libre", "Course libre", false)
+        );
+        let credit = format!(r#"<p class="td-credit">{RUNNER_CREDIT}</p>"#);
+        let cell = |i: usize, k: &str, sub: &str| {
+            format!(
+                r#"<div class="td-cell"><span class="td-k">{k}</span><span class="td-v" id="td-c{i}"></span>{}</div>"#,
+                if sub.is_empty() {
+                    String::new()
+                } else {
+                    format!(r#"<span class="td-sub">{sub}</span>"#)
+                }
+            )
+        };
+        let mut fields = Vec::new();
+        let mut attrs = Vec::new();
+        let mut dock_estimated = false;
+        let structure;
+        if replay {
+            let Some(track) = self.trail_track() else {
+                ui::paint_dock(None);
+                return;
+            };
+            let Some((_, _, tl)) = &self.trail.timeline else {
+                return;
+            };
+            let st = &self.trail;
+            let estimated = !tl.timed;
+            let options: String = self
+                .trail_tracks()
+                .iter()
+                .map(|t| {
+                    format!(
+                        r#"<option value="{id}"{sel}>{name}</option>"#,
+                        id = esc(&t.stored.id),
+                        sel = if t.stored.id == track.stored.id {
+                            " selected"
+                        } else {
+                            ""
+                        },
+                        name = esc(&t.stored.name)
+                    )
+                })
+                .collect();
+            let duration = tl.duration().max(1e-6);
+            let dmax = tl.distance_m.max(1.0);
+            let profile = &track.draped.profile;
+            let (lo, hi) = profile
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(l, h), s| (l.min(s.h), h.max(s.h)));
+            let span = (hi - lo).max(1.0);
+            let mut path = String::from("M0,40");
+            for s in profile {
+                path.push_str(&format!(
+                    " L{:.1},{:.1}",
+                    s.d / dmax * 400.0,
+                    40.0 - f64::from((s.h - lo) / span) * 34.0
+                ));
+            }
+            path.push_str(" L400,40 Z");
+            let mut marks = String::new();
+            for stop in &tl.stops {
+                let x = tl.locate(stop.t0).1 / dmax * 400.0;
+                marks.push_str(&format!(
+                    r##"<rect class="td-stop" x="{x:.1}" y="22" width="2" height="18" fill="#8592A3"/>"##
+                ));
+            }
+            let projection = &self.layout.projection;
+            for photo in &self.photo_state.photos {
+                let (Some(lon), Some(lat)) = (photo.stored.lon, photo.stored.lat) else {
+                    continue;
+                };
+                let (px, pz) = projection.to_local(lon, lat);
+                let near = track
+                    .draped
+                    .parts
+                    .iter()
+                    .flatten()
+                    .filter(|p| (p.x - px).hypot(p.y - pz) <= PHOTO_NEAR_M)
+                    .map(|p| p.d)
+                    .next();
+                if let Some(d) = near {
+                    marks.push_str(&format!(
+                        r##"<rect class="td-photo" x="{:.1}" y="0" width="2" height="10" fill="#5FD4E6"/>"##,
+                        d / dmax * 400.0
+                    ));
+                }
+            }
+            let color = esc(&track.stored.color);
+            structure = format!(
+                r##"<div class="td-head"><span class="td-swatch" style="background:{color}"></span><select id="td-track" class="td-track" aria-label="Trace rejouée">{options}</select><span class="td-state" id="td-state"></span>{est}{switch}</div><div class="td-play"><button type="button" class="td-btn" data-ta="play" id="td-play" aria-label="Lecture ou pause (Espace)"></button><span class="td-time" id="td-time"></span><div id="td-scrub" class="td-scrub" role="slider" aria-label="Tête de lecture (← →, Début)" tabindex="-1"><svg viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="td-clip"><rect id="td-clip-rect" x="0" y="0" width="0" height="40"/></clipPath></defs><path d="{path}" fill="{color}" fill-opacity="0.3"/><path d="{path}" fill="{color}" fill-opacity="0.8" clip-path="url(#td-clip)"/>{marks}</svg><span class="td-head-mark" id="td-playhead"></span></div><span class="td-total" id="td-total"></span><div class="td-mult"><button type="button" data-ta="slower" aria-label="Plus lent (J)">‹</button><span id="td-mult"></span><button type="button" data-ta="faster" aria-label="Plus rapide (K)">›</button></div></div><div class="td-stats td-stats-5">{c0}{c1}{c2}{c3}{c4}</div>{credit}"##,
+                est = if estimated {
+                    format!(r#"<span class="td-est">{ESTIMATED_LABEL}</span>"#)
+                } else {
+                    String::new()
+                },
+                c0 = cell(0, "Distance", ""),
+                c1 = cell(1, "Altitude", ""),
+                c2 = cell(2, "D+", ""),
+                c3 = cell(3, "Allure", ""),
+                c4 = cell(4, "Pente", ""),
+            );
+            let t = st.playback.t;
+            let (_, d) = tl.locate(t);
+            let f = (t / duration).clamp(0.0, 1.0);
+            let state = if st.playback.ended {
+                "Arrivée"
+            } else if st.playback.playing {
+                "Lecture"
+            } else {
+                "En pause"
+            };
+            fields.push(("td-state".into(), state.to_string()));
+            let play = if st.playback.ended {
+                "↺ Rejouer"
+            } else if st.playback.playing {
+                "❚❚"
+            } else {
+                "▶"
+            };
+            fields.push(("td-play".into(), play.to_string()));
+            fields.push(("td-time".into(), format_time(t, estimated)));
+            fields.push(("td-total".into(), format_time(duration, estimated)));
+            fields.push((
+                "td-mult".into(),
+                format_multiplier(st.playback.multiplier()),
+            ));
+            fields.push(("td-c0".into(), format_progress(d, tl.distance_m)));
+            fields.push(("td-c1".into(), format_alt(st.feet[1])));
+            fields.push(("td-c2".into(), format_alt(tl.ascent_at(d))));
+            fields.push(("td-c3".into(), format_pace(tl.pace_s_per_km(t))));
+            fields.push(("td-c4".into(), format_slope(st.slope)));
+            attrs.push(("td-clip-rect".into(), "width", format!("{:.1}", f * 400.0)));
+            attrs.push((
+                "td-playhead".into(),
+                "style",
+                format!("left:{:.2}%", f * 100.0),
+            ));
+            attrs.push((
+                "td-scrub".into(),
+                "aria-valuenow",
+                format!("{:.0}", f * 100.0),
+            ));
+            dock_estimated = estimated;
+        } else {
+            let visible = self.trail_state.toggle.visible;
+            let (label, dot) = match st.snap_status {
+                SnapStatus::On(way) => {
+                    let trail = self.trail_state.trails.get(way);
+                    let grade = trail.and_then(|t| t.difficulty.grade()).unwrap_or("—");
+                    let color = trail.map_or("#B7C0CC", |t| t.difficulty.color());
+                    (format!("Sur sentier · {grade}"), color.to_string())
+                }
+                SnapStatus::Free => ("Hors sentier".to_string(), "#8592A3".to_string()),
+                SnapStatus::Off => ("Accrochage désactivé".to_string(), "#8592A3".to_string()),
+                SnapStatus::TrailsHidden => {
+                    ("Sentiers masqués (L)".to_string(), "#8592A3".to_string())
+                }
+            };
+            let on = st.snapper.enabled && visible;
+            structure = format!(
+                r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Maj : courir (× 1,5)</span>{switch}</div><div class="td-free"><div class="td-lastkm"><span class="td-k">Altitude · dernier km</span><svg viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><polyline id="td-km" points="" fill="none" stroke="#F3F5F7" stroke-opacity="0.7" stroke-width="2"/></svg></div><div class="td-stats td-stats-6">{c0}{c1}{c2}{c3}{c4}{c5}</div><button type="button" class="td-reset" data-ta="reset" aria-label="Remettre à zéro" title="Remettre à zéro">↺</button></div>{credit}"##,
+                dis = if visible { "" } else { " disabled" },
+                c0 = cell(0, "Vitesse", "Tobler × 2"),
+                c1 = cell(1, "Pente", ""),
+                c2 = cell(2, "Altitude", ""),
+                c3 = cell(3, "Distance", ""),
+                c4 = cell(4, "D+", ""),
+                c5 = cell(5, "Temps", ""),
+            );
+            let blocked = st.free.blocked.is_some();
+            fields.push(("td-c0".into(), format_speed_kmh(st.speed)));
+            fields.push(("td-c1".into(), format_slope(st.slope)));
+            fields.push(("td-c2".into(), format_alt(st.feet[1])));
+            fields.push(("td-c3".into(), format_km(st.stats.distance)));
+            fields.push(("td-c4".into(), format_alt(st.stats.ascent)));
+            fields.push(("td-c5".into(), format_chrono(st.stats.time)));
+            attrs.push((
+                "td-c1".into(),
+                "class",
+                if blocked { "td-v is-alert" } else { "td-v" }.to_string(),
+            ));
+            let hist = &st.stats.history;
+            let points = match (hist.front(), hist.back()) {
+                (Some(&(d0, _)), Some(&(d1, _))) if hist.len() > 1 => {
+                    let (lo, hi) = hist
+                        .iter()
+                        .fold((f64::MAX, f64::MIN), |(l, h), &(_, a)| (l.min(a), h.max(a)));
+                    let span = (hi - lo).max(10.0);
+                    let run = (d1 - d0).max(1.0);
+                    hist.iter()
+                        .map(|&(d, a)| {
+                            format!(
+                                "{:.1},{:.1}",
+                                (d - d0) / run * 200.0,
+                                36.0 - (a - lo) / span * 32.0
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                }
+                _ => String::new(),
+            };
+            attrs.push(("td-km".into(), "points", points));
+        }
+        ui::paint_dock(Some(&DockView {
+            structure,
+            fields,
+            attrs,
+        }));
+        self.trail.dock_estimated = dock_estimated;
+    }
+
+    fn publish_trail_info(&self) {
+        let st = &self.trail;
+        let active = self.mode == CameraMode::Trail;
+        let [x, y, z] = st.feet;
+        let (lon, lat) = self.layout.projection.to_wgs84(x, z);
+        let track = st.timeline.as_ref().map(|(id, _, tl)| {
+            let name = self
+                .track_state
+                .tracks
+                .iter()
+                .find(|t| &t.stored.id == id)
+                .map(|t| t.stored.name.clone())
+                .unwrap_or_default();
+            let (part, d) = tl.locate(st.playback.t);
+            serde_json::json!({
+                "id": id,
+                "name": name,
+                "timed": tl.timed,
+                "t": st.playback.t,
+                "duration": tl.duration(),
+                "progress": if tl.duration() > 0.0 { st.playback.t / tl.duration() } else { 0.0 },
+                "distanceM": d,
+                "totalM": tl.distance_m,
+                "ascentM": tl.ascent_at(d),
+                "part": part,
+                "stops": tl.stops.len(),
+                "gaps": tl.gaps.len(),
+            })
+        });
+        let (snapped, sac) = match st.snap_status {
+            SnapStatus::On(way) => (
+                true,
+                self.trail_state
+                    .trails
+                    .get(way)
+                    .and_then(|t| t.sac_scale.clone()),
+            ),
+            _ => (false, None),
+        };
+        let w = st.blender.current;
+        let json = serde_json::json!({
+            "active": active,
+            "submode": st.sub.key(),
+            "previous": st.previous.as_str(),
+            "multiplier": st.playback.multiplier(),
+            "playing": st.playback.playing,
+            "ended": st.playback.ended,
+            "runner": { "lon": lon, "lat": lat, "alt": y, "x": x, "z": z, "heading": st.heading },
+            "speedMps": st.speed,
+            "slopeDeg": st.slope,
+            "snapEnabled": st.snapper.enabled,
+            "snapStatus": match st.snap_status {
+                SnapStatus::On(_) => "on",
+                SnapStatus::Free => "free",
+                SnapStatus::Off => "off",
+                SnapStatus::TrailsHidden => "trails-hidden",
+            },
+            "snapped": snapped,
+            "sacScale": sac,
+            "blocked": st.free.blocked.filter(|_| st.sub == SubMode::FreeRun).map(Blocked::key),
+            "glacier": st.free.on_glacier && st.sub == SubMode::FreeRun,
+            "anim": weights_json(w),
+            "ik": st.ik,
+            "cameraDistance": st.camera.distance,
+            "cameraYawOffset": st.camera.yaw_offset,
+            "fade": st.fade,
+            "modelLoaded": st.rig.is_some(),
+            "modelError": st.asset_error,
+            "joints": st.rig.as_ref().map(Rig::joint_count),
+            "track": track,
+            "free": {
+                "distanceM": st.stats.distance,
+                "ascentM": st.stats.ascent,
+                "timeS": st.stats.time,
+            },
+            "sunOverrideMs": st.sun,
+            "pill": ui::pill_text(),
+            "estimated": st.dock_estimated,
+            "layout": ui::layout().key(),
+        });
+        ui::publish_info(json.to_string());
+    }
+}
+
+/// Height of the drawn terrain mesh under `(x, y)`: the finest drawn tile
+/// with the same triangles as the GPU (`mesh_height`), else the DEM.
+fn drawn_ground(
+    layout: &QuadtreeLayout,
+    heights: &HashMap<TileId, Vec<u16>>,
+    drawn: &[(u32, u32, u32)],
+    stride: u32,
+    x: f64,
+    y: f64,
+) -> Option<f32> {
+    let (ox, oy) = (layout.origin_x, layout.origin_y);
+    for level in (0..=layout.max_level).rev() {
+        let n = layout.tiles_per_side(level);
+        let size = layout.tile_size(level);
+        let tx = (((x - ox) / size).floor().max(0.0) as u32).min(n - 1);
+        let ty = (((y - oy) / size).floor().max(0.0) as u32).min(n - 1);
+        if drawn.binary_search(&(level, tx, ty)).is_ok() {
+            let id = TileId {
+                level,
+                x: tx,
+                y: ty,
+            };
+            if let Some(h) = heights
+                .get(&id)
+                .and_then(|tile| pyren3d_terrain::mesh_height(layout, id, tile, stride, x, y))
+            {
+                return Some(h);
+            }
+        }
+    }
+    ground_height(layout, heights, x, y)
+}
+
+fn weights_json(w: AnimWeights) -> serde_json::Value {
+    serde_json::json!({ "idle": w.idle, "walk": w.walk, "climb": w.climb, "run": w.run })
+}
+
+/// `NaN`-tolerant « at least » (nothing drawn yet counts as moved).
+fn nan_or_ge(value: f64, other: f64) -> bool {
+    value.is_nan() || value >= other
+}

@@ -55,6 +55,8 @@ mod app_refuges;
 mod app_relief;
 #[path = "app_tracks.rs"]
 mod app_tracks;
+#[path = "app_trail.rs"]
+mod app_trail;
 #[path = "app_trails.rs"]
 mod app_trails;
 #[path = "app_vegetation.rs"]
@@ -64,6 +66,7 @@ use app_photos::PhotoState;
 use app_refuges::RefugeState;
 use app_relief::ReliefState;
 use app_tracks::TrackState;
+use app_trail::TrailModeState;
 use app_trails::TrailState;
 use app_vegetation::VegetationState;
 
@@ -138,6 +141,8 @@ struct App {
     refuge_state: RefugeState,
     /// Trees, blocks, scree and névés (US-21).
     vegetation: VegetationState,
+    /// The Trail mode: runner, replay, free run, chase camera (US-22).
+    trail: TrailModeState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -234,6 +239,7 @@ async fn boot() -> Result<(), String> {
         trails::wire(&document);
         refuges::wire(&document);
         crate::vegetation::wire(&document);
+        crate::trail_mode::wire(&document);
         account::wire(&document);
         if let Err(err) = storage {
             tracks::toast_error(
@@ -282,6 +288,7 @@ async fn boot() -> Result<(), String> {
         trail_state: TrailState::new(),
         refuge_state: RefugeState::new(),
         vegetation: VegetationState::new(),
+        trail: TrailModeState::new(),
     };
     start_loop(app);
     app_map::show_help_first_visit();
@@ -407,6 +414,54 @@ fn listen(state: &Rc<RefCell<App>>) {
                 }
             }
             return;
+        }
+        // US-22: R enters the Trail from every mode and goes back.
+        crate::trail_mode::observe_key(&code, &event.key());
+        if code == "KeyR" {
+            let in_text = overlay::keyboard_in_text_field(&event);
+            let (ctrl, meta, alt) = (event.ctrl_key(), event.meta_key(), event.alt_key());
+            if pyren3d_terrain::trail_mode::keys::key_toggles_trail(
+                &code,
+                event.repeat(),
+                ctrl,
+                meta,
+                alt,
+                in_text,
+            ) {
+                event.prevent_default();
+                crate::trail_mode::push(crate::trail_mode::TrailAction::Toggle);
+            }
+            return;
+        }
+        // In the Trail: B, Space, J, K, ←, →, Home, I, + and −, and the
+        // keys neutralised there. A photo card keeps ← → for browsing.
+        let trail_sub = {
+            let app = keys.borrow();
+            (app.mode == CameraMode::Trail).then_some(app.trail.sub)
+        };
+        if let Some(sub) = trail_sub.filter(|_| plain) {
+            let browsing =
+                photos::card_open() && matches!(code.as_str(), "ArrowLeft" | "ArrowRight");
+            use pyren3d_terrain::trail_mode::keys::{trail_key, TrailKey};
+            match trail_key(&code, sub).filter(|_| !browsing) {
+                Some(TrailKey::Move) => {
+                    event.prevent_default();
+                    keys.borrow_mut().keys.insert(code);
+                    return;
+                }
+                Some(key) => {
+                    event.prevent_default();
+                    let repeats = matches!(
+                        key,
+                        TrailKey::Back | TrailKey::Forward | TrailKey::ZoomIn | TrailKey::ZoomOut
+                    );
+                    if !event.repeat() || repeats {
+                        crate::trail_mode::push(crate::trail_mode::TrailAction::Key(key));
+                    }
+                    return;
+                }
+                None => {}
+            }
         }
         // + / −: zoom toward the cursor in Map mode.
         if let Some(amount) = key_zoom_amount(&code) {
@@ -646,6 +701,25 @@ fn listen(state: &Rc<RefCell<App>>) {
             }
             return;
         }
+        // Trail (US-22): a click on the active track jumps the replay there,
+        // elsewhere it recentres the camera.
+        if app.mode == CameraMode::Trail {
+            if !moved
+                && !overlay::pointer_on_mode_ui(&event)
+                && !app_map::pointer_on_nav_ui(&event)
+                && !overlay::pointer_on_label(&event)
+                && !overlay::pointer_on_card(&event)
+                && !overlay::pointer_on_search(&event)
+                && !tracks::pointer_on_track_ui(&event)
+                && !photos::pointer_on_photo_ui(&event)
+                && !trails::pointer_on_trail_ui(&event)
+                && !refuges::pointer_on_refuge_ui(&event)
+                && !crate::trail_mode::pointer_on_trail_ui(&event)
+            {
+                app.trail_click(event.client_x() as f32, event.client_y() as f32);
+            }
+            return;
+        }
         // On foot a click on the terrain does not close the card (it used to
         // capture the pointer; dragging now looks around). Escape still does.
         if !moved
@@ -736,6 +810,7 @@ impl App {
         if let Some(mode) = overlay::take_mode_request() {
             self.switch_mode(mode);
         }
+        self.trail_actions();
         if let Some(id) = overlay::take_fly() {
             self.start_summit_flight(id);
         }
@@ -749,8 +824,10 @@ impl App {
                 CameraMode::Map => self.map_frame(dt),
                 CameraMode::Flight => self.fly(dt),
                 CameraMode::Ground => self.walk(dt),
+                CameraMode::Trail => {}
             }
         }
+        self.trail_frame(dt, changing_mode);
         if self.mode == CameraMode::Ground {
             self.update_ground_hud();
         }
@@ -758,6 +835,7 @@ impl App {
         let ground = self.ground_at(self.camera.position.x, self.camera.position.z);
         let (view_proj, inv_view_proj) = self.camera.matrices(aspect, ground);
         let selected = self.select_for_draw();
+        self.trail_note_drawn(&selected);
         if let Some(id) = overlay::take_selection() {
             if id.is_some() {
                 // A summit card replaces the track, photo and trail cards.
@@ -927,6 +1005,11 @@ impl App {
     /// Yaw and pitch from a mouse delta, in degrees. Pitch limits depend on
     /// the mode: flight keeps its −85…80°, on foot ±85°.
     fn look(&mut self, yaw_deg: f32, pitch_deg: f32) {
+        // Trail: the drag orbits around the runner (US-22).
+        if self.mode == CameraMode::Trail {
+            self.trail_orbit(yaw_deg, pitch_deg);
+            return;
+        }
         // Mouse right turns right: clockwise seen from above, heading grows.
         // With the left-handed camera this turns toward screen right.
         self.camera.heading_deg += yaw_deg;
@@ -935,11 +1018,16 @@ impl App {
             CameraMode::Map => pyren3d_terrain::clamp_map_pitch(f64::from(pitch)) as f32,
             CameraMode::Flight => pitch.clamp(-85.0, 80.0),
             CameraMode::Ground => clamp_ground_pitch(pitch),
+            CameraMode::Trail => pitch,
         };
     }
 
     /// Records the mode and mirrors it into the page.
     fn set_mode(&mut self, mode: CameraMode) {
+        if self.mode == CameraMode::Trail && mode != CameraMode::Trail {
+            self.mode = mode;
+            self.trail_left();
+        }
         self.mode = mode;
         if mode != CameraMode::Ground {
             overlay::release_pointer_lock();
@@ -954,6 +1042,11 @@ impl App {
     /// A flight to a point (summit, track, photo) starts in the air: on foot,
     /// switch to the map first.
     fn leave_ground(&mut self) {
+        // A search result leaves the Trail for the previous mode first.
+        if self.mode == CameraMode::Trail {
+            let back = self.trail_previous();
+            self.set_mode(back);
+        }
         if self.mode == CameraMode::Ground {
             self.set_mode(CameraMode::Map);
         }
@@ -980,6 +1073,10 @@ impl App {
         let from_mode = self.mode;
         let position = self.camera.position;
         let to = match target {
+            // US-22: into the Trail, the chase camera behind the runner…
+            CameraMode::Trail => self.trail_enter(from_mode),
+            // …and out of it, as the spec asks for each mode.
+            _ if from_mode == CameraMode::Trail => self.trail_exit_camera(target),
             CameraMode::Ground => {
                 let projection = &self.layout.projection;
                 let layout = &self.layout;
@@ -1030,6 +1127,7 @@ impl App {
             _ => to,
         };
         let duration = match (from_mode, target) {
+            (_, CameraMode::Trail) | (CameraMode::Trail, _) => self.trail_enter_s(),
             (_, CameraMode::Ground) => LANDING_S,
             (CameraMode::Ground, _) => TAKE_OFF_S,
             _ => MAP_SWITCH_S,

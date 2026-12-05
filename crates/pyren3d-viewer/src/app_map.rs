@@ -151,7 +151,7 @@ impl App {
 
     /// Terrain point at the centre of the screen: the map target, kept
     /// within the margin of the tiles.
-    fn centre_target(&self) -> Option<Vec3d> {
+    pub(super) fn centre_target(&self) -> Option<Vec3d> {
         let lens = self.lens();
         self.terrain_under(lens.width * 0.5, lens.height * 0.5)
             .map(|p| self.in_extent(p))
@@ -269,7 +269,9 @@ impl App {
                 None => Gesture::None,
             },
             CameraMode::Flight if rotate => Gesture::Strafe,
-            CameraMode::Flight | CameraMode::Ground if button == 0 => Gesture::Look,
+            CameraMode::Flight | CameraMode::Ground | CameraMode::Trail if button == 0 => {
+                Gesture::Look
+            }
             _ => Gesture::None,
         };
     }
@@ -425,12 +427,13 @@ impl App {
                 self.wheel += px as f32;
             }
             CameraMode::Ground => {}
+            CameraMode::Trail => self.trail_wheel(event.delta_y()),
         }
     }
 
     /// Double-click: fly to the terrain point (Map and Flight).
     pub(super) fn double_click(&mut self, x: f64, y: f64) {
-        if self.is_placing() || self.mode == CameraMode::Ground {
+        if self.is_placing() || matches!(self.mode, CameraMode::Ground | CameraMode::Trail) {
             return;
         }
         let Some(point) = self.terrain_under(x, y) else {
@@ -479,6 +482,10 @@ impl App {
     /// Compass click or N: back to north, around the target in Map, in
     /// place in flight and on foot.
     fn start_compass(&mut self) {
+        if self.mode == CameraMode::Trail {
+            self.trail_north();
+            return;
+        }
         if self
             .flight
             .is_some_and(|flight| flight.kind == FlightKind::Mode)

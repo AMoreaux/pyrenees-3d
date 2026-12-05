@@ -59,6 +59,7 @@
     <link data-trunk rel="css" href="ortho.css" />
     <link data-trunk rel="css" href="lighting.css" />
     <link data-trunk rel="css" href="vegetation.css" />
+    <link data-trunk rel="css" href="trail.css" />
     <link data-trunk rel="css" href="auth.css" />
     <link data-trunk rel="copy-file" href="auth.js" />
     <script type="module" src="auth.js"></script>
@@ -120,7 +121,10 @@
       <button type="button" class="mode-seg" data-mode="carte" aria-pressed="true" title="Carte : déplacer, tourner, zoomer (touche 3 ou G)">Carte</button>
       <button type="button" class="mode-seg" data-mode="vol" aria-pressed="false" title="Vol libre (touche 1 ou G)">Vol</button>
       <button type="button" class="mode-seg" data-mode="sol" aria-pressed="false" title="Marcher au sol (touche 2 ou G)">Au sol</button>
+      <button type="button" class="mode-seg" data-mode="trail" aria-pressed="false" title="Trail : rejouer une trace ou courir (touche R ou G)">Trail</button>
     </div>
+    <div id="trail-dock" hidden lang="fr" role="region" aria-label="Mode Trail"></div>
+    <div id="trail-pill" hidden lang="fr" role="status" aria-live="polite"></div>
     <div id="ground-hud" hidden lang="fr" aria-live="off">
       <div class="ground-hint">Glisser : regarder autour · ZQSD : marcher</div>
       <div class="ground-lines">
@@ -181,6 +185,7 @@
         <p class="help-mode help-carte">Mode <strong>Carte</strong> (par défaut)</p>
         <p class="help-mode help-vol">Mode <strong>Vol libre</strong></p>
         <p class="help-mode help-sol">Mode <strong>Au sol</strong></p>
+        <p class="help-mode help-trail">Mode <strong>Trail</strong> · Rejeu ou Course libre</p>
         <dl class="help-list help-carte">
           <dt>Glisser</dt><dd>Déplacer la carte</dd>
           <dt>Glisser clic droit · Maj + glisser</dt><dd>Tourner et incliner autour du point saisi (8° à 80° de la verticale)</dd>
@@ -204,8 +209,19 @@
           <dt>ZQSD · flèches</dt><dd>Marcher (Maj : courir)</dd>
           <dt>Boussole · N</dt><dd>Revenir au nord</dd>
         </dl>
+        <dl class="help-list help-trail">
+          <dt>R</dt><dd>Quitter le Trail (retour au mode précédent)</dd>
+          <dt>B</dt><dd>Rejeu ou Course libre</dd>
+          <dt>Glisser · molette · + / −</dt><dd>Tourner autour du coureur · distance de 3 à 15 m</dd>
+          <dt>Espace · J / K</dt><dd>Rejeu : lecture ou pause · multiplicateur 0,5× à 64×</dd>
+          <dt>← / → · Début</dt><dd>Rejeu : reculer ou avancer de 1 % · revenir au départ</dd>
+          <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Course libre : courir (Maj : plus vite, × 1,5)</dd>
+          <dt>I</dt><dd>Course libre : accrochage aux sentiers</dd>
+          <dt>N</dt><dd>Orienter au nord</dd>
+        </dl>
         <dl class="help-list help-all">
-          <dt>G</dt><dd>Mode suivant : Carte → Vol → Au sol</dd>
+          <dt>G</dt><dd>Mode suivant : Carte → Vol → Au sol → Trail</dd>
+          <dt>R</dt><dd>Mode Trail : entrer, ou revenir au mode précédent</dd>
           <dt>1 · 2 · 3</dt><dd>Vol · Au sol · Carte</dd>
           <dt>?</dt><dd>Afficher ou masquer ces commandes</dd>
           <dt>T</dt><dd>Traces et photos</dd>

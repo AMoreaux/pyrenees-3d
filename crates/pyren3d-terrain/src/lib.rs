@@ -35,6 +35,7 @@ mod tileindex;
 mod track;
 mod track_store;
 mod track_ui;
+pub mod trail_mode;
 mod trails;
 pub mod vegetation;
 

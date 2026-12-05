@@ -9,6 +9,7 @@
 
 use std::borrow::Cow;
 
+use pyren3d_terrain::trail_mode::spec as trail;
 use pyren3d_terrain::vegetation::mesh::{
     block_mesh, clast_mesh, impostor_mesh, neve_mesh, snag_mesh, tree_mesh, TreeLod, VegMesh,
     VegVertex,
@@ -99,6 +100,9 @@ pub struct VegetationGpu {
     draws: Vec<DrawCall>,
     /// Draw anything this frame.
     pub active: bool,
+    /// Trail runner (US-22): torso position and 1 while the runner is
+    /// shown; written into every draw's `pad` for the fades around it.
+    pub runner_fade: [f32; 4],
 }
 
 pub fn all_meshes() -> Vec<VegMesh> {
@@ -146,8 +150,17 @@ impl VegetationGpu {
              const VEG_NEAR_FROM: f32 = {:.4};\n\
              const VEG_NEAR_TO: f32 = {:.4};\n\
              const VEG_NEVE_VOLUME: f32 = {NEVE_VOLUME_M:.4};\n\
+             const VEG_TORSO_INNER: f32 = {:.4};\n\
+             const VEG_TORSO_OUTER: f32 = {:.4};\n\
+             const VEG_CYLINDER_INNER: f32 = {:.4};\n\
+             const VEG_CYLINDER_OUTER: f32 = {:.4};\n\
              {VEGETATION_WGSL}",
-            NEAR_FADE_M.0, NEAR_FADE_M.1,
+            NEAR_FADE_M.0,
+            NEAR_FADE_M.1,
+            trail::VEG_TORSO_INNER_M,
+            trail::VEG_TORSO_OUTER_M,
+            trail::VEG_CYLINDER_INNER_M,
+            trail::VEG_CYLINDER_OUTER_M,
         );
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vegetation"),
@@ -267,6 +280,7 @@ impl VegetationGpu {
             capacity: 0,
             draws: Vec::new(),
             active: false,
+            runner_fade: [0.0; 4],
         }
     }
 
@@ -326,7 +340,9 @@ impl VegetationGpu {
         let mut bytes = vec![0u8; draws.len() * SLOT as usize];
         for (i, d) in draws.iter().enumerate() {
             let start = i * SLOT as usize;
-            let u = bytemuck::bytes_of(&d.uniform);
+            let mut uniform = d.uniform;
+            uniform.pad = self.runner_fade;
+            let u = bytemuck::bytes_of(&uniform);
             bytes[start..start + u.len()].copy_from_slice(u);
         }
         if !bytes.is_empty() {

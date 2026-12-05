@@ -1,0 +1,412 @@
+/* « Mode Trail » (US-22): the dock above the mode pill, one bottom block
+   with it, and the pill at the top centre. Same glass as the other panels:
+   #0E141E at 62 %, 14 px blur, halo #0B1018, texts #F3F5F7 / #B7C0CC /
+   #8592A3, accent #FF7A3D. Desktop only (decision 27). */
+
+#trail-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 114px;
+  z-index: 6;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: 640px;
+  padding: 10px 14px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 0 0 1px rgba(11, 16, 24, 0.4);
+  color: #f3f5f7;
+  font: 13px/1.3 Inter, "Segoe UI", sans-serif;
+  pointer-events: auto;
+}
+
+#trail-dock[hidden],
+#trail-pill[hidden] {
+  display: none;
+}
+
+@media (max-width: 759px) {
+  #trail-dock,
+  #trail-pill {
+    display: none;
+  }
+}
+
+.td-head,
+.td-play,
+.td-free {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.td-swatch,
+.td-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #0b1018;
+}
+
+.td-track {
+  min-width: 0;
+  max-width: 180px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #f3f5f7;
+  font: 600 14px/1.3 Inter, "Segoe UI", sans-serif;
+  text-overflow: ellipsis;
+}
+
+.td-track option {
+  background: #0e141e;
+}
+
+.td-state,
+.td-hint,
+.td-k,
+.td-sub {
+  color: #8592a3;
+  font-size: 11px;
+}
+
+.td-est {
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  color: #b7c0cc;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.td-seg {
+  display: flex;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.td-opt {
+  width: 90px;
+  height: 24px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #b7c0cc;
+  font: 600 12px/24px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.td-opt[aria-checked="true"] {
+  background: #f3f5f7;
+  color: #10161f;
+}
+
+.td-opt:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.td-close,
+.td-btn,
+.td-reset,
+.td-mult button {
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f5f7;
+  cursor: pointer;
+  font: 600 13px/1 Inter, "Segoe UI", sans-serif;
+}
+
+.td-close {
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+}
+
+.td-play {
+  margin-top: 8px;
+}
+
+.td-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 14px;
+  white-space: nowrap;
+}
+
+.td-time,
+.td-total {
+  flex: none;
+  font-family: "Roboto Mono", ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.td-total {
+  color: #b7c0cc;
+}
+
+.td-scrub {
+  position: relative;
+  flex: 1;
+  height: 40px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.td-scrub svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.td-head-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #f3f5f7;
+  box-shadow: 0 0 0 1px #0b1018;
+  pointer-events: none;
+}
+
+.td-head-mark::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 12px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f3f5f7;
+  box-shadow: 0 0 0 1px #0b1018;
+}
+
+.td-mult {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.td-mult button {
+  width: 20px;
+  height: 22px;
+  border: 0;
+  background: transparent;
+}
+
+#td-mult {
+  min-width: 30px;
+  text-align: center;
+}
+
+.td-stats {
+  display: grid;
+  gap: 4px 10px;
+  margin-top: 8px;
+}
+
+.td-stats-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.td-stats-6 {
+  flex: 1;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.td-cell {
+  display: flex;
+  flex-direction: column;
+}
+
+.td-v {
+  font-weight: 600;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.td-v.is-alert {
+  color: #ff7a3d;
+}
+
+.td-snap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.td-switch {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #4a5566;
+  cursor: pointer;
+}
+
+.td-switch[aria-checked="true"] {
+  background: #ff7a3d;
+}
+
+.td-switch:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.td-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #f3f5f7;
+  transition: left 0.15s;
+}
+
+.td-switch[aria-checked="true"] .td-knob {
+  left: 14px;
+}
+
+.td-free {
+  align-items: flex-start;
+  margin-top: 8px;
+}
+
+.td-lastkm {
+  flex: none;
+  width: 200px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.td-lastkm svg {
+  display: block;
+  width: 100%;
+  height: 34px;
+}
+
+.td-free .td-stats {
+  margin-top: 0;
+}
+
+.td-reset {
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+}
+
+.td-credit {
+  margin: 6px 0 0;
+  color: #8592a3;
+  font-size: 10px;
+  text-align: right;
+}
+
+#trail-pill {
+  position: fixed;
+  left: 50%;
+  top: 16px;
+  z-index: 8;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  max-width: 560px;
+  min-height: 28px;
+  padding: 5px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #b7c0cc;
+  font: 12px/18px Inter, "Segoe UI", sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+
+#trail-pill.is-alert {
+  border-color: #ff7a3d;
+  color: #f3f5f7;
+}
+
+/* « Rejouer » on the track rows. */
+.tp-replay {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #b7c0cc;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tp-replay:hover,
+.tp-replay:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f5f7;
+}
+
+/* « Rejouer » in the track card: its own row above the actions, so
+   « Cadrer la trace », « Masquer » and « Supprimer » keep their layout. */
+.tc-replay-row {
+  display: flex;
+  margin-top: 14px;
+}
+
+.tc-replay-row + .tc-actions {
+  margin-top: 8px;
+}
+
+.tc-replay {
+  white-space: nowrap;
+}
+
+/* The Trail's help section. */
+.help-trail {
+  display: none;
+}
+
+body[data-mode="trail"] p.help-trail {
+  display: block;
+}
+
+body[data-mode="trail"] dl.help-trail {
+  display: grid;
+}
+
+/* The Trail replaces the cartouche and the ground HUD at the bottom. */
+body[data-mode="trail"] #status {
+  display: none;
+}
+
+body[data-mode="trail"] #viewport {
+  cursor: grab;
+}

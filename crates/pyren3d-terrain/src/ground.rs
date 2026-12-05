@@ -131,12 +131,14 @@ pub fn choose_landing(
 }
 
 /// Camera mode. `Map` orbits the terrain (US-16, the default), `Flight` is
-/// free flight (US-04), `Ground` walks (US-05).
+/// free flight (US-04), `Ground` walks (US-05), `Trail` follows the runner
+/// (US-22, the fourth segment of decision 22).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CameraMode {
     Map,
     Flight,
     Ground,
+    Trail,
 }
 
 impl CameraMode {
@@ -146,6 +148,7 @@ impl CameraMode {
             CameraMode::Map => "carte",
             CameraMode::Flight => "vol",
             CameraMode::Ground => "sol",
+            CameraMode::Trail => "trail",
         }
     }
 
@@ -154,17 +157,19 @@ impl CameraMode {
             "carte" => Some(CameraMode::Map),
             "vol" => Some(CameraMode::Flight),
             "sol" => Some(CameraMode::Ground),
+            "trail" => Some(CameraMode::Trail),
             _ => None,
         }
     }
 
-    /// Next mode for `G`: Carte → Vol → Au sol → Carte, the order of the
-    /// segments in the selector.
+    /// Next mode for `G`: Carte → Vol → Au sol → Trail → Carte, the order
+    /// of the segments in the selector (decision 22).
     pub fn next(self) -> Self {
         match self {
             CameraMode::Map => CameraMode::Flight,
             CameraMode::Flight => CameraMode::Ground,
-            CameraMode::Ground => CameraMode::Map,
+            CameraMode::Ground => CameraMode::Trail,
+            CameraMode::Trail => CameraMode::Map,
         }
     }
 }
@@ -1015,15 +1020,26 @@ mod tests {
         assert_eq!(flight, CameraMode::Flight);
         let ground = apply_mode_command(flight, ModeCommand::Cycle);
         assert_eq!(ground, CameraMode::Ground);
+        // US-22 (decision 22): the cycle has four modes, Trail after Au sol.
+        let trail = apply_mode_command(ground, ModeCommand::Cycle);
+        assert_eq!(trail, CameraMode::Trail);
         assert_eq!(
-            apply_mode_command(ground, ModeCommand::Cycle),
+            apply_mode_command(trail, ModeCommand::Cycle),
             CameraMode::Map
         );
+        // Decision 23: no number key for the modes beyond the existing ones.
+        assert_eq!(mode_command("Digit4"), None);
+        assert_eq!(mode_command("Numpad4"), None);
         assert_eq!(
             apply_mode_command(ground, ModeCommand::Set(CameraMode::Ground)),
             CameraMode::Ground
         );
-        for mode in [CameraMode::Map, CameraMode::Flight, CameraMode::Ground] {
+        for mode in [
+            CameraMode::Map,
+            CameraMode::Flight,
+            CameraMode::Ground,
+            CameraMode::Trail,
+        ] {
             assert_eq!(CameraMode::parse(mode.as_str()), Some(mode));
         }
         assert_eq!(CameraMode::parse("air"), None);

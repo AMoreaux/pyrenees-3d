@@ -13,6 +13,7 @@ use pyren3d_terrain::{
 use wgpu::util::DeviceExt;
 
 use crate::ortho_gpu::{self, OrthoFrame, OrthoGpu};
+use crate::runner_gpu::{RunnerGpu, RunnerUniform, RunnerVertex};
 use crate::shadow::{self, ShadowMap, ShadowQuality};
 use crate::trails_gpu::TrailsGpu;
 use crate::vegetation_gpu::{DrawCall, VegInstance, VegetationGpu};
@@ -110,6 +111,8 @@ pub struct Gpu {
     pub vegetation: VegetationGpu,
     /// `veg` of the frame uniforms, set by the vegetation layer.
     pub understory: [f32; 4],
+    /// The Trail runner (US-22).
+    pub runner: RunnerGpu,
 }
 
 pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
@@ -382,6 +385,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
     let ortho = OrthoGpu::new(&device, ortho_layout);
     let trails = TrailsGpu::new(&device, &pipeline_layout, view_format, &terrain_wgsl);
     let vegetation = VegetationGpu::new(&device, &bind_layout, view_format, &terrain_wgsl);
+    let runner = RunnerGpu::new(&device, &bind_layout, view_format, &terrain_wgsl);
     let (azimuth, elevation) = SunPreset::ApresMidi.sun();
     let lighting = light_for(azimuth, elevation, SunPreset::ApresMidi.palette());
     Ok(Gpu {
@@ -408,6 +412,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         trails,
         vegetation,
         understory: [0.0; 4],
+        runner,
     })
 }
 
@@ -552,6 +557,20 @@ impl Gpu {
     /// This frame's vegetation draws.
     pub fn set_vegetation_draws(&mut self, draws: Vec<DrawCall>) {
         self.vegetation.set_draws(&self.queue, draws);
+    }
+
+    /// Uploads the runner's LOD0 and LOD1 (US-22).
+    pub fn upload_runner(
+        &mut self,
+        lod0: (&[RunnerVertex], &[u32]),
+        lod1: (&[RunnerVertex], &[u32]),
+    ) {
+        self.runner.upload(&self.device, lod0, lod1);
+    }
+
+    /// This frame's runner pose, tint and shadow plane.
+    pub fn write_runner(&self, uniform: &RunnerUniform) {
+        self.runner.write(&self.queue, uniform);
     }
 
     /// Replaces the open trail's segments, drawn on top.
@@ -700,6 +719,7 @@ impl Gpu {
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
             self.vegetation.draw(&mut pass);
+            self.runner.draw(&mut pass);
             self.trails.draw(&mut pass);
             if let Some(ribbons) = &self.ribbons {
                 pass.set_pipeline(&self.track);

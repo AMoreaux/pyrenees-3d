@@ -168,7 +168,7 @@ fn row_markup(row: &TrackRow, mode: Option<RowMode>) -> String {
         "false"
     };
     let mut html = format!(
-        r#"<li class="{class}" data-track="{id}"><button type="button" class="tp-eye" data-action="eye" aria-pressed="{pressed}" aria-label="{eye_label}" title="{eye_label}">{eye_icon}</button><span class="tp-swatch" style="background:{color}"></span>{main}{retry}{badge}<button type="button" class="tp-more" data-action="menu" aria-haspopup="menu" aria-expanded="{expanded}" aria-label="Actions pour « {name} »">⋯</button>"#,
+        r#"<li class="{class}" data-track="{id}"><button type="button" class="tp-eye" data-action="eye" aria-pressed="{pressed}" aria-label="{eye_label}" title="{eye_label}">{eye_icon}</button><span class="tp-swatch" style="background:{color}"></span>{main}{retry}{badge}<button type="button" class="tp-replay" data-action="replay" aria-label="Rejouer « {name} » en mode Trail" title="Rejouer en mode Trail">▶</button><button type="button" class="tp-more" data-action="menu" aria-haspopup="menu" aria-expanded="{expanded}" aria-label="Actions pour « {name} »">⋯</button>"#,
         pressed = row.visible,
         color = esc(&row.color),
         badge = row.sync.badge_markup(),
@@ -298,7 +298,7 @@ pub fn track_card_markup(view: &TrackCardView<'_>) -> String {
     html.push_str(&profile_svg(view.profile, view.color));
     let hide = if view.visible { "Masquer" } else { "Afficher" };
     html.push_str(&format!(
-        r#"<div class="tc-actions"><button type="button" class="tc-primary" data-action="frame">Cadrer la trace</button><button type="button" class="tc-ghost" data-action="eye">{hide}</button><button type="button" class="tc-ghost" data-action="delete">Supprimer</button></div>"#
+        r#"<div class="tc-replay-row"><button type="button" class="tc-ghost tc-replay" data-action="replay" title="Rejouer en mode Trail">▶ Rejouer</button></div><div class="tc-actions"><button type="button" class="tc-primary" data-action="frame">Cadrer la trace</button><button type="button" class="tc-ghost" data-action="eye">{hide}</button><button type="button" class="tc-ghost" data-action="delete">Supprimer</button></div>"#
     ));
     if view.confirm_delete {
         html.push_str(&confirm_markup(view.name, view.sync));
