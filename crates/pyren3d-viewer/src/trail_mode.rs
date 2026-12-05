@@ -32,6 +32,19 @@ pub enum TrailAction {
     ResetStats,
     /// `pyren3dTrailSet` (JSON text).
     Debug(String),
+    /// Réaliste (US-26): « Terminer la sortie » (dock, pause overlay,
+    /// `pyren3dRealisteEnd()`).
+    EndSession,
+    /// « Dernière sortie » of the dock: the last bilan, until closed.
+    ShowBilan,
+    /// × of the bilan card.
+    CloseBilan,
+    /// « Comparer à cette trace » (`pyren3dRealisteCompare(id)`).
+    Compare(String),
+    /// × of the comparison, or « Retour au bilan » (`true`).
+    CloseCompare(bool),
+    /// `pyren3dRealisteSet({...})` (JSON text).
+    RealisteDebug(String),
 }
 
 thread_local! {
@@ -44,6 +57,46 @@ thread_local! {
     static LAYOUT: Cell<Option<Layout>> = const { Cell::new(None) };
     static SCRUBBING: Cell<bool> = const { Cell::new(false) };
     static SUB: Cell<SubMode> = const { Cell::new(SubMode::Replay) };
+    static REALISTE_INFO: RefCell<String> = RefCell::new(String::from("{\"active\":false}"));
+    static OVERLAYS: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
+}
+
+/// `pyren3dRealisteInfo()` (never broadcast).
+pub fn publish_realiste_info(json: String) {
+    REALISTE_INFO.with(|i| *i.borrow_mut() = json);
+}
+
+/// The Réaliste overlays (US-26): the pause card and the bilan /
+/// comparison card; `None` hides. Rewritten only when the markup changes.
+pub fn paint_realiste(pause: Option<&str>, card: Option<&str>) {
+    let paint = |id: &str, markup: Option<&str>, last: &mut String| {
+        let Some(el) = element(id) else {
+            return;
+        };
+        match markup {
+            Some(m) => {
+                if *last != m {
+                    el.set_inner_html(m);
+                    *last = m.to_string();
+                }
+                if el.has_attribute("hidden") {
+                    let _ = el.remove_attribute("hidden");
+                }
+            }
+            None => {
+                if !el.has_attribute("hidden") {
+                    let _ = el.set_attribute("hidden", "");
+                }
+                last.clear();
+            }
+        }
+    };
+    OVERLAYS.with(|o| {
+        let mut o = o.borrow_mut();
+        let (p, c) = &mut *o;
+        paint("realiste-pause", pause, p);
+        paint("realiste-card", card, c);
+    });
 }
 
 /// The sub-mode shown, for `pyren3dTrailSubmode()`.
@@ -297,6 +350,8 @@ pub fn wire(document: &web_sys::Document) {
                 Some("faster") => TrailAction::Key(TrailKey::Faster),
                 Some("snap") => TrailAction::Key(TrailKey::ToggleSnap),
                 Some("reset") => TrailAction::ResetStats,
+                Some("end") => TrailAction::EndSession,
+                Some("bilan") => TrailAction::ShowBilan,
                 _ => return,
             };
             push(action);
@@ -336,9 +391,63 @@ pub fn wire(document: &web_sys::Document) {
         listen(&dock, "pointerup", stop);
         listen(&dock, "pointercancel", stop);
     }
+    for id in ["realiste-pause", "realiste-card"] {
+        let Some(el) = document.get_element_by_id(id) else {
+            continue;
+        };
+        listen(&el, "click", |event: MouseEvent| {
+            let Some(button) = closest(&event, "[data-ra]") else {
+                return;
+            };
+            event.prevent_default();
+            event.stop_propagation();
+            let action = match button.get_attribute("data-ra").as_deref() {
+                Some("end") => TrailAction::EndSession,
+                Some("close") => TrailAction::CloseBilan,
+                Some("compare") => {
+                    TrailAction::Compare(button.get_attribute("data-id").unwrap_or_default())
+                }
+                Some("close-compare") => TrailAction::CloseCompare(false),
+                Some("back") => TrailAction::CloseCompare(true),
+                _ => return,
+            };
+            push(action);
+            if let Some(html) = button.dyn_ref::<web_sys::HtmlElement>() {
+                let _ = html.blur();
+            }
+        });
+    }
     let Some(window) = web_sys::window() else {
         return;
     };
+    // US-26 hooks: `pyren3dRealisteInfo()` (JSON text), `pyren3dRealisteEnd()`
+    // (ends the session → bilan), `pyren3dRealisteCompare(trackId)`, and
+    // `pyren3dRealisteSet({ zone, pause, boost, seconds, hud, closeCard,
+    // drive: { track, fromM, metres, timeScale } })` — `drive` is a test
+    // hook (dev only): it runs the runner along a track with the real model
+    // step, possibly several simulated steps per frame.
+    let info = Closure::<dyn FnMut() -> String>::new(|| REALISTE_INFO.with(|i| i.borrow().clone()));
+    let _ = js_sys::Reflect::set(&window, &"pyren3dRealisteInfo".into(), info.as_ref());
+    info.forget();
+    let end = Closure::<dyn FnMut()>::new(|| push(TrailAction::EndSession));
+    let _ = js_sys::Reflect::set(&window, &"pyren3dRealisteEnd".into(), end.as_ref());
+    end.forget();
+    let cmp = Closure::<dyn FnMut(JsValue)>::new(|value: JsValue| {
+        if let Some(id) = value.as_string() {
+            push(TrailAction::Compare(id));
+        }
+    });
+    let _ = js_sys::Reflect::set(&window, &"pyren3dRealisteCompare".into(), cmp.as_ref());
+    cmp.forget();
+    let rset = Closure::<dyn FnMut(JsValue)>::new(|value: JsValue| {
+        let text = js_sys::JSON::stringify(&value)
+            .ok()
+            .and_then(|s| s.as_string())
+            .unwrap_or_default();
+        push(TrailAction::RealisteDebug(text));
+    });
+    let _ = js_sys::Reflect::set(&window, &"pyren3dRealisteSet".into(), rset.as_ref());
+    rset.forget();
     let info = Closure::<dyn FnMut() -> String>::new(|| INFO.with(|i| i.borrow().clone()));
     let _ = js_sys::Reflect::set(&window, &"pyren3dTrailInfo".into(), info.as_ref());
     info.forget();
@@ -365,5 +474,9 @@ pub fn wire(document: &web_sys::Document) {
 
 /// Whether a pointer event is on the dock (not a terrain click).
 pub fn pointer_on_trail_ui(event: &PointerEvent) -> bool {
-    closest(event, "#trail-dock, #trail-pill").is_some()
+    closest(
+        event,
+        "#trail-dock, #trail-pill, #realiste-pause, #realiste-card",
+    )
+    .is_some()
 }

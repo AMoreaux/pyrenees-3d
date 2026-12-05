@@ -410,3 +410,395 @@ body[data-mode="trail"] #status {
 body[data-mode="trail"] #viewport {
   cursor: grab;
 }
+
+/* « Mode jeu réaliste » (US-26): gauges of the dock (MockJauges), pause
+   card, bilan and comparison cards. Same glass and palette. */
+.rg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 10px;
+}
+
+.rg-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rg-fc {
+  width: 76px;
+}
+
+.rg-zone {
+  width: 168px;
+}
+
+.rg-energy {
+  width: 124px;
+}
+
+.rg-pace {
+  width: 106px;
+}
+
+.rg-souffle {
+  width: 62px;
+}
+
+.rg-souffle.is-full {
+  visibility: hidden;
+}
+
+.rg-big {
+  font-weight: 600;
+  font-size: 24px;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rg-unit,
+.rg-sub {
+  margin-left: 4px;
+  color: #b7c0cc;
+  font-size: 11px;
+}
+
+.rg-sub {
+  margin-left: 0;
+  color: #8592a3;
+  font-size: 10px;
+}
+
+.rg-zbars {
+  display: flex;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.rg-zb {
+  position: relative;
+  width: 30px;
+  height: 12px;
+  border-radius: 2px;
+  opacity: 0.45;
+}
+
+.rg-zb.is-actual {
+  opacity: 1;
+  box-shadow: 0 0 0 1px #f3f5f7;
+}
+
+.rg-zb.is-target::before {
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: -7px;
+  border: 4px solid transparent;
+  border-top: 5px solid #f3f5f7;
+}
+
+.rg-zb.is-asked {
+  opacity: 0.8;
+  outline: 1px dashed #ff7a3d;
+}
+
+.rg-bar {
+  position: relative;
+  display: block;
+  height: 12px;
+  margin-top: 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.rg-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: #5fc28a;
+}
+
+.rg-bar.rg-thin {
+  height: 6px;
+  margin-top: 10px;
+}
+
+.rg-bar.rg-thin > span {
+  background: #5fd4e6;
+}
+
+.rg-val {
+  font-size: 12px;
+}
+
+.td-line {
+  margin: 8px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: #b7c0cc;
+  font-size: 11px;
+}
+
+.rg-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.rg-actions .td-hint {
+  margin-right: auto;
+}
+
+.rg-btn,
+.rp-btn,
+.rb-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f5f7;
+  font: 600 12px/22px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rg-btn:hover,
+.rp-btn:hover,
+.rb-btn:hover {
+  border-color: #ff7a3d;
+}
+
+#realiste-pause,
+#realiste-card {
+  position: fixed;
+  left: 50%;
+  z-index: 7;
+  transform: translateX(-50%);
+  color: #f3f5f7;
+  font: 13px/1.35 Inter, "Segoe UI", sans-serif;
+}
+
+#realiste-pause {
+  top: 30%;
+  pointer-events: auto;
+}
+
+#realiste-card {
+  top: 72px;
+  pointer-events: auto;
+}
+
+#realiste-pause[hidden],
+#realiste-card[hidden] {
+  display: none;
+}
+
+@media (max-width: 759px) {
+  #realiste-pause,
+  #realiste-card {
+    display: none;
+  }
+}
+
+.rp-card,
+.rb-card,
+.rc-card {
+  box-sizing: border-box;
+  padding: 14px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 0 0 1px rgba(11, 16, 24, 0.4);
+}
+
+.rp-card {
+  min-width: 240px;
+  text-align: center;
+}
+
+.rp-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 22px;
+}
+
+.rp-sub {
+  margin: 4px 0 0;
+  color: #b7c0cc;
+}
+
+.rp-note {
+  margin: 2px 0 10px;
+  color: #8592a3;
+  font-size: 11px;
+}
+
+.rb-card {
+  width: 380px;
+}
+
+.rc-card {
+  width: 460px;
+}
+
+.rb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rb-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.rb-close {
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f5f7;
+  cursor: pointer;
+}
+
+.rb-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  margin: 10px 0 8px;
+}
+
+.rb-list dt,
+.rb-k,
+.rc-k {
+  color: #8592a3;
+  font-size: 11px;
+}
+
+.rb-list dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.rb-dim {
+  color: #8592a3;
+  font-size: 11px;
+}
+
+.rb-k,
+.rc-k {
+  margin: 6px 0 4px;
+}
+
+.rb-zone {
+  display: grid;
+  grid-template-columns: 32px 1fr 56px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.rb-zk {
+  color: #b7c0cc;
+}
+
+.rb-zv {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.rb-bar {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.rb-bar > span {
+  display: block;
+  height: 100%;
+}
+
+.rb-compare {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.rb-cand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.rb-swatch,
+.rc-sw {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+
+.rb-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rb-note,
+.rc-note {
+  margin: 4px 0 0;
+  color: #8592a3;
+  font-size: 11px;
+}
+
+.rc-legend {
+  margin: 8px 0 0;
+  color: #b7c0cc;
+  font-size: 11px;
+}
+
+.rc-chart {
+  display: block;
+  width: 100%;
+  height: 74px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.rc-stats {
+  width: 100%;
+  margin: 10px 0 4px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.rc-stats th,
+.rc-stats td {
+  padding: 2px 4px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-stats th {
+  color: #8592a3;
+  font-weight: 400;
+}
+
+.rc-card .rb-btn {
+  margin-top: 8px;
+}

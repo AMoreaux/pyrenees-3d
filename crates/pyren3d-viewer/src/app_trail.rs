@@ -11,11 +11,14 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use glam::{Mat4, Vec3};
-use pyren3d_terrain::physio::model::{
-    m_tech, Conditions, Engine, Modifiers, PhysioState, Readout, Surface,
-};
+use pyren3d_terrain::physio::compare::{compare, Comparison, RefTrack};
+use pyren3d_terrain::physio::model::{m_tech, Conditions, Engine, Surface};
 use pyren3d_terrain::physio::params::Params;
-use pyren3d_terrain::physio::ui::{readout_cells, readout_line};
+use pyren3d_terrain::physio::realiste_ui::{
+    bilan_markup, compare_markup, gauges, pause_markup, secondary_line, Candidate, BILAN_CARD_S,
+    ZONE_COLORS,
+};
+use pyren3d_terrain::physio::session::{Bilan, Frame, Realiste, StepInput};
 use pyren3d_terrain::trail_mode::anim::{
     animated_track_speed, cadence_factor, clip_rate, descent_posture, ik_enabled, target_weights,
     AnimWeights, WeightBlender,
@@ -128,16 +131,14 @@ impl FreeStats {
     }
 }
 
-/// The Réaliste sub-mode (US-25): the engine of the active profile and its
-/// state since the sub-mode was entered (or ↺).
+/// The Réaliste sub-mode (US-25, US-26): the engine of the active profile,
+/// its state, the effort control, the pause and the session since the
+/// sub-mode was entered (or the last bilan).
 struct Physio {
     /// `profil::version()` the engine was built from.
     version: u64,
-    engine: Engine,
-    state: PhysioState,
-    /// US-28 to US-31 extension points, all neutral in US-25.
-    mods: Modifiers,
-    readout: Option<Readout>,
+    rt: Realiste,
+    frame: Option<Frame>,
     grade: Option<&'static str>,
     surface: Surface,
 }
@@ -147,13 +148,60 @@ impl Physio {
         let engine = Engine::new(profile.athlete(Params::v1()));
         Self {
             version,
-            engine,
-            state: engine.start(),
-            mods: Modifiers::default(),
-            readout: None,
+            rt: Realiste::new(engine),
+            frame: None,
             grade: None,
             surface: Surface::Normal,
         }
+    }
+}
+
+/// What the Réaliste card shows.
+#[derive(Clone, Debug, PartialEq)]
+enum Card {
+    Hidden,
+    /// The bilan, until `Some(t)` (s) or until closed.
+    Bilan(Option<f64>),
+    /// The comparison with a track.
+    Compare(String),
+}
+
+/// Test hook (dev only): the runner driven along a track polyline with the
+/// real model step.
+struct Drive {
+    /// `(x, y)` of the polyline and the distance along it.
+    pts: Vec<[f64; 2]>,
+    /// Steps per frame (simulated time).
+    time_scale: u32,
+    /// Index of the segment reached.
+    seg: usize,
+}
+
+impl Drive {
+    /// Tangent (degrees, 0 = north, clockwise) and a pull back onto the
+    /// polyline for the point `p`; `None` past the end.
+    fn guide(&mut self, p: [f64; 2]) -> Option<(f64, [f64; 2])> {
+        let n = self.pts.len();
+        let mut best: Option<(f64, usize, [f64; 2], f64)> = None;
+        for i in self.seg..(self.seg + 20).min(n.saturating_sub(1)) {
+            let (a, b) = (self.pts[i], self.pts[i + 1]);
+            let (vx, vy) = (b[0] - a[0], b[1] - a[1]);
+            let len2 = (vx * vx + vy * vy).max(1e-9);
+            let u = (((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / len2).clamp(0.0, 1.0);
+            let q = [a[0] + u * vx, a[1] + u * vy];
+            let dist = (q[0] - p[0]).hypot(q[1] - p[1]);
+            if best.is_none_or(|b| dist < b.0 - 1e-6) {
+                best = Some((dist, i, q, u));
+            }
+        }
+        let (_, i, q, u) = best?;
+        self.seg = i;
+        if i + 2 >= n && u >= 0.999 {
+            return None;
+        }
+        let (a, b) = (self.pts[i], self.pts[i + 1]);
+        let heading = wrap_deg((b[0] - a[0]).atan2(b[1] - a[1]).to_degrees());
+        Some((heading, [(q[0] - p[0]) * 0.3, (q[1] - p[1]) * 0.3]))
     }
 }
 
@@ -173,6 +221,17 @@ pub(super) struct TrailModeState {
     free: FreeRunner,
     stats: FreeStats,
     physio: Option<Physio>,
+    /// Last bilan of the Réaliste (memory only, PO 6.6 A).
+    bilan: Option<Bilan>,
+    /// Visible tracks the last bilan matches: `(id, name, colour)`.
+    candidates: Vec<(String, String, String)>,
+    comparison: Option<(String, String, String, Comparison)>,
+    card: Card,
+    /// U in the Réaliste: gauges and dock hidden.
+    hud_hidden: bool,
+    /// Simulated Maj of `pyren3dRealisteSet({ boost })` until this time.
+    boost_until: f64,
+    drive: Option<Drive>,
     snapper: Snapper,
     snap_index: Option<(usize, SnapIndex)>,
     snap_status: SnapStatus,
@@ -227,6 +286,13 @@ impl TrailModeState {
             free: FreeRunner::new(0.0, 0.0, 0.0),
             stats: FreeStats::default(),
             physio: None,
+            bilan: None,
+            candidates: Vec::new(),
+            comparison: None,
+            card: Card::Hidden,
+            hud_hidden: false,
+            boost_until: 0.0,
+            drive: None,
             snapper: Snapper::new(prefs.snap),
             snap_index: None,
             snap_status: SnapStatus::Free,
@@ -557,6 +623,10 @@ impl App {
 
     /// The mode left the Trail: hide everything, restore the sun.
     pub(super) fn trail_left(&mut self) {
+        if self.trail.sub == SubMode::Realistic {
+            self.trail_realiste_end();
+        }
+        self.trail.drive = None;
         ui::set_active(false);
         ui::paint_dock(None);
         ui::hide_pill();
@@ -599,6 +669,7 @@ impl App {
                     ui::show_pill(NO_TRACK_MESSAGE, TOAST_NO_TRACK_S, false, now_s());
                     return;
                 }
+                self.trail_realiste_leave();
                 self.trail.sub = SubMode::Replay;
                 self.trail_timeline();
                 self.trail.playback.playing = false;
@@ -614,6 +685,7 @@ impl App {
                     return;
                 }
                 if sub == SubMode::FreeRun {
+                    self.trail_realiste_leave();
                     self.trail.physio = None;
                 }
                 let keep = self.trail.sub.keyboard();
@@ -728,11 +800,24 @@ impl App {
         else {
             return serde_json::Value::Null;
         };
-        let Some(r) = p.readout else {
-            return serde_json::json!({ "effortVo2r": p.engine.reference_effort().vo2r });
+        let rt = &p.rt;
+        let effort = rt.effort(false).0.vo2r;
+        let Some(f) = p.frame else {
+            return serde_json::json!({
+                "effortVo2r": effort,
+                "targetZone": rt.control.target,
+                "paused": rt.paused,
+            });
         };
+        let r = f.readout;
         serde_json::json!({
-            "effortVo2r": p.engine.reference_effort().vo2r,
+            "effortVo2r": rt.effort(f.boost_active).0.vo2r,
+            "targetZone": rt.control.target,
+            "askedZone": f.zone,
+            "boost": f.boost_active,
+            "paused": rt.paused,
+            "souffleEmpty": rt.state.souffle_empty,
+            "limit": r.limit.map(|l| format!("{l:?}")),
             "speedMps": r.speed_mps,
             "gait": r.gait.label(),
             "vo2r": r.vo2r,
@@ -753,9 +838,282 @@ impl App {
             "mTech": r.m_tech,
             "grade": p.grade,
             "surface": p.surface.key(),
-            "elapsedS": p.state.elapsed_s,
-            "movingS": p.state.moving_s,
+            "elapsedS": rt.state.elapsed_s,
+            "movingS": rt.state.moving_s,
+            "session": session_json(&rt.session),
         })
+    }
+
+    /// Leaving the Réaliste for another sub-mode: the session ends.
+    fn trail_realiste_leave(&mut self) {
+        if self.trail.sub == SubMode::Realistic {
+            self.trail_realiste_end();
+            self.trail.drive = None;
+            self.trail.hud_hidden = false;
+        }
+    }
+
+    /// Ends the Réaliste session: its bilan (if any) replaces the last one,
+    /// shown for 8 s, then in the dock (« Dernière sortie »). A new session
+    /// starts from a rested state.
+    fn trail_realiste_end(&mut self) {
+        let Some(physio) = self.trail.physio.as_mut() else {
+            return;
+        };
+        physio.frame = None;
+        self.trail.drive = None;
+        if let Some(bilan) = physio.rt.finish() {
+            self.trail.bilan = Some(bilan);
+            self.trail.comparison = None;
+            self.trail_candidates();
+            self.trail.card = Card::Bilan(Some(now_s() + BILAN_CARD_S));
+        }
+    }
+
+    /// A visible track as the comparison needs it.
+    fn trail_ref_track(&self, track: &super::app_tracks::LoadedTrack) -> RefTrack {
+        let local = track.stored.local_parts(&self.layout.projection);
+        let times: Vec<PartTimes> = local
+            .iter()
+            .zip(&track.draped.parts)
+            .enumerate()
+            .filter(|(_, (_, draped))| !draped.is_empty())
+            .map(|(i, (part, draped))| PartTimes {
+                d: cumulative(part, draped[0].d),
+                t: (0..part.len())
+                    .map(|k| track.stored.point_time(i, k))
+                    .collect(),
+            })
+            .collect();
+        RefTrack::from_parts(&track.draped.parts, &times)
+    }
+
+    /// Visible tracks the last bilan matches (once per bilan or opening).
+    fn trail_candidates(&mut self) {
+        let Some(bilan) = &self.trail.bilan else {
+            self.trail.candidates.clear();
+            return;
+        };
+        let list: Vec<(String, String, String)> = self
+            .trail_tracks()
+            .into_iter()
+            .filter(|t| {
+                pyren3d_terrain::physio::compare::match_track(
+                    &bilan.crumbs,
+                    &self.trail_ref_track(t),
+                )
+                .is_some()
+            })
+            .map(|t| {
+                (
+                    t.stored.id.clone(),
+                    t.stored.name.clone(),
+                    t.stored.color.clone(),
+                )
+            })
+            .collect();
+        self.trail.candidates = list;
+    }
+
+    /// « Comparer à cette trace ».
+    fn trail_realiste_compare(&mut self, id: &str) {
+        let Some(bilan) = &self.trail.bilan else {
+            return;
+        };
+        let Some(track) = self.trail_tracks().into_iter().find(|t| t.stored.id == id) else {
+            return;
+        };
+        let reference = self.trail_ref_track(track);
+        let (name, color) = (track.stored.name.clone(), track.stored.color.clone());
+        match compare(&bilan.crumbs, &reference) {
+            Some(c) => {
+                self.trail.comparison = Some((id.to_string(), name, color, c));
+                self.trail.card = Card::Compare(id.to_string());
+            }
+            None => {
+                ui::show_pill(
+                    "Cette trace ne suit pas le parcours de la sortie",
+                    TOAST_UNAVAILABLE_S,
+                    false,
+                    now_s(),
+                );
+            }
+        }
+    }
+
+    /// Once per frame in every mode: the bilan card's 8 s, the overlays and
+    /// `pyren3dRealisteInfo`.
+    pub(super) fn trail_realiste_overlays(&mut self) {
+        let now = now_s();
+        if let Card::Bilan(Some(until)) = self.trail.card {
+            if now >= until {
+                self.trail.card = Card::Hidden;
+            }
+        }
+        let realistic = self.mode == CameraMode::Trail && self.trail.sub == SubMode::Realistic;
+        let paused = realistic && self.trail.physio.as_ref().is_some_and(|p| p.rt.paused);
+        let pause = paused.then(pause_markup);
+        let hidden = realistic && self.trail.hud_hidden;
+        let card = match (&self.trail.card, &self.trail.bilan) {
+            _ if hidden => None,
+            (Card::Bilan(until), Some(b)) => {
+                let cands: Vec<Candidate<'_>> = self
+                    .trail
+                    .candidates
+                    .iter()
+                    .map(|(id, name, color)| Candidate { id, name, color })
+                    .collect();
+                let title = if until.is_some() {
+                    "Sortie terminée"
+                } else {
+                    "Dernière sortie"
+                };
+                Some(bilan_markup(b, title, &cands))
+            }
+            (Card::Compare(id), _) => self
+                .trail
+                .comparison
+                .as_ref()
+                .filter(|(cid, ..)| cid == id)
+                .map(|(_, name, color, c)| compare_markup(c, name, color)),
+            _ => None,
+        };
+        ui::paint_realiste(pause.as_deref(), card.as_deref());
+        let bilan = self.trail.bilan.as_ref().map(|b| {
+            serde_json::json!({
+                "totalS": b.total_s,
+                "movingS": b.moving_s,
+                "distanceM": b.distance_m,
+                "ascentM": b.ascent_m,
+                "descentM": b.descent_m,
+                "zoneS": b.zone_s,
+                "glycogenStartG": b.glycogen_start_g,
+                "glycogenEndG": b.glycogen_end_g,
+                "glycogenUsedG": b.glycogen_used_g,
+                "avgPaceSPerKm": b.avg_pace_s_per_km,
+                "crumbs": b.crumbs.len(),
+            })
+        });
+        let comparison = self.trail.comparison.as_ref().map(|(id, name, _, c)| {
+            serde_json::json!({
+                "trackId": id,
+                "trackName": name,
+                "reversed": c.reversed,
+                "coverage": c.coverage,
+                "runM": c.run_m,
+                "trackM": c.track_m,
+                "runTimeS": c.run_time_s,
+                "trackTimeS": c.track_time_s,
+                "gapS": c.gap_s,
+                "runAscentM": c.run_ascent_m,
+                "trackAscentM": c.track_ascent_m,
+                "runPaceSPerKm": c.run_pace_s_per_km,
+                "trackPaceSPerKm": c.track_pace_s_per_km,
+                "timed": c.timed,
+                "samples": c.profile.len(),
+            })
+        });
+        let json = serde_json::json!({
+            "active": realistic,
+            "paused": paused,
+            "hudHidden": self.trail.hud_hidden,
+            "physio": self.trail_physio_json(),
+            "lastBilan": bilan,
+            "candidates": self.trail.candidates.iter().map(|(id, ..)| id).collect::<Vec<_>>(),
+            "card": match &self.trail.card {
+                Card::Hidden => serde_json::Value::Null,
+                Card::Bilan(Some(_)) => "bilan".into(),
+                Card::Bilan(None) => "derniere-sortie".into(),
+                Card::Compare(_) => "compare".into(),
+            },
+            "comparison": comparison,
+            "driving": self.trail.drive.is_some(),
+        });
+        ui::publish_realiste_info(json.to_string());
+    }
+
+    /// `pyren3dRealisteSet({...})`.
+    fn trail_realiste_debug(&mut self, json: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+            return;
+        };
+        if self.mode != CameraMode::Trail || self.trail.sub != SubMode::Realistic {
+            return;
+        }
+        if let Some(h) = v["hud"].as_bool() {
+            self.trail.hud_hidden = !h;
+        }
+        if v["closeCard"].as_bool() == Some(true) {
+            self.trail.card = Card::Hidden;
+        }
+        if v["boost"].as_bool() == Some(true) {
+            self.trail.boost_until = now_s() + v["seconds"].as_f64().unwrap_or(1.0);
+        }
+        let drive = v["drive"].as_object().cloned();
+        let Some(physio) = self.trail.physio.as_mut() else {
+            return;
+        };
+        if let Some(z) = v["zone"].as_u64() {
+            physio.rt.control.set(z.min(5) as u8);
+        }
+        if let Some(p) = v["pause"].as_bool() {
+            physio.rt.paused = p;
+        }
+        let Some(drive) = drive else {
+            return;
+        };
+        let id = drive
+            .get("track")
+            .and_then(|t| t.as_str())
+            .unwrap_or_default();
+        let from = drive.get("fromM").and_then(|t| t.as_f64()).unwrap_or(0.0);
+        let metres = drive
+            .get("metres")
+            .and_then(|t| t.as_f64())
+            .unwrap_or(400.0);
+        let scale = drive
+            .get("timeScale")
+            .and_then(|t| t.as_u64())
+            .unwrap_or(1)
+            .clamp(1, 60) as u32;
+        let Some(track) = self.trail_tracks().into_iter().find(|t| t.stored.id == id) else {
+            return;
+        };
+        let mut pts = Vec::new();
+        let mut last_d = f64::NEG_INFINITY;
+        for p in track.draped.parts.iter().flatten() {
+            if p.d >= from && p.d <= from + metres && p.d - last_d >= 0.5 {
+                pts.push([p.x, p.y]);
+                last_d = p.d;
+            }
+        }
+        if pts.len() < 2 {
+            return;
+        }
+        let start = pts[0];
+        let heading = wrap_deg(
+            (pts[1][0] - start[0])
+                .atan2(pts[1][1] - start[1])
+                .to_degrees(),
+        );
+        // The driven run is a session of its own, from the track's point.
+        if let Some(physio) = self.trail.physio.as_mut() {
+            let target = physio.rt.control.target;
+            physio.rt = Realiste::new(physio.rt.engine);
+            physio.rt.control.set(target);
+            physio.frame = None;
+        }
+        self.trail.free = FreeRunner::new(start[0], start[1], heading);
+        self.trail_place_free();
+        self.trail.camera.heading = heading;
+        self.trail.camera.yaw_offset = 0.0;
+        self.trail.camera.snap();
+        self.trail.stats = FreeStats::default();
+        self.trail.drive = Some(Drive {
+            pts,
+            time_scale: scale,
+            seg: 0,
+        });
     }
 
     /// Once per frame, in every mode: the profile module follows the
@@ -779,9 +1137,11 @@ impl App {
         }
         if in_trail && self.trail.sub == SubMode::Realistic {
             let version = crate::profil::version();
-            if self.trail.physio.as_ref().map(|p| p.version) != Some(version)
-                && !self.trail_physio_reset()
-            {
+            let changed = self.trail.physio.as_ref().map(|p| p.version) != Some(version);
+            if changed {
+                self.trail_realiste_end();
+            }
+            if changed && !self.trail_physio_reset() {
                 self.trail_set_sub(SubMode::FreeRun);
             }
         }
@@ -824,6 +1184,23 @@ impl App {
                     }
                 }
                 TrailAction::Debug(json) => self.trail_debug(&json),
+                TrailAction::EndSession if in_trail && self.trail.sub == SubMode::Realistic => {
+                    self.trail_realiste_end();
+                }
+                TrailAction::ShowBilan if self.trail.bilan.is_some() => {
+                    self.trail_candidates();
+                    self.trail.card = Card::Bilan(None);
+                }
+                TrailAction::CloseBilan => self.trail.card = Card::Hidden,
+                TrailAction::Compare(id) => self.trail_realiste_compare(&id),
+                TrailAction::CloseCompare(back) => {
+                    self.trail.card = if back && self.trail.bilan.is_some() {
+                        Card::Bilan(None)
+                    } else {
+                        Card::Hidden
+                    };
+                }
+                TrailAction::RealisteDebug(json) => self.trail_realiste_debug(&json),
                 _ => {}
             }
         }
@@ -893,6 +1270,21 @@ impl App {
             TrailKey::Unavailable => {
                 ui::show_pill(UNAVAILABLE_MESSAGE, TOAST_UNAVAILABLE_S, false, now);
             }
+            TrailKey::ZoneDown | TrailKey::ZoneUp => {
+                if let Some(p) = self.trail.physio.as_mut() {
+                    if key == TrailKey::ZoneUp {
+                        p.rt.control.up();
+                    } else {
+                        p.rt.control.down();
+                    }
+                }
+            }
+            TrailKey::Pause => {
+                if let Some(p) = self.trail.physio.as_mut() {
+                    p.rt.toggle_pause();
+                }
+            }
+            TrailKey::ToggleHud => self.trail.hud_hidden = !self.trail.hud_hidden,
             TrailKey::Move => {}
         }
     }
@@ -1024,6 +1416,7 @@ impl App {
     /// Once per frame, before drawing. `changing_mode`: the entry or exit
     /// transition is flying the camera.
     pub(super) fn trail_frame(&mut self, dt: f32, changing_mode: bool) {
+        self.trail_realiste_overlays();
         if self.mode != CameraMode::Trail {
             return;
         }
@@ -1370,18 +1763,83 @@ impl App {
     }
 
     fn trail_free_frame(&mut self, dt: f64) {
-        let keys = RunKeys::from_codes(self.trail_keys().iter().map(String::as_str));
+        let mut keys = RunKeys::from_codes(self.trail_keys().iter().map(String::as_str));
+        let realistic = self.trail.sub == SubMode::Realistic && self.trail.physio.is_some();
+        if realistic {
+            if now_s() < self.trail.boost_until {
+                keys.run = true;
+            }
+            if self.trail.drive.is_some() {
+                keys = RunKeys {
+                    forward: true,
+                    run: keys.run,
+                    ..RunKeys::default()
+                };
+            }
+        }
+        // Simulated steps of the dev-only drive hook; 1 otherwise.
+        let substeps = match &self.trail.drive {
+            Some(d) if realistic => d.time_scale,
+            _ => 1,
+        };
+        let driving = self.trail.drive.is_some();
+        let mut step = 0.0;
+        for _ in 0..substeps {
+            step += self.trail_free_substep(keys, realistic, dt);
+            if driving && self.trail.drive.is_none() {
+                break;
+            }
+        }
+        let free = self.trail.free;
+        let h = self.trail.feet[1];
+        let paused = self
+            .trail
+            .physio
+            .as_ref()
+            .is_some_and(|p| realistic && p.rt.paused);
+        if !paused {
+            self.trail.stats.push(step, h, dt * f64::from(substeps));
+        }
+        let now = now_s();
+        let blocked = free.blocked.map(Blocked::key);
+        if blocked != self.trail.blocked_shown {
+            self.trail.blocked_shown = blocked;
+            if let Some(b) = free.blocked {
+                ui::show_pill(&b.message(), TOAST_STOP_S, true, now);
+            }
+        }
+        if free.on_glacier && !self.trail.glacier_shown && free.speed > 0.0 && !realistic {
+            ui::show_pill(GLACIER_MESSAGE, TOAST_STOP_S, false, now);
+        }
+        self.trail.glacier_shown = free.on_glacier;
+    }
+
+    /// One movement step of the free run; in the Réaliste, the speed of the
+    /// model at the effort of the chosen zone (US-26), and the session.
+    fn trail_free_substep(&mut self, keys: RunKeys, realistic: bool, dt: f64) -> f64 {
         // Keys are relative to the chase camera (its heading and orbit), not
         // to the view, which is still flying during the 1.2 s entry.
         let camera_heading = wrap_deg(self.trail.camera.heading + self.trail.camera.yaw_offset);
         let asked = keys.direction(camera_heading);
         let visible = self.trail_state.toggle.visible;
         let p = [self.trail.free.x, self.trail.free.y];
-        let guide = match &self.trail.snap_index {
+        let mut guide = match &self.trail.snap_index {
             Some((_, index)) => self.trail.snapper.update(index, visible, p, asked, dt),
             None => None,
-        };
+        }
+        .map(|g| (g.tangent_deg, g.pull));
         self.trail.snap_status = self.trail.snapper.status(visible);
+        if realistic {
+            if let Some(drive) = self.trail.drive.as_mut() {
+                match drive.guide(p) {
+                    Some(g) => guide = Some(g),
+                    None => {
+                        self.trail.drive = None;
+                        return 0.0;
+                    }
+                }
+            }
+        }
         let world = World {
             layout: &self.layout,
             heights: &self.heights,
@@ -1389,15 +1847,13 @@ impl App {
             areas: self.trail_state.areas.as_deref(),
         };
         let mut free = self.trail.free;
-        let guide = guide.map(|g| (g.tangent_deg, g.pull));
-        let realistic = self.trail.sub == SubMode::Realistic;
         let step = match self.trail.physio.as_mut().filter(|_| realistic) {
             None => free_step(&mut free, keys, camera_heading, guide, dt, &world),
             Some(physio) => {
-                // Réaliste: the speed of the model at the fixed reference
-                // effort (middle of Z2; US-26 will drive `effort`), with the
-                // slope of the DEM, the altitude, and the technicity of the
-                // snapped trail and of the ground.
+                // Réaliste: the speed of the model at the effort of the
+                // chosen HR zone (J / K, Maj relance), with the slope of the
+                // DEM, the altitude, and the technicity of the snapped trail
+                // and of the ground. Paused: nothing moves, nothing advances.
                 let flags = world.areas.map(|a| a.flags_at(free.x, free.y));
                 physio.surface = match flags {
                     Some(f) if f.glacier => Surface::Glacier,
@@ -1412,58 +1868,59 @@ impl App {
                 physio.grade = difficulty.map(|d| d.grade().unwrap_or("non coté"));
                 let tech = m_tech(Params::v1(), difficulty, physio.surface);
                 let altitude = self.trail.feet[1];
-                let effort = physio.engine.reference_effort();
-                let (engine, state, mods) = (physio.engine, physio.state, physio.mods);
-                let step = free_step_with(
-                    &mut free,
-                    keys,
-                    camera_heading,
-                    guide,
-                    dt,
-                    &world,
-                    |s, _shift, _glacier, back| {
-                        let at = Conditions {
-                            slope: s,
-                            altitude_m: altitude,
-                            m_tech: tech,
-                            moving: true,
-                        };
-                        let v = engine.instant(&state, effort, at, &mods).speed_mps;
-                        if back {
-                            v * BACK_FACTOR
-                        } else {
-                            v
-                        }
-                    },
-                );
+                let boost = keys.run;
+                let step = if physio.rt.paused {
+                    free.speed = 0.0;
+                    free.blocked = None;
+                    0.0
+                } else {
+                    let rt = &physio.rt;
+                    let (effort, _, _) = rt.effort(boost);
+                    free_step_with(
+                        &mut free,
+                        keys,
+                        camera_heading,
+                        guide,
+                        dt,
+                        &world,
+                        |s, _shift, _glacier, back| {
+                            let at = Conditions {
+                                slope: s,
+                                altitude_m: altitude,
+                                m_tech: tech,
+                                moving: true,
+                            };
+                            let v = rt.speed(effort, at);
+                            if back {
+                                v * BACK_FACTOR
+                            } else {
+                                v
+                            }
+                        },
+                    )
+                };
                 let at = Conditions {
                     slope: free.slope.value(),
                     altitude_m: altitude,
                     m_tech: tech,
                     moving: free.speed > 0.0,
                 };
-                let mut r = engine.step(&mut physio.state, effort, at, &mods, dt);
-                r.speed_mps = free.speed;
-                physio.readout = Some(r);
+                let ground = world.height(free.x, free.y).map_or(altitude, f64::from);
+                let mut frame = physio.rt.step(StepInput {
+                    at,
+                    boost,
+                    pos: [free.x, free.y, ground],
+                    moved_m: step,
+                    dt,
+                });
+                frame.readout.speed_mps = free.speed;
+                physio.frame = Some(frame);
                 step
             }
         };
         self.trail.free = free;
         self.trail_place_free();
-        let h = self.trail.feet[1];
-        self.trail.stats.push(step, h, dt);
-        let now = now_s();
-        let blocked = free.blocked.map(Blocked::key);
-        if blocked != self.trail.blocked_shown {
-            self.trail.blocked_shown = blocked;
-            if let Some(b) = free.blocked {
-                ui::show_pill(&b.message(), TOAST_STOP_S, true, now);
-            }
-        }
-        if free.on_glacier && !self.trail.glacier_shown && free.speed > 0.0 && !realistic {
-            ui::show_pill(GLACIER_MESSAGE, TOAST_STOP_S, false, now);
-        }
-        self.trail.glacier_shown = free.on_glacier;
+        step
     }
 
     // --- animation and GPU ---------------------------------------------
@@ -1764,8 +2221,15 @@ impl App {
                 format!("{:.0}", f * 100.0),
             ));
             dock_estimated = estimated;
+        } else if st.sub == SubMode::Realistic && st.physio.is_some() {
+            if st.hud_hidden {
+                // U: everything hidden (the pause card stays).
+                ui::paint_dock(None);
+                return;
+            }
+            structure = self.trail_realiste_dock(&switch, &credit, &mut fields, &mut attrs);
         } else {
-            let realistic = st.sub == SubMode::Realistic;
+            let realistic = false;
             let visible = self.trail_state.toggle.visible;
             let (label, dot) = match st.snap_status {
                 SnapStatus::On(way) => {
@@ -1784,66 +2248,22 @@ impl App {
             structure = format!(
                 r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">{hint}</span>{switch}</div><div class="td-free"><div class="td-lastkm"><span class="td-k">Altitude · dernier km</span><svg viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><polyline id="td-km" points="" fill="none" stroke="#F3F5F7" stroke-opacity="0.7" stroke-width="2"/></svg></div><div class="td-stats td-stats-6">{c0}{c1}{c2}{c3}{c4}{c5}</div>{line}<button type="button" class="td-reset" data-ta="reset" aria-label="Remettre à zéro" title="Remettre à zéro">↺</button></div>{credit}"##,
                 dis = if visible { "" } else { " disabled" },
-                hint = if realistic {
-                    "Effort : milieu de zone 2 (fixe)"
-                } else {
-                    "Maj : courir (× 1,5)"
-                },
-                line = if realistic {
-                    r#"<p class="td-line" id="td-line"></p>"#
-                } else {
-                    ""
-                },
-                c0 = if realistic {
-                    cell(0, "Allure", "modèle US-25")
-                } else {
-                    cell(0, "Vitesse", "Tobler × 2")
-                },
-                c1 = if realistic {
-                    cell(1, "FC", "modèle")
-                } else {
-                    cell(1, "Pente", "")
-                },
-                c2 = if realistic {
-                    cell(2, "Zone", "cible Z2")
-                } else {
-                    cell(2, "Altitude", "")
-                },
-                c3 = if realistic {
-                    cell(3, "Glycogène", "")
-                } else {
-                    cell(3, "Distance", "")
-                },
-                c4 = if realistic {
-                    cell(4, "Distance", "")
-                } else {
-                    cell(4, "D+", "")
-                },
+                hint = "Maj : courir (× 1,5)",
+                line = "",
+                c0 = cell(0, "Vitesse", "Tobler × 2"),
+                c1 = cell(1, "Pente", ""),
+                c2 = cell(2, "Altitude", ""),
+                c3 = cell(3, "Distance", ""),
+                c4 = cell(4, "D+", ""),
                 c5 = cell(5, "Temps", ""),
             );
             let blocked = st.free.blocked.is_some();
-            let physio = st.physio.as_ref().filter(|_| realistic);
-            if let Some((p, r)) = physio.and_then(|p| p.readout.map(|r| (p, r))) {
-                let [allure, hr, zone, glyco] = readout_cells(&r);
-                fields.push(("td-c0".into(), allure));
-                fields.push(("td-c1".into(), hr));
-                fields.push(("td-c2".into(), zone));
-                fields.push(("td-c3".into(), glyco));
-                fields.push(("td-c4".into(), format_km(st.stats.distance)));
-                fields.push(("td-c5".into(), format_chrono(st.stats.time)));
-                let slope = st.slope.to_radians().tan();
-                fields.push((
-                    "td-line".into(),
-                    readout_line(&r, st.feet[1], slope, p.grade, p.surface),
-                ));
-            } else {
-                fields.push(("td-c0".into(), format_speed_kmh(st.speed)));
-                fields.push(("td-c1".into(), format_slope(st.slope)));
-                fields.push(("td-c2".into(), format_alt(st.feet[1])));
-                fields.push(("td-c3".into(), format_km(st.stats.distance)));
-                fields.push(("td-c4".into(), format_alt(st.stats.ascent)));
-                fields.push(("td-c5".into(), format_chrono(st.stats.time)));
-            }
+            fields.push(("td-c0".into(), format_speed_kmh(st.speed)));
+            fields.push(("td-c1".into(), format_slope(st.slope)));
+            fields.push(("td-c2".into(), format_alt(st.feet[1])));
+            fields.push(("td-c3".into(), format_km(st.stats.distance)));
+            fields.push(("td-c4".into(), format_alt(st.stats.ascent)));
+            fields.push(("td-c5".into(), format_chrono(st.stats.time)));
             attrs.push((
                 "td-c1".into(),
                 "class",
@@ -1883,6 +2303,143 @@ impl App {
             attrs,
         }));
         self.trail.dock_estimated = dock_estimated;
+    }
+
+    /// The Réaliste dock (MockJauges): sub-modes and snapping, then FC,
+    /// zone (target, asked, actual), énergie, allure, souffle (only when not
+    /// full), the secondary line, « Dernière sortie » and « Terminer ».
+    fn trail_realiste_dock(
+        &self,
+        switch: &str,
+        credit: &str,
+        fields: &mut Vec<(String, String)>,
+        attrs: &mut Vec<(String, &'static str, String)>,
+    ) -> String {
+        let st = &self.trail;
+        let visible = self.trail_state.toggle.visible;
+        let (label, dot) = match st.snap_status {
+            SnapStatus::On(way) => {
+                let trail = self.trail_state.trails.get(way);
+                let grade = trail.and_then(|t| t.difficulty.grade()).unwrap_or("—");
+                let color = trail.map_or("#B7C0CC", |t| t.difficulty.color());
+                (format!("Sur sentier · {grade}"), color.to_string())
+            }
+            SnapStatus::Free => ("Hors sentier".to_string(), "#8592A3".to_string()),
+            SnapStatus::Off => ("Accrochage désactivé".to_string(), "#8592A3".to_string()),
+            SnapStatus::TrailsHidden => ("Sentiers masqués (L)".to_string(), "#8592A3".to_string()),
+        };
+        let on = st.snapper.enabled && visible;
+        let bars: String = ZONE_COLORS
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                format!(
+                    r#"<span class="rg-zb" id="rg-z{}" style="background:{c}"></span>"#,
+                    i + 1
+                )
+            })
+            .collect();
+        let last = if st.bilan.is_some() {
+            r#"<button type="button" class="rg-btn" data-ta="bilan">Dernière sortie</button>"#
+        } else {
+            ""
+        };
+        // US-28 (hatched absorption in Énergie) and US-29 (Eau, hydratation)
+        // will take place in this row; nothing drawn in US-26.
+        let structure = format!(
+            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div></div><p class="td-line" id="td-line"></p><div class="rg-actions"><span class="td-hint">J / K : zone · Maj : relance · U : masquer</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
+            dis = if visible { "" } else { " disabled" },
+        );
+        let Some(p) = st.physio.as_ref() else {
+            return structure;
+        };
+        let rt = &p.rt;
+        let frame = p.frame.unwrap_or_else(|| {
+            let (effort, zone, _) = rt.effort(false);
+            let at = Conditions {
+                slope: 0.0,
+                altitude_m: st.feet[1],
+                m_tech: 1.0,
+                moving: false,
+            };
+            Frame {
+                readout: rt.engine.instant(&rt.state, effort, at, &rt.mods),
+                zone,
+                boost_active: false,
+            }
+        });
+        let r = frame.readout;
+        let g = gauges(
+            &r,
+            rt.control.target,
+            frame.zone,
+            frame.boost_active,
+            rt.paused,
+        );
+        fields.push(("rg-hr".into(), g.hr));
+        fields.push(("rg-zhead".into(), g.zone_head));
+        fields.push(("rg-zsub".into(), g.zone_sub));
+        fields.push(("rg-entext".into(), g.energy_text));
+        fields.push(("rg-ennote".into(), g.energy_note));
+        fields.push(("rg-phead".into(), g.pace_head));
+        fields.push(("rg-pace".into(), g.pace));
+        let slope = st.slope.to_radians().tan();
+        fields.push((
+            "td-line".into(),
+            secondary_line(
+                &r,
+                st.feet[1],
+                slope,
+                p.grade,
+                p.surface,
+                rt.session.total_s,
+                rt.session.distance_m,
+                rt.session.ascent_m,
+            ),
+        ));
+        attrs.push(("rg-hr".into(), "style", format!("color:{}", g.hr_color)));
+        for z in 1..=5u8 {
+            let mut class = String::from("rg-zb");
+            if z == g.target {
+                class.push_str(" is-target");
+            }
+            if z == g.asked && g.boost {
+                class.push_str(" is-asked");
+            }
+            if z == g.actual {
+                class.push_str(" is-actual");
+            }
+            attrs.push((format!("rg-z{z}"), "class", class));
+        }
+        attrs.push((
+            "rg-en".into(),
+            "style",
+            format!(
+                "width:{:.1}%;background:{}",
+                g.energy * 100.0,
+                if r.refuel_needed {
+                    "#FF7A3D"
+                } else {
+                    "#5FC28A"
+                }
+            ),
+        ));
+        attrs.push((
+            "rg-souffle".into(),
+            "class",
+            if g.souffle.is_some() {
+                "rg-cell rg-souffle"
+            } else {
+                "rg-cell rg-souffle is-full"
+            }
+            .to_string(),
+        ));
+        attrs.push((
+            "rg-so".into(),
+            "style",
+            format!("width:{:.1}%", g.souffle.unwrap_or(1.0) * 100.0),
+        ));
+        structure
     }
 
     fn publish_trail_info(&self) {
@@ -2002,6 +2559,21 @@ fn drawn_ground(
         }
     }
     ground_height(layout, heights, x, y)
+}
+
+/// Running totals of the Réaliste session, for the hooks.
+fn session_json(s: &pyren3d_terrain::physio::session::Session) -> serde_json::Value {
+    serde_json::json!({
+        "totalS": s.total_s,
+        "movingS": s.moving_s,
+        "distanceM": s.distance_m,
+        "ascentM": s.ascent_m,
+        "descentM": s.descent_m,
+        "zoneS": s.zone_s,
+        "glycogenStartG": s.glycogen_start_g,
+        "glycogenEndG": s.glycogen_end_g,
+        "crumbs": s.crumbs.len(),
+    })
 }
 
 fn weights_json(w: AnimWeights) -> serde_json::Value {

@@ -76,6 +76,13 @@ pub enum TrailKey {
     Start,
     /// I (Course libre).
     ToggleSnap,
+    /// J / K (Réaliste, US-26): target HR zone one down / one up.
+    ZoneDown,
+    ZoneUp,
+    /// Space (Réaliste): pause, physiological time frozen.
+    Pause,
+    /// U (Réaliste): hide or show the gauges and the dock.
+    ToggleHud,
     /// + / − (both): camera distance.
     ZoomIn,
     ZoomOut,
@@ -93,6 +100,7 @@ pub const UNAVAILABLE_MESSAGE: &str = "Indisponible en mode Trail";
 /// Escape…).
 pub fn trail_key(code: &str, sub: SubMode) -> Option<TrailKey> {
     let replay = sub == SubMode::Replay;
+    let realistic = sub == SubMode::Realistic;
     Some(match code {
         "KeyB" => TrailKey::ToggleSubMode,
         "Equal" | "NumpadAdd" => TrailKey::ZoomIn,
@@ -100,6 +108,10 @@ pub fn trail_key(code: &str, sub: SubMode) -> Option<TrailKey> {
         "Space" if replay => TrailKey::PlayPause,
         "KeyJ" if replay => TrailKey::Slower,
         "KeyK" if replay => TrailKey::Faster,
+        "KeyJ" if realistic => TrailKey::ZoneDown,
+        "KeyK" if realistic => TrailKey::ZoneUp,
+        "Space" if realistic => TrailKey::Pause,
+        "KeyU" if realistic => TrailKey::ToggleHud,
         "ArrowLeft" if replay => TrailKey::Back,
         "ArrowRight" if replay => TrailKey::Forward,
         "Home" if replay => TrailKey::Start,
@@ -223,16 +235,14 @@ mod tests {
             SubMode::parse(SubMode::FreeRun.key()),
             Some(SubMode::FreeRun)
         );
-        // Réaliste has the keys of the Course libre (no J / K, Space yet).
+        // Réaliste has the keys of the Course libre, plus J / K, Space and
+        // U (US-26).
         for code in [
             "KeyB",
             "KeyW",
             "ArrowLeft",
             "ShiftLeft",
             "KeyI",
-            "Space",
-            "KeyJ",
-            "KeyK",
             "KeyF",
             "KeyT",
             "Home",
@@ -243,6 +253,24 @@ mod tests {
                 "{code}"
             );
         }
+    }
+
+    #[test]
+    fn realistic_keys_us26() {
+        use SubMode::*;
+        assert_eq!(trail_key("KeyJ", Realistic), Some(TrailKey::ZoneDown));
+        assert_eq!(trail_key("KeyK", Realistic), Some(TrailKey::ZoneUp));
+        assert_eq!(trail_key("Space", Realistic), Some(TrailKey::Pause));
+        assert_eq!(trail_key("KeyU", Realistic), Some(TrailKey::ToggleHud));
+        assert_eq!(trail_key("ShiftRight", Realistic), Some(TrailKey::Move));
+        // Rejeu and Course libre unchanged.
+        assert_eq!(trail_key("KeyJ", Replay), Some(TrailKey::Slower));
+        assert_eq!(trail_key("KeyK", Replay), Some(TrailKey::Faster));
+        assert_eq!(trail_key("Space", Replay), Some(TrailKey::PlayPause));
+        for code in ["KeyJ", "KeyK", "Space", "KeyU"] {
+            assert_eq!(trail_key(code, FreeRun), None, "{code}");
+        }
+        assert_eq!(trail_key("KeyU", Replay), None);
     }
 
     #[test]

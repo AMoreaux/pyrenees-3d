@@ -76,6 +76,10 @@ Desktop only (decision 27): no touch, no mobile layout.
 | Back to the start | Home | Trail · Rejeu |
 | Run | KeyW/A/S/D (ZQSD in AZERTY), arrows, Shift | Trail · Course libre |
 | Snapping to trails | KeyI | Trail · Course libre |
+| Target HR zone −1 / +1 (Z1–Z5) | KeyJ / KeyK | Trail · Réaliste (US-26) |
+| Relance (+1 zone, Souffle permitting) | Shift held | Trail · Réaliste |
+| Pause (physiological time frozen) | Space | Trail · Réaliste |
+| Hide / show the gauges and the dock | KeyU | Trail · Réaliste |
 | Camera distance | Equal / Minus, wheel | Trail |
 | Next mode | KeyG | every mode |
 | Unchanged | KeyT, KeyL, KeyV, KeyN, Slash, Escape | Trail |
@@ -284,7 +288,8 @@ visible.
   `totalM`, `ascentM`, `stops`, `gaps`), `free` (`distanceM`, `ascentM`,
   `timeS`), `sunOverrideMs`, `pill`, `layout`, `physio` (Réaliste only,
   US-25: model readout — `speedMps`, `gait`, `vo2r`, `hr`, `zone`,
-  `glycogenFrac`, `vo2maxRatio`, `mTech`, `grade`, `surface`, flags; never
+  `glycogenFrac`, `vo2maxRatio`, `mTech`, `grade`, `surface`, flags; US-26:
+  `targetZone`, `askedZone`, `boost`, `paused`, `session`; never
   broadcast).
 - `window.pyren3dTrailSubmode()` → `"rejeu"`, `"libre"` or `"realiste"`;
   with an argument, asks for that sub-mode (US-25).
@@ -293,6 +298,67 @@ visible.
   `seek: 0..1`, `snap: bool`, `distance: m`, `lon` / `lat` (+ `heading`) to
   place the free runner, and `keys: ["KeyW", "ShiftLeft"], seconds: 5` to hold
   keys for a while (a headless test can make the runner run on a trail).
+
+## Réaliste: mode jeu réaliste (US-26)
+
+The pure part is `crates/pyren3d-terrain/src/physio/session.rs` (effort,
+pause, session, bilan, breadcrumb), `physio/compare.rs` (matching and
+comparison) and `physio/realiste_ui.rs` (texts and markup); the frame loop
+is in `app_trail.rs`.
+
+- **Effort by HR zone** (PO choice 6.4 B). J / K move the target zone
+  between Z1 and Z5 (Z2 at entry). The intensity is solved so that the
+  *displayed* HR, drift included, sits at the middle of the zone:
+  `f = clamp(((HRrest + m_z·(HRmax − HRrest)) / (1 + drift) − HRrest) / (HRmax − HRrest), 0, 1)`.
+  Before 15 min, Z2 gives the US-25 reference effort (0,65 VO2R); then the
+  drift lowers `f`, so the runner slows down at a constant zone. The US-25
+  low-reserve cap and the emptied Souffle (back to the threshold) apply
+  after the law.
+- **Maj held = relance**: +1 zone (at most Z5) while the Souffle is not
+  emptied; emptied, Maj does nothing.
+- **Space = pause**: nothing advances (glycogen, drift and recovery clocks,
+  Souffle, movement, session time). A card « Pause · Espace pour reprendre »
+  offers « Terminer la sortie ».
+- **Gauges** (MockJauges) replace the US-25 readout: FC (zone colour),
+  zone bars (▲ target, outlined actual, dashed relance), Énergie
+  (glycogen %), Allure (min/km, course / marche / arrêt / pause), Souffle
+  (only when not full), then the line altitude · pente · VO2 dispo ·
+  technicité · surface, the US-25 notes, chrono · distance · D+. U hides the
+  dock (the pause card stays).
+- **Session and bilan**: a session runs from entering the Réaliste (or the
+  last bilan) to leaving it (B, another segment, leaving the Trail, a
+  profile change) or « Terminer la sortie » (dock, pause card,
+  `pyren3dRealisteEnd()`). The bilan (moving and total time, distance,
+  D+ / D− with the US-11 5 m hysteresis, average pace, time per zone, glycogen
+  start → end) shows for 8 s, then « Dernière sortie » in the dock reopens it.
+  Memory only, last bilan only (PO 6.6 A). A session with less than 1 s of
+  movement and 1 m gives no bilan. The next session starts rested.
+- **Breadcrumb**: a point every 10 m (position, ground height, distance,
+  moving time), at most 16 384 points (beyond, every other point is dropped
+  and the step doubles).
+- **Comparer à cette trace**: offered for every visible track whose
+  polyline the run's first and last points are within 50 m of, with at
+  least 80 % of the run's length within a 25 m corridor, and a common
+  section of at least 50 m (either direction). Crumbs are projected on the
+  track (continuity along it when it passes twice); the view shows altitude
+  and pace profiles against the distance along the run, the time gap (run
+  moving time − track elapsed time), D+ and average pace of each. Without
+  timestamps: altitude only, « Trace sans horodatage ». No score, ranking or
+  calibration.
+- **Multiplayer**: unchanged; the Réaliste broadcasts like the Course
+  libre (paused: speed 0). No HR, zone, energy, effort or pause state is
+  sent.
+
+Hooks (never broadcast): `pyren3dRealisteInfo()` → JSON `active`,
+`paused`, `hudHidden`, `physio` (readout plus `targetZone`, `askedZone`,
+`boost`, `souffleEmpty`, `session`), `lastBilan`, `candidates` (track ids),
+`card` (`bilan`, `derniere-sortie`, `compare`), `comparison`, `driving`;
+`pyren3dRealisteEnd()`; `pyren3dRealisteCompare(trackId)`;
+`pyren3dRealisteSet({ zone, pause, boost, seconds, hud, closeCard, drive })`.
+`drive: { track, fromM, metres, timeScale }` is a **test hook (dev only)**:
+it starts a new session at the track's point and runs the runner along the
+track polyline with the real model step, `timeScale` (1–60) simulated
+frames per frame, so a headless test can produce a matching run.
 
 ## Runner asset: source, licence, rebuild
 
