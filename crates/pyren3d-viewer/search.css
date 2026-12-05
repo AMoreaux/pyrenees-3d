@@ -106,3 +106,36 @@
   line-height: 18px;
   cursor: default;
 }
+
+/* US-27: « Découvrir » from a refuge, at the right of its row. */
+.hit-row {
+  position: relative;
+}
+
+.hit-row .hit {
+  padding-right: 100px;
+}
+
+.hit-discover {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 122, 61, 0.6);
+  border-radius: 12px;
+  background: rgba(255, 122, 61, 0.14);
+  color: #f3f5f7;
+  font: 600 11px/22px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.hit-discover:hover {
+  background: rgba(255, 122, 61, 0.28);
+}
+
+.hit-discover:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}

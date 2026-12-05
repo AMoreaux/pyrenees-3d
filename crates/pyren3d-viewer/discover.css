@@ -1,0 +1,508 @@
+/* « Découvrir » (US-27): the pill under « En ligne », the left panel
+   (MockDecouverte: frosted glass, filters, result list) and the start
+   marker and destination label on the map. Desktop only, like the other
+   left panels. */
+
+#discover-toggle {
+  position: fixed;
+  /* Under « Traces · Photos »; under « En ligne » when that pill shows. */
+  top: 110px;
+  left: 16px;
+  z-index: 5;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  color: #f3f5f7;
+  font: 600 12px/26px Inter, "Segoe UI", sans-serif;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  cursor: pointer;
+}
+
+#discover-toggle.is-under-online {
+  top: 146px;
+}
+
+#discover-toggle:hover {
+  background: rgba(14, 20, 30, 0.78);
+}
+
+#discover-toggle[aria-expanded="true"] {
+  border-color: rgba(255, 122, 61, 0.6);
+}
+
+#discover-panel[hidden],
+#discover-markers [hidden] {
+  display: none;
+}
+
+#discover-panel {
+  position: fixed;
+  top: 72px;
+  left: 16px;
+  z-index: 6;
+  box-sizing: border-box;
+  width: 360px;
+  max-height: calc(100vh - 150px);
+  overflow: auto;
+  padding: 14px 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(12, 16, 22, 0.72);
+  color: #f3f5f7;
+  font-family: Inter, "Segoe UI", sans-serif;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+@media (max-width: 759px) {
+  #discover-toggle,
+  #discover-panel,
+  #discover-markers {
+    display: none;
+  }
+}
+
+#discover-toggle:focus-visible,
+#discover-panel button:focus-visible,
+#discover-panel select:focus-visible,
+#discover-panel input:focus-visible,
+#discover-panel .dc-route:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+.dc-head {
+  display: flex;
+  align-items: center;
+  margin: 0 12px 8px 20px;
+}
+
+.dc-title {
+  flex: 1;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.dc-close {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: #b7c0cc;
+  font-size: 18px;
+  line-height: 28px;
+  cursor: pointer;
+}
+
+.dc-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.dc-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 20px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+}
+
+.dc-label {
+  color: #8592a3;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.dc-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+.dc-line .dc-label {
+  margin-top: 0;
+}
+
+.dc-value {
+  color: #f3f5f7;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dc-select,
+.dc-sort {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f5f7;
+  font: 400 12px Inter, "Segoe UI", sans-serif;
+}
+
+.dc-select {
+  width: 100%;
+}
+
+.dc-select option,
+.dc-select optgroup,
+.dc-sort option {
+  background: #121821;
+  color: #f3f5f7;
+}
+
+.dc-note {
+  margin: 0;
+  color: #f0b44c;
+  font-size: 11px;
+}
+
+/* Sliders: a thin track, the accent between the bounds, white thumbs. */
+.dc-range,
+.dc-dual input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+}
+
+.dc-range {
+  background: linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)) center / 100% 4px no-repeat;
+  accent-color: #ff7a3d;
+}
+
+.dc-range::-webkit-slider-thumb,
+.dc-dual input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #f3f5f7;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dc-range::-moz-range-thumb,
+.dc-dual input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #f3f5f7;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dc-dual {
+  position: relative;
+  height: 16px;
+}
+
+.dc-dual input {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.dc-track,
+.dc-fill {
+  position: absolute;
+  top: 6px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.dc-track {
+  left: 0;
+  right: 0;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.dc-fill {
+  background: #ff7a3d;
+}
+
+.dc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 11px;
+  background: none;
+  color: #8592a3;
+  font: 500 11px/20px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.dc-chip[aria-pressed="true"] {
+  border-color: #ff7a3d;
+  background: rgba(255, 122, 61, 0.22);
+  color: #f3f5f7;
+}
+
+/* The six grades on one line. */
+.dc-chip.dc-tech {
+  gap: 4px;
+  padding: 0 7px;
+}
+
+.dc-chips:has(.dc-tech) {
+  gap: 4px;
+}
+
+.dc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.dc-results {
+  padding: 8px 12px 0;
+}
+
+.dc-list-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 8px 8px;
+  color: #8592a3;
+  font-size: 11px;
+}
+
+.dc-sort {
+  height: 22px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+.dc-tobler {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(240, 180, 76, 0.45);
+  border-radius: 8px;
+  background: rgba(240, 180, 76, 0.1);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dc-tobler p {
+  margin: 0 0 6px;
+  color: #f3f5f7;
+}
+
+.dc-tobler strong {
+  color: #f0b44c;
+}
+
+.dc-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: #ff7a3d;
+  color: #0b1018;
+  font: 600 11px/24px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.dc-btn.is-ghost {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: none;
+  color: #f3f5f7;
+  line-height: 22px;
+}
+
+.dc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc-route {
+  margin: 0 0 6px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+}
+
+.dc-route:hover,
+.dc-route.is-active {
+  border-color: #ff7a3d;
+  background: rgba(255, 122, 61, 0.12);
+}
+
+.dc-r1 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.dc-name {
+  flex: 1;
+  font-size: 13px;
+}
+
+.dc-time {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dc-r2 {
+  margin-top: 3px;
+  color: #b7c0cc;
+  font-size: 10px;
+}
+
+.dc-r3 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.dc-grade {
+  height: 14px;
+  padding: 0 7px;
+  border-radius: 7px;
+  background: var(--c);
+  color: var(--ink);
+  font-size: 9px;
+  line-height: 14px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+.dc-partly {
+  color: #8592a3;
+  font-size: 9px;
+  line-height: 14px;
+}
+
+.dc-refuel {
+  height: 14px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f0b44c;
+  font-size: 9px;
+  line-height: 14px;
+}
+
+.dc-r4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.dc-basis {
+  flex: 1;
+  color: #8592a3;
+  font-size: 9px;
+}
+
+/* The actions show on the row in focus. */
+.dc-actions {
+  display: none;
+  gap: 6px;
+}
+
+.dc-route:hover .dc-actions,
+.dc-route:focus-within .dc-actions,
+.dc-route.is-active .dc-actions {
+  display: inline-flex;
+}
+
+.dc-empty,
+.dc-more,
+.dc-credit {
+  margin: 6px 8px;
+  color: #8592a3;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dc-credit a {
+  color: #b7c0cc;
+}
+
+/* Start marker (white ring in the accent) and destination label. */
+#discover-markers {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.dm-start,
+.dm-dest {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.dm-start {
+  width: 14px;
+  height: 14px;
+  margin: -10px 0 0 -10px;
+  border: 3px solid #ff7a3d;
+  border-radius: 50%;
+  background: #f3f5f7;
+  box-shadow: 0 1px 4px rgba(11, 16, 24, 0.6);
+}
+
+.dm-dest {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* The flag's tip on the point, the label above it. */
+  transform-origin: 0 0;
+}
+
+.dm-flag {
+  position: absolute;
+  top: -14px;
+  left: -8px;
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-bottom: 14px solid #ff7a3d;
+}
+
+.dm-label {
+  position: absolute;
+  bottom: 18px;
+  left: 0;
+  transform: translateX(-50%);
+  padding: 3px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(12, 16, 22, 0.72);
+  color: #f3f5f7;
+  font: 400 11px/16px Inter, "Segoe UI", sans-serif;
+  white-space: nowrap;
+}

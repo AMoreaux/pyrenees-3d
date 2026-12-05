@@ -264,6 +264,9 @@ pub(super) struct TrailModeState {
     /// Terrain tiles drawn last frame, sorted: the runner stands on their
     /// mesh, not on the bilinear DEM (a coarse mesh would hide its legs).
     drawn: Vec<(u32, u32, u32)>,
+    /// « Partir en Réaliste » (US-27): where the runner enters, `(east,
+    /// north, heading)`, read by the next `trail_enter` only.
+    enter_at: Option<(f64, f64, f64)>,
 }
 
 impl TrailModeState {
@@ -321,6 +324,7 @@ impl TrailModeState {
             dock_estimated: false,
             drawn: Vec::new(),
             prefs,
+            enter_at: None,
         }
     }
 
@@ -487,7 +491,16 @@ impl App {
             .filter(|id| tracks.iter().any(|t| t.stored.id == *id))
             .or_else(|| tracks.first().map(|t| t.stored.id.clone()));
         let can_replay = wanted.is_some();
-        let sub = if can_replay
+        let enter_at = self.trail.enter_at.take();
+        let sub = if enter_at.is_some() {
+            // US-27 « Partir en Réaliste »: the runner on its feet at the
+            // route start (the form opens afterwards without a profile).
+            if crate::profil::active_profile().is_some() {
+                SubMode::Realistic
+            } else {
+                SubMode::FreeRun
+            }
+        } else if can_replay
             && (self.trail.prefs.sub_mode() == SubMode::Replay || self.trail.autoplay)
         {
             SubMode::Replay
@@ -519,7 +532,9 @@ impl App {
                 if sub == SubMode::Realistic {
                     self.trail_physio_reset();
                 }
-                let start = if from == CameraMode::Ground {
+                let start = if let Some((x, y, _)) = enter_at {
+                    (x, y)
+                } else if from == CameraMode::Ground {
                     self.walker.unwrap_or((
                         f64::from(self.camera.position.x),
                         f64::from(self.camera.position.z),
@@ -531,7 +546,8 @@ impl App {
                     ))
                 };
                 let (x, y) = self.trail_valid_start(start);
-                self.trail.free = FreeRunner::new(x, y, f64::from(self.camera.heading_deg));
+                let heading = enter_at.map_or(f64::from(self.camera.heading_deg), |e| e.2);
+                self.trail.free = FreeRunner::new(x, y, heading);
                 self.trail_place_free();
             }
         }
@@ -647,6 +663,37 @@ impl App {
                 .insert(id.clone(), self.trail.playback.t);
         }
         self.publish_trail_info();
+    }
+
+    /// « Partir en Réaliste » from the discovery (US-27): into the Trail
+    /// (or staying there), the runner at `(x, y)` facing `heading`, in the
+    /// Réaliste. A session under way ends first (its bilan). Without a
+    /// profile the US-25 behaviour applies: the form opens, and the
+    /// Réaliste starts there once it is saved.
+    pub(super) fn trail_start_realiste_at(&mut self, x: f64, y: f64, heading: f64) {
+        if self.mode != CameraMode::Trail {
+            self.trail.enter_at = Some((x, y, heading));
+            self.switch_mode(CameraMode::Trail);
+            self.trail.enter_at = None;
+        }
+        if self.trail.sub == SubMode::Realistic {
+            self.trail_realiste_end();
+        }
+        if !self.trail.sub.keyboard() {
+            self.trail_set_sub(SubMode::FreeRun);
+        }
+        let (x, y) = self.trail_valid_start((x, y));
+        self.trail.free = FreeRunner::new(x, y, heading);
+        self.trail_place_free();
+        self.trail.camera.heading = heading;
+        self.trail.camera.yaw_offset = 0.0;
+        self.trail.camera.snap();
+        self.trail_set_sub(SubMode::Realistic);
+    }
+
+    /// Feet of the runner, `[east, up, north]` (US-27 « position actuelle »).
+    pub(super) fn trail_feet(&self) -> [f64; 3] {
+        self.trail.feet
     }
 
     /// The mode the Trail returns to.

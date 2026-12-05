@@ -41,6 +41,9 @@ use crate::trails::{self, TrailAction};
 
 #[path = "app_account.rs"]
 mod app_account;
+// « Découvrir » (US-27): routes on the trail graph, the left panel.
+#[path = "app_discover.rs"]
+mod app_discover;
 #[path = "app_lighting.rs"]
 mod app_lighting;
 #[path = "app_map.rs"]
@@ -65,6 +68,7 @@ mod app_trail;
 mod app_trails;
 #[path = "app_vegetation.rs"]
 mod app_vegetation;
+use app_discover::DiscoverState;
 use app_map::MapState;
 use app_multiplayer::MpState;
 use app_photos::PhotoState;
@@ -155,6 +159,8 @@ struct App {
     trail: TrailModeState,
     /// « Multijoueur simple »: the channel, the other players (US-24).
     mp: MpState,
+    /// « Découvrir »: routes from a start, filters, sort (US-27).
+    discover: DiscoverState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -253,6 +259,7 @@ async fn boot() -> Result<(), String> {
         crate::vegetation::wire(&document);
         crate::trail_mode::wire(&document);
         crate::multiplayer::wire(&document);
+        crate::discover::wire(&document);
         account::wire(&document);
         crate::profil::wire(&document);
         if let Err(err) = storage {
@@ -306,6 +313,7 @@ async fn boot() -> Result<(), String> {
         vegetation: VegetationState::new(),
         trail: TrailModeState::new(),
         mp: MpState::new(),
+        discover: DiscoverState::new(),
     };
     start_loop(app);
     app_map::show_help_first_visit();
@@ -535,6 +543,7 @@ fn listen(state: &Rc<RefCell<App>>) {
             trails::push(TrailAction::CloseCard);
             refuges::push(RefugeAction::CloseCard);
             crate::multiplayer::push(crate::multiplayer::MpAction::ClosePanel);
+            crate::discover::push(crate::discover::DiscoverAction::Close);
             return;
         }
         // With a photo open, left and right browse the photos instead of
@@ -895,6 +904,7 @@ impl App {
         self.trails_frame(view_proj);
         self.refuges_frame(view_proj);
         self.multiplayer_frame(view_proj);
+        self.discover_frame(view_proj);
         self.place_photo_pins(view_proj);
         let ring = self.selection_ring();
         self.ortho_frame(&selected, view_proj, dt);
