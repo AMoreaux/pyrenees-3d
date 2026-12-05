@@ -8,6 +8,9 @@
 //!   technicity, glycogen, drift, Souffle, recovery; the frame step with
 //!   its US-26 hook ([`model::Effort`]) and US-28–31 extension points
 //!   ([`model::Modifiers`]);
+//! * [`session`]: US-26, effort by HR zone (J / K, Maj), pause, session
+//!   accumulator, bilan and breadcrumb;
+//! * [`compare`]: US-26, the run against a real track of the same segment;
 //! * [`estimate`]: moving time at the middle of Z2 over segments;
 //! * [`profile`]: fields, validation, « Estimer », local copy, Supabase row;
 //! * [`storage`]: local or server, consent, migration at sign-in, revoke;
@@ -15,9 +18,12 @@
 //!
 //! Nothing here is ever broadcast by the multiplayer (US-24).
 
+pub mod compare;
 pub mod estimate;
 pub mod model;
 pub mod params;
 pub mod profile;
+pub mod realiste_ui;
+pub mod session;
 pub mod storage;
 pub mod ui;

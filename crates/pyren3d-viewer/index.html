@@ -134,6 +134,8 @@
     </div>
     <div id="trail-dock" hidden lang="fr" role="region" aria-label="Mode Trail"></div>
     <div id="trail-pill" hidden lang="fr" role="status" aria-live="polite"></div>
+    <div id="realiste-pause" hidden lang="fr" role="status" aria-live="polite"></div>
+    <div id="realiste-card" hidden lang="fr"></div>
     <div id="ground-hud" hidden lang="fr" aria-live="off">
       <div class="ground-hint">Glisser : regarder autour · ZQSD : marcher</div>
       <div class="ground-lines">
@@ -194,7 +196,7 @@
         <p class="help-mode help-carte">Mode <strong>Carte</strong> (par défaut)</p>
         <p class="help-mode help-vol">Mode <strong>Vol libre</strong></p>
         <p class="help-mode help-sol">Mode <strong>Au sol</strong></p>
-        <p class="help-mode help-trail">Mode <strong>Trail</strong> · Rejeu, Course libre ou Réaliste</p>
+        <p class="help-mode help-trail">Mode <strong>Trail</strong> · Rejeu, Course libre ou Réaliste (J / K zone, Maj relance, Espace pause)</p>
         <dl class="help-list help-carte">
           <dt>Glisser</dt><dd>Déplacer la carte</dd>
           <dt>Glisser clic droit · Maj + glisser</dt><dd>Tourner et incliner autour du point saisi (8° à 80° de la verticale)</dd>
@@ -226,7 +228,9 @@
           <dt>← / → · Début</dt><dd>Rejeu : reculer ou avancer de 1 % · revenir au départ</dd>
           <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Course libre : courir (Maj : plus vite, × 1,5)</dd>
           <dt>I</dt><dd>Course libre : accrochage aux sentiers</dd>
-          <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Réaliste : courir à l’allure du modèle (profil coureur, effort zone 2)</dd>
+          <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Réaliste : courir à l’allure du modèle (profil coureur), à l’effort de la zone choisie</dd>
+          <dt>J / K · Maj</dt><dd>Réaliste : zone de FC −1 / +1 (Z1 à Z5) · relance +1 zone, souffle permettant</dd>
+          <dt>Espace · U</dt><dd>Réaliste : pause (temps physiologique figé) · masquer les jauges</dd>
           <dt>N</dt><dd>Orienter au nord</dd>
         </dl>
         <dl class="help-list help-all">
