@@ -548,6 +548,11 @@ impl Gpu {
         self.trails.set_all(&self.device, segments);
     }
 
+    /// Rewrites the trail segments from instance `first` on (US-23).
+    pub fn update_trails(&self, first: usize, segments: &[TrailSegment]) {
+        self.trails.write_all(&self.queue, first, segments);
+    }
+
     /// Replaces the vegetation instance lists (US-21).
     pub fn set_vegetation_instances(&mut self, instances: &[VegInstance]) {
         self.vegetation

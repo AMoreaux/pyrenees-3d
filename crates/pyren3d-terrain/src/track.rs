@@ -385,11 +385,26 @@ pub fn drape_track(
     sample: impl Fn(f64, f64) -> Option<f32>,
     fallback: f32,
 ) -> DrapedTrack {
+    drape_track_with_levels(parts, |x, y| sample(x, y).map(|h| (h, 0)), fallback).0
+}
+
+/// [`drape_track`] with, per draped point, the quadtree level of the height
+/// tile it was sampled from (`sample` returns height and level, like
+/// `ground_height_and_level`). A point the heightmap could not answer gets
+/// level 0. The incremental re-drape (US-23) starts from these levels.
+pub fn drape_track_with_levels(
+    parts: &[Vec<(f64, f64)>],
+    sample: impl Fn(f64, f64) -> Option<(f32, u32)>,
+    fallback: f32,
+) -> (DrapedTrack, Vec<Vec<u32>>) {
     let mut draped = Vec::with_capacity(parts.len());
+    let mut levels = Vec::with_capacity(parts.len());
     let mut d = 0.0;
     for part in parts {
         let dense = densify(part, DRAPE_SPACING_M);
-        let heights: Vec<Option<f32>> = dense.iter().map(|&(x, y)| sample(x, y)).collect();
+        let samples: Vec<Option<(f32, u32)>> = dense.iter().map(|&(x, y)| sample(x, y)).collect();
+        let heights: Vec<Option<f32>> = samples.iter().map(|s| s.map(|(h, _)| h)).collect();
+        levels.push(samples.iter().map(|s| s.map_or(0, |(_, l)| l)).collect());
         let filled = fill_gaps(&heights, fallback);
         let mut out = Vec::with_capacity(dense.len());
         for (i, (&(x, y), h)) in dense.iter().zip(filled).enumerate() {
@@ -425,11 +440,12 @@ pub fn drape_track(
         stats.max_ele_m = f64::from(fallback);
     }
     let profile = build_profile(&draped, &smoothed_parts, PROFILE_MAX_SAMPLES);
-    DrapedTrack {
+    let track = DrapedTrack {
         parts: draped,
         stats,
         profile,
-    }
+    };
+    (track, levels)
 }
 
 fn fill_gaps(heights: &[Option<f32>], fallback: f32) -> Vec<f32> {

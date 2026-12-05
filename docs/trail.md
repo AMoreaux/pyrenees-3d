@@ -18,7 +18,7 @@ Desktop only (decision 27): no touch, no mobile layout.
 | Snapping to the trails | `trail_mode/snap.rs` |
 | Replay timeline, stops, gaps, Catmull-Rom, heading, playback | `trail_mode/replay.rs` |
 | Animation weights, clip rate, posture rules | `trail_mode/anim.rs` |
-| GLB reader, skeleton, blending, foot IK, colour zones | `trail_mode/glb.rs`, `trail_mode/skeleton.rs` |
+| GLB reader (with the outfit's vertex colours), skeleton, blending, foot IK | `trail_mode/glb.rs`, `trail_mode/skeleton.rs` |
 | Chase camera | `trail_mode/camera.rs` |
 | Keys, layout, texts, settings, replay sun | `trail_mode/keys.rs`, `hud.rs`, `daylight.rs` |
 | Frame loop: enter / leave, sub-modes, dock, info | `crates/pyren3d-viewer/src/app_trail.rs` |
@@ -200,17 +200,24 @@ so even at 64× the runner stays at the chosen distance.
 
 ## Runner model and animation
 
-- **Asset:** `crates/pyren3d-viewer/assets/runner.glb` (396 KB), fetched at
+- **Asset:** `crates/pyren3d-viewer/assets/runner.glb` (427 KB), fetched at
   the first entry, parsed by `trail_mode::glb` (a small GLB reader, no glTF
   crate), skinned on the GPU: 25 joint matrices in a 2 KB uniform buffer
   (WebGL2, no storage buffer in the vertex stage).
-- **Mesh:** LOD0 7 000 triangles (4 163 vertices), LOD1 2 500 triangles for
-  the shadow; 4 influences per vertex; one material.
-- **Colours:** no texture in the source, so one neutral material with colour
-  zones from the joint weights: torso, collar bones and upper arms make the
-  tee-shirt (track colour in Rejeu, `#FF7A3D` in Course libre); pelvis and
-  thighs the dark shorts; forearms, hands, calves and head the skin; feet the
-  white shoes; the top of the head the dark cap.
+- **Mesh:** LOD0 7 136 triangles (4 254 vertices, of which the cap 136
+  triangles), LOD1 2 536 triangles for the shadow; 4 influences per vertex;
+  one material.
+- **Trail outfit (US-23):** no texture in the source, so the colours are
+  vertex colours (`COLOR_0`, linear RGB in bytes) baked by the build script,
+  where the palette is authored: skin `#C99A7A`; shorts `#2B3440` (pelvis,
+  and thighs above mid-thigh, 0.70 m in the bind pose); shoes `#E6E9EE` with
+  a `#22C7E0` sole (feet and balls, the sole under 3 cm); a cap `#1E2630`.
+  The cap is geometry added by the script (a half-ellipsoid fitted over the
+  skull and a front brim, 91 vertices on LOD0, 31 on LOD1), skinned to the
+  `Head` joint with weight 1. The alpha of `COLOR_0` is the tee-shirt mask
+  (torso, collar bones and upper arms): there the shader uses the tee-shirt
+  colour, the track colour in Rejeu, `#FF7A3D` in Course libre. Still a
+  CC0 derivative of the Quaternius mesh, with no other asset.
 - **Clips (in place, 30 fps):** `Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`
   and `Climb_Loop`, the steep climb derived from the walk by the build
   script. Each clip carries its ground speed (`extras.speed_mps`: walk
@@ -310,15 +317,18 @@ covers 5.9 m/s), drops the 40 finger joints (their weights go to the hand:
 25 joints left, under the 48 of the budget), the scale channels and the
 constant translation channels, removes the texture coordinates, joins the two
 primitives under one material, welds and simplifies with meshoptimizer to
-LOD0 (7 000) and LOD1 (2 500), and writes each clip's ground speed. The
-native test `trail_mode::skeleton::tests::asset_fits_the_budget` checks the
-result (≤ 48 joints, ≤ 8 000 triangles, the four clips, < 1.5 MB).
+LOD0 (7 000) and LOD1 (2 500), writes each clip's ground speed, then adds
+the cap and bakes the outfit colours (US-23, above). The build is
+deterministic: the same source gives the same bytes. The native tests
+`trail_mode::skeleton::tests::asset_fits_the_budget` (≤ 48 joints,
+≤ 8 000 triangles, the four clips, < 1.5 MB) and
+`the_trail_outfit_is_baked_in_the_vertex_colours` check the result.
 
 ## Deviations from the spec
 
 - **Textures.** The source has no texture, so there is no KTX2 albedo,
-  normal or ORM map and no alpha tee-shirt mask: one material with colour
-  zones chosen by joint weights (above). GPU memory is about 0.6 MB.
+  normal or ORM map: one material with the outfit in vertex colours, whose
+  alpha is the tee-shirt mask (above). GPU memory is about 0.6 MB.
 - **Steep-climb clip.** The pack has none: `Climb_Loop` is derived from
   `Walk_Loop` in the build script (lean, lower pelvis, shorter steps).
 - **Jog stride.** The pack's jog is a fast run (5.9 m/s); its swings are cut

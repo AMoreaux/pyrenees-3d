@@ -28,15 +28,15 @@ use pyren3d_terrain::trail_mode::keys::{SubMode, TrailKey, UNAVAILABLE_MESSAGE};
 use pyren3d_terrain::trail_mode::replay::{
     cumulative, step_multiplier, PartTimes, Playback, ReplayEvent, Timeline,
 };
-use pyren3d_terrain::trail_mode::skeleton::{vertex_zones, Rig};
+use pyren3d_terrain::trail_mode::skeleton::Rig;
 use pyren3d_terrain::trail_mode::snap::{SnapIndex, SnapStatus, Snapper};
 use pyren3d_terrain::trail_mode::spec::*;
 use pyren3d_terrain::trail_mode::speed::{
     find_start, free_step, wrap_deg, Blocked, FreeRunner, RunKeys, Terrain, GLACIER_MESSAGE,
 };
 use pyren3d_terrain::{
-    ground_height, hex_to_linear_rgba, AreaBounds, CameraMode, OsmAreas, QuadtreeLayout, TileId,
-    EYE_HEIGHT_M, GROUND_FOV_DEG,
+    ground_height, hex_to_linear_rgba, AreaBounds, CameraMode, DrapedPoint, OsmAreas,
+    QuadtreeLayout, TileId, EYE_HEIGHT_M, GROUND_FOV_DEG,
 };
 
 use super::{now_ms, App, Camera, FLIGHT_FOV_DEG};
@@ -219,6 +219,31 @@ impl TrailModeState {
             drawn: Vec::new(),
             prefs,
         }
+    }
+
+    /// After a re-drape of part `part` of track `track_id` over the point
+    /// indices `changed` (US-23): when it is the replayed track, the metre
+    /// samples there take the new heights. The playhead, direction and speed
+    /// are not touched. Returns whether the timeline changed.
+    pub(super) fn refresh_track_heights(
+        &mut self,
+        track_id: &str,
+        parts: &[Vec<DrapedPoint>],
+        part: usize,
+        changed: std::ops::RangeInclusive<usize>,
+    ) -> bool {
+        let Some((id, _, timeline)) = self.timeline.as_mut() else {
+            return false;
+        };
+        let Some(points) = parts.get(part).filter(|p| !p.is_empty()) else {
+            return false;
+        };
+        if id != track_id {
+            return false;
+        }
+        // The timeline leaves out empty parts.
+        let index = parts[..part].iter().filter(|p| !p.is_empty()).count();
+        timeline.refresh_heights(index, points, changed) > 0
     }
 
     fn save(&mut self) {
@@ -953,8 +978,8 @@ impl App {
                 let lod0 = mesh("Mannequin").or(glb.meshes.first());
                 let lod1 = mesh("Mannequin_LOD1").or(lod0);
                 if let (Some(lod0), Some(lod1)) = (lod0, lod1) {
-                    let v0 = runner_gpu::vertices(lod0, &vertex_zones(lod0, &rig.names));
-                    let v1 = runner_gpu::vertices(lod1, &vertex_zones(lod1, &rig.names));
+                    let v0 = runner_gpu::vertices(lod0);
+                    let v1 = runner_gpu::vertices(lod1);
                     self.gpu
                         .upload_runner((&v0, &lod0.indices), (&v1, &lod1.indices));
                 }

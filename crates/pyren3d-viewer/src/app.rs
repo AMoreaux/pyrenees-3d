@@ -20,10 +20,10 @@ use pyren3d_terrain::{
     clamp_ground_pitch, decode_u16_le, ease_in_out, ground_height, ground_hud_lines, is_walk_key,
     key_closes_card, key_zoom_amount, mode_command, occluded_by_ridge, peaks_from_geojson,
     slope_at, walk_step, AreaBounds, CameraMode, EyeFollower, GotoFlight, LabelInput, LabelLayout,
-    ModeCommand, Peak, QuadtreeLayout, Tier, TileId, TileIndex, WalkKeys, DEFAULT_FACING_LAT,
-    DEFAULT_FACING_LON, DEFAULT_LANDING_LAT, DEFAULT_LANDING_LON, ENCODING_U16_DECIMETERS,
-    EYE_HEIGHT_M, FLIGHT_LIFT_M, FLIGHT_RETURN_PITCH_DEG, FORMAT_NAME, FORMAT_VERSION,
-    GROUND_FOV_DEG,
+    ModeCommand, Peak, QuadtreeLayout, Tier, TileChange, TileId, TileIndex, WalkKeys,
+    DEFAULT_FACING_LAT, DEFAULT_FACING_LON, DEFAULT_LANDING_LAT, DEFAULT_LANDING_LON,
+    ENCODING_U16_DECIMETERS, EYE_HEIGHT_M, FLIGHT_LIFT_M, FLIGHT_RETURN_PITCH_DEG, FORMAT_NAME,
+    FORMAT_VERSION, GROUND_FOV_DEG,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -49,6 +49,8 @@ mod app_map;
 mod app_ortho;
 #[path = "app_photos.rs"]
 mod app_photos;
+#[path = "app_redrape.rs"]
+mod app_redrape;
 #[path = "app_refuges.rs"]
 mod app_refuges;
 #[path = "app_relief.rs"]
@@ -63,6 +65,7 @@ mod app_trails;
 mod app_vegetation;
 use app_map::MapState;
 use app_photos::PhotoState;
+use app_redrape::RedrapeCounters;
 use app_refuges::RefugeState;
 use app_relief::ReliefState;
 use app_tracks::TrackState;
@@ -131,6 +134,10 @@ struct App {
     photo_state: PhotoState,
     /// « Détail du relief » and the fine MDT05 tiles (US-15).
     relief: ReliefState,
+    /// Height tiles loaded or dropped since the last re-drape pass (US-23).
+    tile_changes: Vec<TileChange>,
+    /// Counters of the incremental re-drape, for the debug hook (US-23).
+    redrape: RedrapeCounters,
     /// Card of the view restored after a magic link, waiting for its item.
     restore: Option<app_account::PendingRestore>,
     /// Map gestures, inertia, compass (US-16).
@@ -283,6 +290,8 @@ async fn boot() -> Result<(), String> {
         track_state: TrackState::new(),
         photo_state: PhotoState::new(),
         relief: relief_state,
+        tile_changes: Vec::new(),
+        redrape: RedrapeCounters::default(),
         restore: None,
         map: MapState::new(),
         trail_state: TrailState::new(),
@@ -851,6 +860,7 @@ impl App {
             overlay::sync_card(&self.peaks, id);
         }
         self.photos_frame(inv_view_proj);
+        self.redrape_frame();
         self.tracks_frame();
         self.account_frame();
         let hover = overlay::hover();

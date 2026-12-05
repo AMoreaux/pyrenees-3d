@@ -28,7 +28,17 @@
 //      primitives under one material, welds and simplifies with meshoptimizer
 //      to LOD0 (≤ 7 000 triangles) and LOD1 (≈ 2 500, for the shadow);
 //   4. stores each clip's ground speed (m/s, measured on the planted foot)
-//      in the animation extras (`speed_mps`), for the clip rate v / v_clip.
+//      in the animation extras (`speed_mps`), for the clip rate v / v_clip;
+//   5. dresses it for the trail (US-23), still a CC0 derivative with no new
+//      asset: a cap is added (a half-ellipsoid fitted over the skull and a
+//      brim, generated here and skinned rigidly to `Head`, weight 1), and
+//      every vertex of both LODs gets a COLOR_0 (linear RGB, u8): the
+//      outfit colours below. Its alpha is the tee-shirt mask: 1 where the
+//      viewer replaces the colour by the tee-shirt's (track colour in Rejeu,
+//      #FF7A3D in Course libre), 0 elsewhere. Regions come from the joint
+//      weights and the bind-pose height: tee-shirt = spine, clavicles and
+//      upper arms; shorts = pelvis, and thighs above SHORTS_CUT_Y; shoes =
+//      feet and balls, the sole below SOLE_Y; skin elsewhere.
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -279,6 +289,157 @@ for (const anim of root.listAnimations()) {
   anim.setExtras({ speed_mps: Math.round(speed * 100) / 100, duration_s: Math.round(duration * 1000) / 1000 });
   console.log(`clip ${anim.getName()}: ${duration.toFixed(3)} s, ${anim.listChannels().length} channels, ground speed ${speed.toFixed(2)} m/s`);
 }
+// --- 5. trail outfit (US-23) -------------------------------------------------
+// sRGB colours of the outfit; COLOR_0 stores them linear (glTF).
+const OUTFIT = {
+  skin: '#C99A7A',
+  tee: '#FFFFFF', // replaced by the tee-shirt colour in the viewer (alpha 1)
+  shorts: '#2B3440', // dark navy charcoal
+  shoe: '#E6E9EE', // light grey upper
+  sole: '#22C7E0', // bright accent sole
+  cap: '#1E2630', // dark cap and brim
+};
+// Thighs above this bind height (m) are in the shorts: about mid-thigh
+// (hips 0.93 m, knees 0.53 m).
+const SHORTS_CUT_Y = 0.70;
+// Shoe vertices below this height (m) are the sole.
+const SOLE_Y = 0.03;
+// Cap: depth of the crown it covers below the top of the head, gap over the
+// skull, brim reach in front and its droop (m); segments around and rings
+// up per LOD.
+const CAP_DEPTH = 0.095;
+const CAP_GAP = 0.006;
+const BRIM_REACH = 0.07;
+const BRIM_DROOP = 0.015;
+const CAP_DETAIL = { [mesh.getName()]: [16, 4, 12], [lodMesh.getName()]: [8, 2, 6] };
+
+const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const rgba = (hex, alpha) => {
+  const v = [1, 3, 5].map((i) => Math.round(srgbToLinear(parseInt(hex.slice(i, i + 2), 16) / 255) * 255));
+  return [...v, alpha];
+};
+const jointNames = skin.listJoints().map((j) => j.getName());
+const headIndex = jointNames.indexOf('Head');
+if (headIndex < 0) throw new Error('no Head joint');
+const groupOf = (name) => {
+  if (/^(spine|clavicle|upperarm)/.test(name)) return 'tee';
+  if (name === 'pelvis' || name.startsWith('thigh')) return 'shorts';
+  if (name.startsWith('foot') || name.startsWith('ball')) return 'shoe';
+  return 'skin';
+};
+
+// Adds the cap to a primitive (vertices skinned to Head, weight 1).
+function addCap(prim, [around, rings, brimSegs]) {
+  const P = prim.getAttribute('POSITION');
+  const J = prim.getAttribute('JOINTS_0');
+  const W = prim.getAttribute('WEIGHTS_0');
+  const n = P.getCount();
+  const onHead = [];
+  let top = -Infinity;
+  for (let v = 0; v < n; v++) {
+    const j = J.getElement(v, []); const w = W.getElement(v, []);
+    if ([0, 1, 2, 3].some((k) => j[k] === headIndex && w[k] > 0.5)) {
+      const p = P.getElement(v, []);
+      onHead.push(p);
+      top = Math.max(top, p[1]);
+    }
+  }
+  const y0 = top - CAP_DEPTH;
+  const crown = onHead.filter((p) => p[1] >= y0);
+  const lo = [0, 2].map((k) => Math.min(...crown.map((p) => p[k])));
+  const hi = [0, 2].map((k) => Math.max(...crown.map((p) => p[k])));
+  const cx = (lo[0] + hi[0]) / 2; const cz = (lo[1] + hi[1]) / 2;
+  let r = [(hi[0] - lo[0]) / 2, top - y0, (hi[1] - lo[1]) / 2];
+  // Grow the ellipsoid until it holds every crown vertex, plus the gap.
+  const e = Math.max(...crown.map((p) => ((p[0] - cx) / r[0]) ** 2 + ((p[1] - y0) / r[1]) ** 2 + ((p[2] - cz) / r[2]) ** 2));
+  r = r.map((v) => v * Math.sqrt(Math.max(e, 1)) + CAP_GAP);
+  const pos = []; const nor = []; const idx = [];
+  const push = (p, q) => { const l = Math.hypot(...q) || 1; pos.push(p); nor.push(q.map((c) => c / l)); return n + pos.length - 1; };
+  // Dome: rings from the band up, a pole at the top. phi 0 is +X, pi/2 is
+  // the front (+Z).
+  const ring = [];
+  for (let i = 0; i < rings; i++) {
+    const th = (i / rings) * (Math.PI / 2);
+    const row = [];
+    for (let k = 0; k < around; k++) {
+      const ph = (k / around) * 2 * Math.PI;
+      const u = [Math.cos(th) * Math.cos(ph), Math.sin(th), Math.cos(th) * Math.sin(ph)];
+      row.push(push([cx + r[0] * u[0], y0 + r[1] * u[1], cz + r[2] * u[2]], [u[0] / r[0], u[1] / r[1], u[2] / r[2]]));
+    }
+    ring.push(row);
+  }
+  const pole = push([cx, y0 + r[1], cz], [0, 1, 0]);
+  for (let i = 0; i < rings; i++) {
+    for (let k = 0; k < around; k++) {
+      const k1 = (k + 1) % around;
+      if (i + 1 < rings) {
+        const [a, b, c, d] = [ring[i][k], ring[i][k1], ring[i + 1][k1], ring[i + 1][k]];
+        idx.push(a, c, b, a, d, c);
+      } else {
+        idx.push(ring[i][k], pole, ring[i][k1]);
+      }
+    }
+  }
+  // Brim: from the band outwards over the front half, widest ahead.
+  for (let k = 0; k <= brimSegs; k++) {
+    const ph = (k / brimSegs) * Math.PI;
+    const reach = BRIM_REACH * Math.sin(ph);
+    const [ux, uz] = [Math.cos(ph), Math.sin(ph)];
+    const inner = [cx + r[0] * ux, y0, cz + r[2] * uz];
+    const outer = [inner[0] + reach * ux, y0 - BRIM_DROOP * Math.sin(ph), inner[2] + reach * uz];
+    const a = push(inner, [0, 1, 0]);
+    const b = push(outer, [0, 1, 0]);
+    if (k > 0) idx.push(a - 2, a, b - 2, b - 2, a, b);
+  }
+  const append = (acc, values, Typed) => {
+    const old = acc.getArray();
+    const out = new Typed(old.length + values.length);
+    out.set(old); out.set(values, old.length);
+    acc.setArray(out);
+  };
+  const m = pos.length;
+  append(P, pos.flat(), Float32Array);
+  append(prim.getAttribute('NORMAL'), nor.flat(), Float32Array);
+  append(J, Array.from({ length: m }, () => [headIndex, 0, 0, 0]).flat(), J.getArray().constructor);
+  append(W, Array.from({ length: m }, () => [1, 0, 0, 0]).flat(), W.getArray().constructor);
+  const I = prim.getIndices();
+  const total = n + m;
+  const Typed = total > 65535 ? Uint32Array : I.getArray().constructor;
+  append(I, idx, Typed);
+  return n;
+}
+
+for (const m of [mesh, lodMesh]) {
+  const prim = m.listPrimitives()[0];
+  const bodyCount = addCap(prim, CAP_DETAIL[m.getName()]);
+  const P = prim.getAttribute('POSITION');
+  const J = prim.getAttribute('JOINTS_0');
+  const W = prim.getAttribute('WEIGHTS_0');
+  const colors = new Uint8Array(P.getCount() * 4);
+  for (let v = 0; v < P.getCount(); v++) {
+    let c;
+    if (v >= bodyCount) {
+      c = rgba(OUTFIT.cap, 0);
+    } else {
+      const j = J.getElement(v, []); const w = W.getElement(v, []); const p = P.getElement(v, []);
+      const sums = { skin: 0, tee: 0, shorts: 0, shoe: 0 };
+      for (let k = 0; k < 4; k++) sums[groupOf(jointNames[j[k]])] += w[k];
+      // The largest summed weight; ties keep the first in this order.
+      let best = 'skin';
+      for (const g of ['tee', 'shorts', 'shoe']) if (sums[g] > sums[best]) best = g;
+      const thigh = [0, 1, 2, 3].some((k) => w[k] > 0.5 && jointNames[j[k]].startsWith('thigh'));
+      if (best === 'shorts' && thigh && p[1] < SHORTS_CUT_Y) best = 'skin';
+      if (best === 'tee') c = rgba(OUTFIT.tee, 255);
+      else if (best === 'shorts') c = rgba(OUTFIT.shorts, 0);
+      else if (best === 'shoe') c = rgba(p[1] < SOLE_Y ? OUTFIT.sole : OUTFIT.shoe, 0);
+      else c = rgba(OUTFIT.skin, 0);
+    }
+    colors.set(c, v * 4);
+  }
+  prim.setAttribute('COLOR_0', doc.createAccessor(`${m.getName()}_color`).setType('VEC4').setArray(colors).setNormalized(true).setBuffer(root.listBuffers()[0]));
+  console.log(`${m.getName()}: cap ${P.getCount() - bodyCount} vertices, ${prim.getIndices().getCount() / 3} triangles`);
+}
+
 root.getAsset().generator = 'tools/build_runner_glb.mjs (Pyrénées 3D) from Quaternius UAL1_Standard.glb, CC0 1.0';
 root.getAsset().extras = { license: 'CC0 1.0', author: 'Quaternius', source: 'https://quaternius.itch.io/universal-animation-library' };
 await io.write(dst, doc);

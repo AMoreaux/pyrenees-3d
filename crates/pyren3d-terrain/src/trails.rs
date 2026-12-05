@@ -9,7 +9,9 @@
 
 use serde::Deserialize;
 
-use crate::track::{drape_track, hex_to_linear_rgba, RIBBON_LIFT_M};
+use crate::track::{
+    drape_track, drape_track_with_levels, hex_to_linear_rgba, DrapedPoint, RIBBON_LIFT_M,
+};
 use crate::LocalProjection;
 
 /// Credit line of the layer (ODbL 1.0).
@@ -417,6 +419,28 @@ pub fn drape_trail(
         .flatten()
         .map(|p| [p.x as f32, p.h + RIBBON_LIFT_M, p.y as f32])
         .collect()
+}
+
+/// [`drape_trail`] that also returns the draped points (heights before the
+/// lift) and the level of the height tile behind each, for the incremental
+/// re-drape (US-23). The lifted points are the same as `drape_trail`'s.
+pub fn drape_trail_with_levels(
+    projection: &LocalProjection,
+    coords: &[(f64, f64)],
+    sample: impl Fn(f64, f64) -> Option<(f32, u32)>,
+    fallback: f32,
+) -> (Vec<[f32; 3]>, Vec<DrapedPoint>, Vec<u32>) {
+    let local: Vec<(f64, f64)> = coords
+        .iter()
+        .map(|&(lon, lat)| projection.to_local(lon, lat))
+        .collect();
+    let (draped, levels) = drape_track_with_levels(&[local], sample, fallback);
+    let points: Vec<DrapedPoint> = draped.parts.into_iter().flatten().collect();
+    let lifted = points
+        .iter()
+        .map(|p| [p.x as f32, p.h + RIBBON_LIFT_M, p.y as f32])
+        .collect();
+    (lifted, points, levels.into_iter().flatten().collect())
 }
 
 /// One segment of a trail, drawn as an instanced screen-space quad.

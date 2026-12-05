@@ -1,6 +1,6 @@
 //! A small reader of the runner's binary glTF (GLB): nodes, one skin, the
 //! skinned meshes (positions, normals, 4 joints and 4 weights per vertex,
-//! indices) and the animation clips (linear rotation and translation
+//! vertex colours, indices) and the animation clips (linear rotation and translation
 //! tracks). Only what `tools/build_runner_glb.mjs` writes is supported:
 //! no textures, no morph targets, no sparse accessors, no cubic splines.
 
@@ -41,8 +41,15 @@ pub struct GlbMesh {
     /// Indices into the skin's joint list.
     pub joints: Vec<[u8; 4]>,
     pub weights: Vec<[f32; 4]>,
+    /// `COLOR_0`, linear RGBA. The build script bakes the outfit there and
+    /// uses the alpha as the tee-shirt mask (US-23). A primitive without it
+    /// takes [`DEFAULT_VERTEX_COLOR`].
+    pub colors: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
 }
+
+/// Colour of a vertex without `COLOR_0`: the material's grey, no tee-shirt.
+pub const DEFAULT_VERTEX_COLOR: [f32; 4] = [0.8, 0.8, 0.8, 0.0];
 
 impl GlbMesh {
     pub fn triangles(&self) -> usize {
@@ -308,6 +315,23 @@ pub fn parse_glb(bytes: &[u8]) -> Result<Glb, String> {
                 &r.accessor(attr("WEIGHTS_0").ok_or_else(|| err("WEIGHTS_0"))?)?
                     .0,
             ));
+            match attr("COLOR_0") {
+                Some(a) => {
+                    let (data, comps) = r.accessor(a)?;
+                    match comps {
+                        4 => mesh.colors.extend(chunks::<4>(&data)),
+                        3 => mesh.colors.extend(
+                            chunks::<3>(&data)
+                                .into_iter()
+                                .map(|c| [c[0], c[1], c[2], 1.0]),
+                        ),
+                        _ => return Err(err("COLOR_0 type")),
+                    }
+                }
+                None => mesh
+                    .colors
+                    .extend(std::iter::repeat_n(DEFAULT_VERTEX_COLOR, n)),
+            }
             match p["indices"].as_u64() {
                 Some(i) => mesh
                     .indices
@@ -315,7 +339,10 @@ pub fn parse_glb(bytes: &[u8]) -> Result<Glb, String> {
                 None => mesh.indices.extend(base..base + n as u32),
             }
         }
-        if mesh.joints.len() != mesh.positions.len() || mesh.weights.len() != mesh.positions.len() {
+        if mesh.joints.len() != mesh.positions.len()
+            || mesh.weights.len() != mesh.positions.len()
+            || mesh.colors.len() != mesh.positions.len()
+        {
             return Err(err("attribute counts differ"));
         }
         if mesh
