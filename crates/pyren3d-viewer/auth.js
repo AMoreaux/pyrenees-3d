@@ -77,6 +77,11 @@ function sessionInfo(session) {
   };
 }
 
+/** The one supabase-js client once loaded, for multiplayer.js (US-24). */
+export function currentClient() {
+  return client;
+}
+
 /** For the unit tests: use a fake client instead of loading supabase-js. */
 export function useClientForTests(fake) {
   client = fake;

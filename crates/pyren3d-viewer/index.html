@@ -61,8 +61,11 @@
     <link data-trunk rel="css" href="vegetation.css" />
     <link data-trunk rel="css" href="trail.css" />
     <link data-trunk rel="css" href="auth.css" />
+    <link data-trunk rel="css" href="multiplayer.css" />
     <link data-trunk rel="copy-file" href="auth.js" />
     <script type="module" src="auth.js"></script>
+    <link data-trunk rel="copy-file" href="multiplayer.js" />
+    <script type="module" src="multiplayer.js"></script>
     <link data-trunk rel="copy-dir" href="assets" />
   </head>
   <body>
@@ -71,6 +74,7 @@
     <div id="photo-pins"></div>
     <div id="labels"></div>
     <div id="refuge-markers" lang="fr"></div>
+    <div id="mp-markers" lang="fr"></div>
     <div id="summit-search" role="search">
       <input id="summit-query" type="text" role="searchbox" autocomplete="off" spellcheck="false" placeholder="Rechercher un sommet ou un refuge" aria-label="Rechercher un sommet ou un refuge" aria-autocomplete="list" aria-controls="summit-results" aria-expanded="false" />
       <ul id="summit-results" role="listbox" hidden></ul>
@@ -82,6 +86,8 @@
     </div>
     <button type="button" id="traces-toggle" lang="fr" aria-controls="traces-panel" aria-expanded="false" title="Traces et photos (touche T)">Traces · Photos</button>
     <button type="button" id="trails-toggle" lang="fr" aria-pressed="true" title="Afficher ou masquer les sentiers (touche L)">Sentiers</button>
+    <button type="button" id="mp-toggle" lang="fr" aria-controls="mp-panel" aria-expanded="false" title="Joueurs en ligne (touche P)" hidden><span class="mp-pill-dot" aria-hidden="true"></span><span id="mp-toggle-text">En ligne · 0</span><kbd aria-hidden="true">P</kbd></button>
+    <aside id="mp-panel" hidden lang="fr" aria-label="Joueurs en ligne"></aside>
     <div id="trail-tip" role="tooltip" lang="fr" hidden><p class="tt-title"></p><p class="tt-grade" hidden></p></div>
     <aside id="traces-panel" hidden lang="fr" aria-label="Traces et photos"></aside>
     <input type="file" id="photo-input" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple hidden />
@@ -225,6 +231,7 @@
           <dt>1 · 2 · 3</dt><dd>Vol · Au sol · Carte</dd>
           <dt>?</dt><dd>Afficher ou masquer ces commandes</dd>
           <dt>T</dt><dd>Traces et photos</dd>
+          <dt>P</dt><dd>Ouvrir ou fermer la liste des joueurs</dd>
           <dt>L</dt><dd>Afficher ou masquer les sentiers</dd>
           <dt>V</dt><dd>Afficher ou masquer la végétation et les rochers</dd>
           <dt>Échap</dt><dd>Fermer</dd>

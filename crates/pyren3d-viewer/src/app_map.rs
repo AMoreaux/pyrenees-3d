@@ -137,7 +137,7 @@ impl App {
         self.camera.pitch_deg = pose.pitch_deg as f32;
     }
 
-    fn sampler(&self) -> impl Fn(f64, f64) -> Option<f32> + Copy + '_ {
+    pub(super) fn sampler(&self) -> impl Fn(f64, f64) -> Option<f32> + Copy + '_ {
         move |x, y| ground_height(&self.layout, &self.heights, x, y)
     }
 
@@ -177,7 +177,7 @@ impl App {
 
     /// The map limits on any pose: eye within the margin of the tiles,
     /// clear of the ground, tilt within the limits and the grazing cap.
-    fn map_limits(&self, pose: &MapPose) -> MapPose {
+    pub(super) fn map_limits(&self, pose: &MapPose) -> MapPose {
         let pose = constrain(&keep_in_extent(pose, &self.bounds), None, self.sampler());
         self.capped(&pose)
     }

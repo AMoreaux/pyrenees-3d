@@ -14,7 +14,8 @@ struct RunnerU {
     model: mat4x4<f32>,
     // Linear RGB of the tee-shirt.
     tee: vec4<f32>,
-    // x fade-in alpha (dithered), y shadow opacity.
+    // x fade-in alpha (dithered), y shadow opacity, z desaturation (other
+    // players paused or without signal, US-24; 0 for the local runner).
     params: vec4<f32>,
     // Ground plane under the runner: xyz normal, w = dot(normal, point).
     plane: vec4<f32>,
@@ -77,7 +78,9 @@ fn fs_runner(in: RunnerOut) -> @location(0) vec4<f32> {
     if (dot(n, view_dir) < 0.0) {
         n = -n;
     }
-    let color = mix(in.color.rgb, runner.tee.rgb, clamp(in.color.a, 0.0, 1.0));
+    var color = mix(in.color.rgb, runner.tee.rgb, clamp(in.color.a, 0.0, 1.0));
+    let luma = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
+    color = mix(color, vec3<f32>(luma), clamp(runner.params.z, 0.0, 1.0));
     let sun = normalize(frame.sun_dir.xyz);
     let ndl = dot(n, sun);
     let wrap = clamp((ndl + 0.3) / 1.3, 0.0, 1.0);

@@ -45,6 +45,8 @@ mod app_account;
 mod app_lighting;
 #[path = "app_map.rs"]
 mod app_map;
+#[path = "app_multiplayer.rs"]
+mod app_multiplayer;
 #[path = "app_ortho.rs"]
 mod app_ortho;
 #[path = "app_photos.rs"]
@@ -64,6 +66,7 @@ mod app_trails;
 #[path = "app_vegetation.rs"]
 mod app_vegetation;
 use app_map::MapState;
+use app_multiplayer::MpState;
 use app_photos::PhotoState;
 use app_redrape::RedrapeCounters;
 use app_refuges::RefugeState;
@@ -150,6 +153,8 @@ struct App {
     vegetation: VegetationState,
     /// The Trail mode: runner, replay, free run, chase camera (US-22).
     trail: TrailModeState,
+    /// « Multijoueur simple »: the channel, the other players (US-24).
+    mp: MpState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -247,6 +252,7 @@ async fn boot() -> Result<(), String> {
         refuges::wire(&document);
         crate::vegetation::wire(&document);
         crate::trail_mode::wire(&document);
+        crate::multiplayer::wire(&document);
         account::wire(&document);
         if let Err(err) = storage {
             tracks::toast_error(
@@ -298,6 +304,7 @@ async fn boot() -> Result<(), String> {
         refuge_state: RefugeState::new(),
         vegetation: VegetationState::new(),
         trail: TrailModeState::new(),
+        mp: MpState::new(),
     };
     start_loop(app);
     app_map::show_help_first_visit();
@@ -367,6 +374,7 @@ fn occlusion_matters(tier: Tier, distance: f32) -> bool {
 fn start_loop(app: App) {
     let state = Rc::new(RefCell::new(app));
     listen(&state);
+    app_multiplayer::install_background(&state);
 
     let frame = Rc::new(RefCell::new(None::<Closure<dyn FnMut(f64)>>));
     let frame_slot = frame.clone();
@@ -421,6 +429,15 @@ fn listen(state: &Rc<RefCell<App>>) {
                 } else {
                     app_map::open_help();
                 }
+            }
+            return;
+        }
+        // US-24: P opens or closes « En ligne », in every mode (Trail too);
+        // Ctrl+P stays Imprimer.
+        if code == "KeyP" {
+            if !event.repeat() && plain {
+                event.prevent_default();
+                crate::multiplayer::push(crate::multiplayer::MpAction::TogglePanel);
             }
             return;
         }
@@ -516,6 +533,7 @@ fn listen(state: &Rc<RefCell<App>>) {
             photos::push(PhotoAction::Escape);
             trails::push(TrailAction::CloseCard);
             refuges::push(RefugeAction::CloseCard);
+            crate::multiplayer::push(crate::multiplayer::MpAction::ClosePanel);
             return;
         }
         // With a photo open, left and right browse the photos instead of
@@ -824,6 +842,7 @@ impl App {
             self.start_summit_flight(id);
         }
         self.nav_frame();
+        self.mp_flight_frame();
         self.advance_summit_flight(dt);
         let changing_mode = self
             .flight
@@ -873,6 +892,7 @@ impl App {
         self.place_track_markers(view_proj);
         self.trails_frame(view_proj);
         self.refuges_frame(view_proj);
+        self.multiplayer_frame(view_proj);
         self.place_photo_pins(view_proj);
         let ring = self.selection_ring();
         self.ortho_frame(&selected, view_proj, dt);

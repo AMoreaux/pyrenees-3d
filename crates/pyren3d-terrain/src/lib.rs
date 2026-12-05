@@ -15,6 +15,7 @@ mod labels;
 mod lod;
 mod map_camera;
 mod mesh;
+pub mod multiplayer;
 mod occlusion;
 mod ortho;
 mod ortho_fr;

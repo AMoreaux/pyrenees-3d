@@ -13,6 +13,7 @@ use pyren3d_terrain::{
 use wgpu::util::DeviceExt;
 
 use crate::ortho_gpu::{self, OrthoFrame, OrthoGpu};
+use crate::others_gpu::{Impostor, ImpostorGpu};
 use crate::runner_gpu::{RunnerGpu, RunnerUniform, RunnerVertex};
 use crate::shadow::{self, ShadowMap, ShadowQuality};
 use crate::trails_gpu::TrailsGpu;
@@ -111,8 +112,10 @@ pub struct Gpu {
     pub vegetation: VegetationGpu,
     /// `veg` of the frame uniforms, set by the vegetation layer.
     pub understory: [f32; 4],
-    /// The Trail runner (US-22).
+    /// The Trail runner (US-22), and the meshes of other players (US-24).
     pub runner: RunnerGpu,
+    /// Other players far away: impostors (US-24).
+    pub others: ImpostorGpu,
 }
 
 pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
@@ -386,6 +389,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
     let trails = TrailsGpu::new(&device, &pipeline_layout, view_format, &terrain_wgsl);
     let vegetation = VegetationGpu::new(&device, &bind_layout, view_format, &terrain_wgsl);
     let runner = RunnerGpu::new(&device, &bind_layout, view_format, &terrain_wgsl);
+    let others = ImpostorGpu::new(&device, &bind_layout, view_format, &terrain_wgsl);
     let (azimuth, elevation) = SunPreset::ApresMidi.sun();
     let lighting = light_for(azimuth, elevation, SunPreset::ApresMidi.palette());
     Ok(Gpu {
@@ -413,6 +417,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         vegetation,
         understory: [0.0; 4],
         runner,
+        others,
     })
 }
 
@@ -578,6 +583,16 @@ impl Gpu {
         self.runner.write(&self.queue, uniform);
     }
 
+    /// Another player's pose in mesh slot `slot` (US-24).
+    pub fn write_other_runner(&self, slot: usize, uniform: &RunnerUniform) {
+        self.runner.write_other(&self.queue, slot, uniform);
+    }
+
+    /// This frame's impostors of other players (US-24).
+    pub fn set_impostors(&mut self, impostors: &[Impostor]) {
+        self.others.set(&self.queue, impostors);
+    }
+
     /// Replaces the open trail's segments, drawn on top.
     pub fn set_selected_trail(&mut self, segments: &[TrailSegment]) {
         self.trails.set_selected(&self.device, segments);
@@ -725,6 +740,7 @@ impl Gpu {
             }
             self.vegetation.draw(&mut pass);
             self.runner.draw(&mut pass);
+            self.others.draw(&mut pass);
             self.trails.draw(&mut pass);
             if let Some(ribbons) = &self.ribbons {
                 pass.set_pipeline(&self.track);

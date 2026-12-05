@@ -98,5 +98,64 @@ pas appliquée (elles restent dans la copie IndexedDB).
   dossier `<uid>/…`. L’application charge l’album au démarrage, même sans
   session, via le client supabase-js et la clé publishable (téléchargement
   Storage ou URL publique `/storage/v1/object/public/photos/…`).
-- Realtime n’est pas utilisé ; aucune autre table, fonction ni tâche planifiée
-  n’est à créer pour cette story.
+- Aucune autre table, fonction ni tâche planifiée n’est à créer pour cette
+  story. Realtime n’est utilisé que par le multijoueur (US-24, section 8).
+
+## 8. Multijoueur (US-24) : Realtime, canal privé `monde-maladeta`
+
+Le multijoueur n’écrit rien en base : un seul canal Realtime privé,
+`monde-maladeta`. Presence porte la connexion et le prénom des comptes
+(`{ v: 1, prenom, t0 }`, clé = `sub` du JWT) ; Broadcast, événement `p`, porte
+les positions (paquet compact, sans nom, sans couleur, sans hauteur). Le client
+réutilise le client supabase-js de `auth.js` : le socket porte le JWT de la
+session (rôle `authenticated`), ou, pour un visiteur, la **clé publishable,
+qui correspond au rôle `anon`**.
+
+Prénom affiché pour un compte : `user_metadata.first_name` (ou `prenom`,
+`given_name`), sinon le premier mot de `name` / `full_name`, sinon la première
+partie de l’adresse e-mail avant `@` (coupée à `.`, `_`, `-`, `+` ou un
+chiffre), avec une majuscule : `antoine.moreaux@…` donne « Antoine ».
+Renseigner `first_name` dans les métadonnées de l’utilisateur (Authentication →
+Users) pour un autre prénom. Un visiteur s’affiche toujours « Visiteur ».
+
+À faire une fois, par le propriétaire :
+
+1. **Appliquer la migration**
+   `supabase/migrations/20261205100000_realtime_multiplayer.sql`, dans
+   **SQL Editor** (coller le fichier, Run) ou avec `supabase db push`. Elle ne
+   crée que quatre politiques RLS sur `realtime.messages`, limitées au sujet
+   `monde-maladeta` (`realtime.topic()`) :
+   - `authenticated` : recevoir (`select`) et émettre (`insert`) Broadcast et
+     Presence ;
+   - `anon` : recevoir Broadcast et Presence, émettre **Broadcast seulement**
+     (un visiteur ne peut pas écrire dans Presence, donc pas de prénom).
+
+   RLS est déjà active sur `realtime.messages` : la migration ne l’active pas
+   (cette commande échouerait, `42501 must be owner`). Elle peut être rejouée
+   (`drop policy if exists` avant chaque `create policy`).
+2. **Realtime → Settings : désactiver « Allow public access »**, pour que seuls
+   les canaux privés soient acceptés et que les politiques ci-dessus
+   s’appliquent à tout le monde.
+
+Les politiques sont évaluées **à la connexion au canal et au renouvellement du
+JWT**, pas à chaque message : après un changement de politique, recharger les
+onglets ouverts. Tant que la migration n’est pas appliquée (ou si l’accès
+public reste activé avec un canal privé refusé), le panneau « En ligne »
+affiche « Canal indisponible » et le reste de l’application fonctionne.
+
+Plan Free (décision PO) : le client régule lui-même son débit
+(`f × n × (n + 1) ≤ 80` événements/s, 5 Hz jusqu’à 3 joueurs, 1 Hz à 7 et 8,
+8 émetteurs au plus, repli d’un cran pendant 60 s après une déconnexion
+`tenant_events`). Les positions ne partent que pendant le
+mouvement : après 1 s d’immobilité, une dernière position, puis plus rien
+(aucun battement de position). Un compte immobile reste présent par un
+battement Presence (`track` du même `{ v: 1, prenom, t0 }`) toutes les 20 s,
+2 au plus par 30 s ; un visiteur, qui ne peut pas écrire dans Presence, envoie
+un petit paquet de présence sans position toutes les 20 s, et n’est affiché
+« Signal perdu » qu’après 45 s sans aucun paquet (retiré à 60 s). Suivre le quota mensuel (2 millions de messages) dans
+Usage.
+
+**Développement uniquement** : `?mp=local` dans l’adresse remplace Supabase
+par un `BroadcastChannel` entre les onglets du même navigateur (Presence et
+Broadcast émulés ; `&mp_as=Julien` simule un compte, sinon un visiteur). Ce
+mode n’est jamais actif sans ce paramètre et ne contacte pas Supabase.
