@@ -18,7 +18,8 @@ use crate::CameraMode;
 /// Distance factor of a camera mode: Au sol 1.0, Vol 0.8, Carte 0.7.
 pub fn mode_factor(mode: CameraMode) -> f32 {
     match mode {
-        CameraMode::Ground => FACTOR_GROUND,
+        // The Trail camera stays within 15 m of the runner, on the ground.
+        CameraMode::Ground | CameraMode::Trail => FACTOR_GROUND,
         CameraMode::Flight => FACTOR_FLIGHT,
         CameraMode::Map => FACTOR_MAP,
     }

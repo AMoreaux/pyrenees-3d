@@ -119,8 +119,17 @@ Procedural trees (pin à crochets, sapin, hêtre, pin sylvestre, snags), blocks,
 
 - Switch « Végétation et rochers » with Densité Léger / Moyen / Complet in the « Habillage » panel, on and Complet by default, stored in `localStorage` (`pyrenees3d.vegetation`, `pyrenees3d.vegetation.densite`). Key **V** (`KeyV`, every mode; not with Ctrl/Alt/Meta nor in a text field).
 - LOD: trees full to 80 m, simplified to 250 m, impostors to 1 500 m (3 000 m when the frame budget holds); Vol × 0.8, Carte × 0.7; dithered fades with hysteresis; nothing at all from 1 500 m above ground. At most 32 draw calls and 45 000 instances; an automatic regulator simplifies (never switches off) when frames get slow.
-- OSM water, glacier, scree, rock, forest and road outlines: `assets/osm-areas.geojson`, loaded with the trails under the same ODbL credit and kept for US-22. Built by `/workspace/us21/extract_osm_areas.py` (outside the repo, see the doc).
+- OSM water, glacier, scree, rock, forest and road outlines: `assets/osm-areas.geojson`, loaded with the trails under the same ODbL credit and kept for US-22. Built by `tools/extract_osm_areas.py` (see the doc).
 - Dev hooks: `window.pyren3dVegetationInfo()`, `window.pyren3dSetVegetation(on, densite?)`.
+
+## Mode Trail (US-22)
+
+A runner on the relief, in third person. **R** (`KeyR`) enters from Carte, Vol or Au sol and goes back; the mode pill has a fourth segment « Trail » and **G** cycles Carte → Vol → Au sol → Trail. Details in [`docs/trail.md`](docs/trail.md).
+
+- **Rejeu** replays a visible track at its recorded pace (Space, J / K for 0.5× to 64×, ← / → by 1 %, Home), or at Tobler × 2 when it has no timestamps (« Allure estimée »); stops over 60 s are played in 2 s from 2×; the sun follows the track's time within daylight. « Rejouer » ▶ on the track rows and card opens it.
+- **Course libre**: ZQSD / WASD or arrows relative to the camera, Shift to run; Tobler × 2 (2.8 m/s on the flat, Shift × 1.5 up to 5 m/s), refused beyond 50° up or down, stopped by lakes and the map edge, × 0.7 on glaciers; snapping to the OSM trails within 8 m (**I**). Au sol is unchanged.
+- Chase camera (drag to orbit, wheel or + / − for 3 to 15 m), trees fading around the runner, a dock above the mode pill, settings in `localStorage` (`pyrenees3d.trail`). Dev hooks: `window.pyren3dTrailInfo()`, `window.pyren3dTrailSet({...})`.
+- Runner: « Universal Animation Library » by Quaternius (CC0 1.0), trimmed to `assets/runner.glb` (7 000 triangles, 25 joints, 4 clips, 396 KB) by `tools/build_runner_glb.mjs`. Credits in [`crates/pyren3d-viewer/assets/CREDITS.md`](crates/pyren3d-viewer/assets/CREDITS.md).
 
 ## Run the viewer
 

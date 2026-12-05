@@ -69,6 +69,9 @@ pub(super) struct TrackState {
     pub ribbons_dirty: bool,
     pub ui_dirty: bool,
     pub view_proj: Mat4,
+    /// Trail replay (US-22): the active track and the runner's distance;
+    /// the part ahead is drawn at 50 %.
+    pub trail_split: Option<(String, f64)>,
 }
 
 impl TrackState {
@@ -82,6 +85,7 @@ impl TrackState {
             ribbons_dirty: true,
             ui_dirty: true,
             view_proj: Mat4::IDENTITY,
+            trail_split: None,
         }
     }
 
@@ -285,7 +289,10 @@ impl App {
         } else {
             self.track_state.panel_open = true;
         }
-        self.frame_tracks(added);
+        // The Trail keeps its camera on the runner (US-22).
+        if self.mode != pyren3d_terrain::CameraMode::Trail {
+            self.frame_tracks(added);
+        }
         self.track_state.dirty();
     }
 
@@ -511,33 +518,78 @@ impl App {
             .iter()
             .filter(|t| t.stored.visible && Some(t.stored.id.as_str()) != selected)
         {
-            let color = hex_to_linear_rgba(&track.stored.color, fade);
-            for part in &track.world {
-                push_ribbon(&mut out, part, WIDTH_REST_PX + 2.0, edge(0.6 * fade));
-                push_ribbon(&mut out, part, WIDTH_REST_PX, color);
+            for (part, alpha) in self.trail_pieces(track) {
+                let fade = fade * alpha;
+                let color = hex_to_linear_rgba(&track.stored.color, fade);
+                push_ribbon(&mut out, &part, WIDTH_REST_PX + 2.0, edge(0.6 * fade));
+                push_ribbon(&mut out, &part, WIDTH_REST_PX, color);
             }
         }
         if let Some(track) = state.selected_track().filter(|t| t.stored.visible) {
             let color = &track.stored.color;
-            for part in &track.world {
+            for (part, alpha) in self.trail_pieces(track) {
+                let part = &part;
                 push_ribbon(
                     &mut out,
                     part,
                     WIDTH_HALO_PX,
-                    hex_to_linear_rgba(color, 0.35),
+                    hex_to_linear_rgba(color, 0.35 * alpha),
                 );
-                push_ribbon(&mut out, part, WIDTH_EDGE_PX, edge(0.7));
+                push_ribbon(&mut out, part, WIDTH_EDGE_PX, edge(0.7 * alpha));
                 push_ribbon(
                     &mut out,
                     part,
                     WIDTH_OUTLINE_PX,
-                    hex_to_linear_rgba(OUTLINE_COLOR, 0.95),
+                    hex_to_linear_rgba(OUTLINE_COLOR, 0.95 * alpha),
                 );
-                let mut tinted = hex_to_linear_rgba(color, 1.0);
+                let mut tinted = hex_to_linear_rgba(color, alpha);
                 for channel in &mut tinted[..3] {
                     *channel += (1.0 - *channel) * SELECTED_TINT;
                 }
                 push_ribbon(&mut out, part, WIDTH_SELECTED_PX, tinted);
+            }
+        }
+        out
+    }
+
+    /// Parts of a track with their opacity: whole at 1, except the Trail's
+    /// active track, cut at the runner, the part ahead at 50 % (US-22).
+    fn trail_pieces(&self, track: &LoadedTrack) -> Vec<(Vec<[f32; 3]>, f32)> {
+        let split = self
+            .track_state
+            .trail_split
+            .as_ref()
+            .filter(|(id, _)| *id == track.stored.id)
+            .map(|(_, d)| *d);
+        let Some(d) = split else {
+            return track.world.iter().map(|p| (p.clone(), 1.0)).collect();
+        };
+        let mut out = Vec::new();
+        for (part, draped) in track.world.iter().zip(&track.draped.parts) {
+            let k = draped.partition_point(|p| p.d <= d);
+            if k == 0 {
+                out.push((part.clone(), 0.5));
+            } else if k >= part.len() {
+                out.push((part.clone(), 1.0));
+            } else {
+                let (a, b) = (draped[k - 1], draped[k]);
+                let u = if b.d > a.d {
+                    ((d - a.d) / (b.d - a.d)) as f32
+                } else {
+                    0.0
+                };
+                let (pa, pb) = (part[k - 1], part[k]);
+                let mid = [
+                    pa[0] + (pb[0] - pa[0]) * u,
+                    pa[1] + (pb[1] - pa[1]) * u,
+                    pa[2] + (pb[2] - pa[2]) * u,
+                ];
+                let mut played = part[..k].to_vec();
+                played.push(mid);
+                let mut ahead = vec![mid];
+                ahead.extend_from_slice(&part[k..]);
+                out.push((played, 1.0));
+                out.push((ahead, 0.5));
             }
         }
         out
@@ -655,7 +707,7 @@ impl App {
         serde_json::Value::Array(list).to_string()
     }
 
-    fn paint_profile_cursor(&self, d: Option<f64>) {
+    pub(super) fn paint_profile_cursor(&self, d: Option<f64>) {
         let Some((track, d)) = self.track_state.selected_track().zip(d) else {
             tracks::paint_profile_cursor(None);
             return;

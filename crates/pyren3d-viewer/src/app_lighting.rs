@@ -21,6 +21,8 @@ struct LightingState {
     /// Lowers the shadow map once « Détail du relief » has nothing left to give.
     governor: FrameGovernor,
     frame_no: u64,
+    /// Instant of the Trail replay sun last applied (decision 25).
+    trail_sun: Option<f64>,
 }
 
 thread_local! {
@@ -29,6 +31,7 @@ thread_local! {
         minute: None,
         governor: FrameGovernor::new(),
         frame_no: 0,
+        trail_sun: None,
     });
 }
 
@@ -39,10 +42,17 @@ impl App {
         let minute = (now / 60_000.0).floor() as i64;
         let lat = self.layout.projection.center_lat_deg;
         let lon = self.layout.projection.center_lon_deg;
+        let trail_sun = self.trail.sun;
         let (changed, mode, slow) = STATE.with(|state| {
             let mut state = state.borrow_mut();
             state.frame_no += 1;
             let mut changed = false;
+            // US-22: the Rejeu lights the scene at the track's time; leaving
+            // it restores the mode chosen in the pill (never changed).
+            if state.trail_sun != trail_sun {
+                state.trail_sun = trail_sun;
+                changed = true;
+            }
             if let Some(mode) = ui::take_request() {
                 state.mode = mode;
                 changed = true;
@@ -68,7 +78,10 @@ impl App {
             self.gpu.set_shadow_quality(lower);
         }
         if changed {
-            self.gpu.lighting = lighting(mode, now, lat, lon);
+            self.gpu.lighting = match trail_sun {
+                Some(at) => lighting(SunMode::RealTime, at, lat, lon),
+                None => lighting(mode, now, lat, lon),
+            };
             let local = utc_to_madrid(now);
             let hour = mode.slider_hour(now);
             ui::paint(

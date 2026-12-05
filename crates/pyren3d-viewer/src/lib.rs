@@ -31,6 +31,8 @@ mod refuges;
 #[cfg(target_arch = "wasm32")]
 mod relief;
 #[cfg(target_arch = "wasm32")]
+mod runner_gpu;
+#[cfg(target_arch = "wasm32")]
 mod shadow;
 #[cfg(target_arch = "wasm32")]
 mod store;
@@ -38,6 +40,8 @@ mod store;
 mod sync;
 #[cfg(target_arch = "wasm32")]
 mod tracks;
+#[cfg(target_arch = "wasm32")]
+mod trail_mode;
 #[cfg(target_arch = "wasm32")]
 mod trails;
 #[cfg(target_arch = "wasm32")]

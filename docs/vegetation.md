@@ -234,13 +234,18 @@ It is fetched at run time with the US-19 trails, in the same batch
 `in_glacier(x, y)`, `shore_distance_m(x, y, max)`, `flags_at`, `rasterize`,
 `roads`.
 
-### Regenerating it
+### How to regenerate osm-areas.geojson
 
-From the raw OSM `/api/0.6/map` downloads of the bbox 0.50, 42.57, 0.73,
-42.71 (the 16 files the US-19 extract was built from), outside the repo:
+Input: the raw OSM `/api/0.6/map` downloads (`*.osm`) of the bbox
+`0.50,42.57,0.73,42.71` — the API caps one request at 0.25 square degree and
+50 000 nodes, so the bbox is fetched in tiles (the 16 files the US-19 extract
+was built from), for example
+`curl -o osmmap/0.50_42.57.osm "https://api.openstreetmap.org/api/0.6/map?bbox=0.50,42.57,0.5575,42.605"`
+and so on over the grid, all in one directory. Then, from the repository
+root (Python 3, standard library only):
 
 ```sh
-python3 /workspace/us21/extract_osm_areas.py /workspace/us19/osmmap \
+python3 tools/extract_osm_areas.py osmmap/ \
     crates/pyren3d-viewer/assets/trails.geojson \
     crates/pyren3d-viewer/assets/osm-areas.geojson
 ```

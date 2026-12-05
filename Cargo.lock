@@ -1043,6 +1043,7 @@ name = "pyren3d-terrain"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam",
  "roxmltree",
  "serde",
  "serde_json",

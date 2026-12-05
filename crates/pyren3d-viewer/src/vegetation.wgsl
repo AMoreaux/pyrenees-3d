@@ -18,7 +18,8 @@ struct VegDraw {
     thresholds: vec4<f32>,
     // x height visibility, y shadow range, z flatten distance, w small-block range.
     params: vec4<f32>,
-    pad: vec4<f32>,
+    // Trail runner (US-22): torso x, y, z, and w = 1 while it is shown.
+    runner: vec4<f32>,
 }
 
 @group(2) @binding(0)
@@ -183,6 +184,22 @@ fn fs_veg(in: VegOut) -> @location(0) vec4<f32> {
         discard;
     }
     let kind = i32(veg.info.x + 0.5);
+    // US-22: no collision with the runner, so trees and blocks fade around
+    // its torso and in the cylinder between the camera and its bust, with
+    // the same dithered law as the fade near the camera. Scree and névés
+    // (kinds 3 and 4) keep their place.
+    if (veg.runner.w > 0.5 && kind != 3 && kind != 4) {
+        let torso = veg.runner.xyz;
+        var keep = smoothstep(VEG_TORSO_INNER, VEG_TORSO_OUTER, distance(in.world, torso));
+        let eye = frame.camera_pos.xyz;
+        let axis = torso - eye;
+        let u = clamp(dot(in.world - eye, axis) / max(dot(axis, axis), 1.0e-4), 0.0, 1.0);
+        let off = distance(in.world, eye + axis * u);
+        keep = min(keep, smoothstep(VEG_CYLINDER_INNER, VEG_CYLINDER_OUTER, off));
+        if (b >= keep) {
+            discard;
+        }
+    }
     let view_dir = normalize(frame.camera_pos.xyz - in.world);
     var n = normalize(in.normal);
     var color = in.color;

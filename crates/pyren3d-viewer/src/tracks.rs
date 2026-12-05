@@ -179,6 +179,8 @@ fn wire_panel(document: &web_sys::Document) {
             "open" => push(TrackAction::Open(id)),
             "menu" => push(TrackAction::Menu(id)),
             "frame" => push(TrackAction::Frame(id)),
+            // US-22: « Rejouer » opens the Trail's replay of this track.
+            "replay" => crate::trail_mode::push(crate::trail_mode::TrailAction::Replay(id)),
             "rename" => push(TrackAction::StartRename(id)),
             "delete" => push(TrackAction::AskDelete(id)),
             "delete-confirm" => push(TrackAction::Delete(id)),
@@ -245,6 +247,7 @@ fn wire_card(document: &web_sys::Document) {
         match button.get_attribute("data-action").as_deref() {
             Some("close") => push(TrackAction::CloseCard),
             Some("frame") => push(TrackAction::Frame(id)),
+            Some("replay") => crate::trail_mode::push(crate::trail_mode::TrailAction::Replay(id)),
             Some("eye") => push(TrackAction::ToggleVisible(id)),
             Some("delete") => push(TrackAction::AskDeleteInCard(id)),
             Some("delete-confirm") => push(TrackAction::Delete(id)),
@@ -279,6 +282,17 @@ fn wire_card(document: &web_sys::Document) {
     });
     listen(&card, "pointerleave", |_event: web_sys::PointerEvent| {
         set_profile_hover(None);
+    });
+    // US-22: in the Trail a click on the profile moves the playhead.
+    listen(&card, "click", |event: MouseEvent| {
+        if closest_with(&event, "svg.tc-profile").is_none() {
+            return;
+        }
+        if let Some(d) = profile_hover() {
+            if crate::trail_mode::profile_clicked(d) {
+                event.stop_propagation();
+            }
+        }
     });
 }
 

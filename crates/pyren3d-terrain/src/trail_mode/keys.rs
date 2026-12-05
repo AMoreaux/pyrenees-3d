@@ -1,0 +1,217 @@
+//! Keys of the Trail (`KeyboardEvent.code`): R enters and leaves from every
+//! mode, the Trail-only keys, the keys neutralised with « Indisponible en
+//! mode Trail », and the keyboard layout for the help labels.
+
+/// R: enter the Trail, or back to the previous mode. Not in a text field,
+/// not with Ctrl, Alt or Meta, not on auto-repeat.
+pub fn key_toggles_trail(
+    code: &str,
+    repeat: bool,
+    ctrl: bool,
+    meta: bool,
+    alt: bool,
+    in_text: bool,
+) -> bool {
+    code == "KeyR" && !repeat && !ctrl && !meta && !alt && !in_text
+}
+
+/// Sub-mode of the Trail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubMode {
+    Replay,
+    FreeRun,
+}
+
+impl SubMode {
+    pub fn key(self) -> &'static str {
+        match self {
+            SubMode::Replay => "rejeu",
+            SubMode::FreeRun => "libre",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "rejeu" => Some(SubMode::Replay),
+            "libre" => Some(SubMode::FreeRun),
+            _ => None,
+        }
+    }
+}
+
+/// What a key does in the Trail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrailKey {
+    /// B: Rejeu ↔ Course libre.
+    ToggleSubMode,
+    /// Space (Rejeu).
+    PlayPause,
+    /// J / K (Rejeu).
+    Slower,
+    Faster,
+    /// ← / → (Rejeu): 1 % of the duration.
+    Back,
+    Forward,
+    /// Home (Rejeu).
+    Start,
+    /// I (Course libre).
+    ToggleSnap,
+    /// + / − (both): camera distance.
+    ZoomIn,
+    ZoomOut,
+    /// F, H, E, Q, C, Digit1, brackets: pill « Indisponible en mode Trail ».
+    Unavailable,
+    /// Movement keys of the free run, read as held keys.
+    Move,
+}
+
+/// Pill of the neutralised keys.
+pub const UNAVAILABLE_MESSAGE: &str = "Indisponible en mode Trail";
+
+/// The Trail action of `code` in `sub` (plain key, outside text fields).
+/// `None` leaves the key to its usual handler (T, L, V, U, N, ?, G, R,
+/// Escape…).
+pub fn trail_key(code: &str, sub: SubMode) -> Option<TrailKey> {
+    let replay = sub == SubMode::Replay;
+    Some(match code {
+        "KeyB" => TrailKey::ToggleSubMode,
+        "Equal" | "NumpadAdd" => TrailKey::ZoomIn,
+        "Minus" | "NumpadSubtract" => TrailKey::ZoomOut,
+        "Space" if replay => TrailKey::PlayPause,
+        "KeyJ" if replay => TrailKey::Slower,
+        "KeyK" if replay => TrailKey::Faster,
+        "ArrowLeft" if replay => TrailKey::Back,
+        "ArrowRight" if replay => TrailKey::Forward,
+        "Home" if replay => TrailKey::Start,
+        "KeyI" if !replay => TrailKey::ToggleSnap,
+        "KeyW" | "KeyA" | "KeyS" | "KeyD" | "ArrowUp" | "ArrowDown" | "ArrowLeft"
+        | "ArrowRight" | "ShiftLeft" | "ShiftRight"
+            if !replay =>
+        {
+            TrailKey::Move
+        }
+        // Space, E, Q and C have no effect in Course libre (no jump).
+        "Space" => return None,
+        "KeyF" | "KeyH" | "KeyE" | "KeyQ" | "KeyC" | "Digit1" | "Numpad1" | "BracketLeft"
+        | "BracketRight" => TrailKey::Unavailable,
+        _ => return None,
+    })
+}
+
+/// Physical layout, guessed from the keys typed (`code` vs `key`) or the
+/// browser language, for the help labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    Azerty,
+    Qwerty,
+}
+
+impl Layout {
+    /// From a key event: KeyW typing « z » or KeyA typing « q » is AZERTY.
+    pub fn from_key(code: &str, key: &str) -> Option<Self> {
+        let key = key.to_lowercase();
+        match (code, key.as_str()) {
+            ("KeyW", "z") | ("KeyA", "q") | ("KeyQ", "a") | ("KeyZ", "w") => Some(Layout::Azerty),
+            ("KeyW", "w") | ("KeyA", "a") | ("KeyQ", "q") | ("KeyZ", "z") => Some(Layout::Qwerty),
+            _ => None,
+        }
+    }
+
+    /// Before any key: French browsers are taken as AZERTY.
+    pub fn from_language(language: &str) -> Self {
+        if language.to_ascii_lowercase().starts_with("fr") {
+            Layout::Azerty
+        } else {
+            Layout::Qwerty
+        }
+    }
+
+    /// The four movement keys as printed.
+    pub fn movement(self) -> &'static str {
+        match self {
+            Layout::Azerty => "ZQSD",
+            Layout::Qwerty => "WASD",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Layout::Azerty => "azerty",
+            Layout::Qwerty => "qwerty",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn r_toggles_only_plain_and_outside_inputs() {
+        assert!(key_toggles_trail("KeyR", false, false, false, false, false));
+        assert!(!key_toggles_trail("KeyR", true, false, false, false, false));
+        assert!(!key_toggles_trail("KeyR", false, true, false, false, false));
+        assert!(!key_toggles_trail("KeyR", false, false, true, false, false));
+        assert!(!key_toggles_trail("KeyR", false, false, false, true, false));
+        assert!(!key_toggles_trail("KeyR", false, false, false, false, true));
+        assert!(!key_toggles_trail(
+            "KeyT", false, false, false, false, false
+        ));
+    }
+
+    #[test]
+    fn trail_keys_by_sub_mode() {
+        use SubMode::*;
+        assert_eq!(trail_key("KeyB", Replay), Some(TrailKey::ToggleSubMode));
+        assert_eq!(trail_key("KeyB", FreeRun), Some(TrailKey::ToggleSubMode));
+        assert_eq!(trail_key("Space", Replay), Some(TrailKey::PlayPause));
+        assert_eq!(trail_key("Space", FreeRun), None);
+        assert_eq!(trail_key("KeyJ", Replay), Some(TrailKey::Slower));
+        assert_eq!(trail_key("KeyK", Replay), Some(TrailKey::Faster));
+        assert_eq!(trail_key("Home", Replay), Some(TrailKey::Start));
+        assert_eq!(trail_key("ArrowLeft", Replay), Some(TrailKey::Back));
+        assert_eq!(trail_key("ArrowLeft", FreeRun), Some(TrailKey::Move));
+        assert_eq!(trail_key("KeyW", FreeRun), Some(TrailKey::Move));
+        assert_eq!(trail_key("ShiftLeft", FreeRun), Some(TrailKey::Move));
+        assert_eq!(trail_key("KeyI", FreeRun), Some(TrailKey::ToggleSnap));
+        assert_eq!(trail_key("KeyI", Replay), None);
+        assert_eq!(trail_key("Equal", Replay), Some(TrailKey::ZoomIn));
+        assert_eq!(trail_key("Minus", FreeRun), Some(TrailKey::ZoomOut));
+        for code in [
+            "KeyF",
+            "KeyH",
+            "KeyE",
+            "KeyQ",
+            "KeyC",
+            "Digit1",
+            "BracketLeft",
+        ] {
+            assert_eq!(
+                trail_key(code, FreeRun),
+                Some(TrailKey::Unavailable),
+                "{code}"
+            );
+        }
+        // Unchanged keys stay with their handlers.
+        for code in [
+            "KeyT", "KeyL", "KeyV", "KeyU", "KeyN", "Slash", "Escape", "KeyG", "KeyR",
+        ] {
+            assert_eq!(trail_key(code, Replay), None, "{code}");
+            assert_eq!(trail_key(code, FreeRun), None, "{code}");
+        }
+        assert_eq!(
+            SubMode::parse(SubMode::FreeRun.key()),
+            Some(SubMode::FreeRun)
+        );
+    }
+
+    #[test]
+    fn layout_detection() {
+        assert_eq!(Layout::from_key("KeyW", "z"), Some(Layout::Azerty));
+        assert_eq!(Layout::from_key("KeyW", "W"), Some(Layout::Qwerty));
+        assert_eq!(Layout::from_key("KeyB", "b"), None);
+        assert_eq!(Layout::from_language("fr-FR"), Layout::Azerty);
+        assert_eq!(Layout::from_language("en-GB"), Layout::Qwerty);
+        assert_eq!(Layout::Azerty.movement(), "ZQSD");
+    }
+}
