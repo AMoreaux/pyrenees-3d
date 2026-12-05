@@ -1,0 +1,143 @@
+/* « Végétation et rochers » (US-21): switch and density in the
+   « Habillage » panel, under Photo / Mélange / Relief, and the 2 s
+   announcement of the V key when the panel is not on screen. */
+
+.hb-veg {
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.hb-veg-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hb-veg-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hb-veg-title {
+  font: 600 12px/16px Inter, "Segoe UI", sans-serif;
+  color: #f3f5f7;
+  white-space: nowrap;
+}
+
+.hb-veg-sub {
+  font: 500 11px/15px Inter, "Segoe UI", sans-serif;
+  color: #b7c0cc;
+}
+
+.hb-key {
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border: 1px solid #8592a3;
+  border-radius: 4px;
+  color: #b7c0cc;
+  font: 500 10px/16px ui-monospace, "SFMono-Regular", Menlo, monospace;
+  text-align: center;
+}
+
+.hb-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  transition: background 120ms ease-out;
+}
+
+.hb-switch[aria-checked="true"] {
+  background: #ff7a3d;
+}
+
+.hb-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #f3f5f7;
+  transition: transform 120ms ease-out;
+}
+
+.hb-switch[aria-checked="true"] .hb-knob {
+  transform: translateX(18px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hb-switch,
+  .hb-knob {
+    transition: none;
+  }
+}
+
+.hb-switch:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+.hb-veg-label {
+  display: block;
+  margin: 8px 0 0;
+  font: 500 12px/16px Inter, "Segoe UI", sans-serif;
+  color: #b7c0cc;
+}
+
+#veg-density {
+  margin-top: 4px;
+}
+
+#veg-density[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+.hb-veg-note,
+.hb-veg-credit {
+  margin: 6px 0 0;
+  font: 500 10px/14px Inter, "Segoe UI", sans-serif;
+}
+
+.hb-veg-note {
+  color: #ffc46b;
+}
+
+.hb-veg-note[hidden] {
+  display: none;
+}
+
+.hb-veg-credit {
+  color: #8592a3;
+}
+
+/* V pressed while the panel is not on screen (narrow windows): a short
+   line where the panel would be, 2 s. */
+#veg-announce {
+  position: fixed;
+  right: 16px;
+  bottom: 96px;
+  z-index: 6;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(14, 20, 30, 0.86);
+  color: #f3f5f7;
+  font: 500 12px/16px Inter, "Segoe UI", sans-serif;
+  pointer-events: none;
+}
+
+#veg-announce[hidden] {
+  display: none;
+}

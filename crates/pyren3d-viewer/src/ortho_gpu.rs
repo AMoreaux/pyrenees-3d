@@ -20,8 +20,10 @@
 //! fills the layer. A PNOA tile without no-data is uploaded at once.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
+use pyren3d_terrain::vegetation::photo::{PhotoGridBuilder, PhotoGrids};
+use pyren3d_terrain::vegetation::spec::{PLACEMENT_MAX_ZOOM, PLACEMENT_MIN_ZOOM};
 use pyren3d_terrain::{
     animate_factor, classify_renderer, composite_sources, detect_coverage, detect_french_coverage,
     downsample_rgba, french_credit_visible, french_url, mip_count, needs_french, ortho_label_halo,
@@ -52,6 +54,19 @@ const HABILLAGE_FADE_S: f32 = 0.2;
 const FRENCH_WAIT_MS: f64 = 1_500.0;
 /// Decoded tiles kept on the CPU while their composite is incomplete.
 const MAX_STAGED: usize = 64;
+/// Uploaded tiles waiting for their classification (US-21).
+const MAX_CLASSIFY_QUEUE: usize = 24;
+
+/// A tile as uploaded, waiting to be classified for the vegetation.
+struct ToClassify {
+    key: WmtsKey,
+    rgba: Vec<u8>,
+    pnoa_alpha: Option<Vec<u8>>,
+    builder: Option<PhotoGridBuilder>,
+}
+
+/// Rows of classification cells done between two budget checks.
+const CLASSIFY_ROWS: usize = 8;
 
 /// Which WMTS a request went to.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -201,6 +216,12 @@ pub struct OrthoGpu {
     fr_nodata: u64,
     fr_aborted: u64,
     fr_last_error: Option<String>,
+    /// US-21: classification of the photo layers the placement reads (the
+    /// same composite the terrain shows), and the keys classified since the
+    /// vegetation last asked.
+    pub photo_grids: PhotoGrids,
+    classify_queue: VecDeque<ToClassify>,
+    classified: Vec<WmtsKey>,
 }
 
 impl OrthoGpu {
@@ -308,7 +329,50 @@ impl OrthoGpu {
             fr_nodata: 0,
             fr_aborted: 0,
             fr_last_error: None,
+            photo_grids: PhotoGrids::new(),
+            classify_queue: VecDeque::new(),
+            classified: Vec::new(),
         }
+    }
+
+    /// Classifies the queued tiles a few rows at a time while `more()`
+    /// allows (US-21). Returns the tiles finished.
+    pub fn classify_pending(&mut self, more: &dyn Fn() -> bool) -> usize {
+        let mut done = 0;
+        while more() {
+            let Some(item) = self.classify_queue.front_mut() else {
+                break;
+            };
+            let builder = item
+                .builder
+                .get_or_insert_with(|| PhotoGridBuilder::new(item.key, TILE_PX as usize));
+            if !builder.step(&item.rgba, item.pnoa_alpha.as_deref(), CLASSIFY_ROWS) {
+                continue;
+            }
+            let Some(item) = self.classify_queue.pop_front() else {
+                break;
+            };
+            let Some(builder) = item.builder else {
+                continue;
+            };
+            if !self.cache.contains(item.key) {
+                continue;
+            }
+            self.photo_grids.insert(builder.finish(&item.rgba));
+            self.classified.push(item.key);
+            done += 1;
+        }
+        done
+    }
+
+    /// Keys classified since the last call.
+    pub fn take_classified(&mut self) -> Vec<WmtsKey> {
+        std::mem::take(&mut self.classified)
+    }
+
+    /// Tiles waiting for their classification.
+    pub fn classify_backlog(&self) -> usize {
+        self.classify_queue.len()
     }
 
     /// Animated share of the photo, for the frame uniforms.
@@ -585,7 +649,7 @@ impl OrthoGpu {
                 // Full PNOA photo: the French tile would add nothing.
                 self.staged.remove(&key);
                 self.abort_french(key);
-                let placed = self.place(queue, key, rgba, has_photo, false, now_s, pinned);
+                let placed = self.place(queue, key, rgba, None, has_photo, false, now_s, pinned);
                 if placed {
                     self.count_loaded(nodata_blocks);
                 }
@@ -678,11 +742,17 @@ impl OrthoGpu {
                     continue;
                 };
                 let mut rgba = pnoa.rgba;
+                // PNOA coverage before the composite: which pixels the
+                // classification reads as BD ORTHO (US-21).
+                let pnoa_alpha = french
+                    .is_some()
+                    .then(|| rgba.chunks_exact(4).map(|p| p[3]).collect::<Vec<u8>>());
                 let report = composite_sources(&mut rgba, french.as_deref());
                 self.place(
                     queue,
                     key,
                     rgba,
+                    pnoa_alpha,
                     pnoa.has_photo,
                     report.has_french,
                     now_s,
@@ -702,7 +772,7 @@ impl OrthoGpu {
             else {
                 continue;
             };
-            if self.place(queue, key, rgba, has_photo, false, now_s, pinned) {
+            if self.place(queue, key, rgba, None, has_photo, false, now_s, pinned) {
                 if let Some(staged) = self.staged.get_mut(&key) {
                     staged.uploaded = true;
                 }
@@ -769,6 +839,7 @@ impl OrthoGpu {
         queue: &wgpu::Queue,
         key: WmtsKey,
         rgba: Vec<u8>,
+        pnoa_alpha: Option<Vec<u8>>,
         has_photo: bool,
         has_french: bool,
         now_s: f32,
@@ -782,6 +853,8 @@ impl OrthoGpu {
             return false;
         };
         if let Some(old) = evicted {
+            self.photo_grids.remove(old);
+            self.classify_queue.retain(|item| item.key != old);
             self.french_slots.remove(&old);
             if self.staged.get(&old).is_some_and(|s| s.uploaded) {
                 self.staged.remove(&old);
@@ -791,6 +864,19 @@ impl OrthoGpu {
             self.french_slots.insert(key);
         } else {
             self.french_slots.remove(&key);
+        }
+        // US-21: the placement classifies this same composite later.
+        self.classify_queue.retain(|item| item.key != key);
+        if has_photo && (PLACEMENT_MIN_ZOOM..=PLACEMENT_MAX_ZOOM).contains(&key.z) {
+            if self.classify_queue.len() >= MAX_CLASSIFY_QUEUE {
+                self.classify_queue.pop_front();
+            }
+            self.classify_queue.push_back(ToClassify {
+                key,
+                rgba: rgba.clone(),
+                pnoa_alpha,
+                builder: None,
+            });
         }
         self.upload(queue, layer, rgba);
         true

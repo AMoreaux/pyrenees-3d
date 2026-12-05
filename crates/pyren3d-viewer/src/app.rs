@@ -57,12 +57,15 @@ mod app_relief;
 mod app_tracks;
 #[path = "app_trails.rs"]
 mod app_trails;
+#[path = "app_vegetation.rs"]
+mod app_vegetation;
 use app_map::MapState;
 use app_photos::PhotoState;
 use app_refuges::RefugeState;
 use app_relief::ReliefState;
 use app_tracks::TrackState;
 use app_trails::TrailState;
+use app_vegetation::VegetationState;
 
 const PEAKS_GEOJSON: &str = include_str!("../../../data/peaks.geojson");
 
@@ -133,6 +136,8 @@ struct App {
     trail_state: TrailState,
     /// Refuges, gîtes and cabanes: markers and card (US-20).
     refuge_state: RefugeState,
+    /// Trees, blocks, scree and névés (US-21).
+    vegetation: VegetationState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -228,6 +233,7 @@ async fn boot() -> Result<(), String> {
         tracks::wire(&document);
         trails::wire(&document);
         refuges::wire(&document);
+        crate::vegetation::wire(&document);
         account::wire(&document);
         if let Err(err) = storage {
             tracks::toast_error(
@@ -275,6 +281,7 @@ async fn boot() -> Result<(), String> {
         map: MapState::new(),
         trail_state: TrailState::new(),
         refuge_state: RefugeState::new(),
+        vegetation: VegetationState::new(),
     };
     start_loop(app);
     app_map::show_help_first_visit();
@@ -474,6 +481,23 @@ fn listen(state: &Rc<RefCell<App>>) {
             if pyren3d_terrain::key_toggles_trails(&code, event.repeat(), ctrl, meta, alt) {
                 event.prevent_default();
                 trails::push(TrailAction::Toggle);
+            }
+            return;
+        }
+        // V shows or hides « Végétation et rochers » (US-21), in every mode.
+        if code == "KeyV" {
+            let (ctrl, meta, alt) = (event.ctrl_key(), event.meta_key(), event.alt_key());
+            let in_text = overlay::keyboard_in_text_field(&event);
+            if pyren3d_terrain::vegetation::key_toggles_vegetation(
+                &code,
+                event.repeat(),
+                ctrl,
+                meta,
+                alt,
+                in_text,
+            ) {
+                event.prevent_default();
+                crate::vegetation::toggle_from_key();
             }
             return;
         }
@@ -765,6 +789,7 @@ impl App {
         let ring = self.selection_ring();
         self.ortho_frame(&selected, view_proj, dt);
         self.lighting_frame(frame_ms);
+        self.vegetation_frame(&selected, view_proj, frame_ms, dt);
         let meshes: Vec<(TileId, &GpuMesh)> = selected
             .iter()
             .filter_map(|id| self.meshes.get(id).map(|mesh| (*id, mesh)))

@@ -58,6 +58,7 @@
     <link data-trunk rel="css" href="relief.css" />
     <link data-trunk rel="css" href="ortho.css" />
     <link data-trunk rel="css" href="lighting.css" />
+    <link data-trunk rel="css" href="vegetation.css" />
     <link data-trunk rel="css" href="auth.css" />
     <link data-trunk rel="copy-file" href="auth.js" />
     <script type="module" src="auth.js"></script>
@@ -209,6 +210,7 @@
           <dt>?</dt><dd>Afficher ou masquer ces commandes</dd>
           <dt>T</dt><dd>Traces et photos</dd>
           <dt>L</dt><dd>Afficher ou masquer les sentiers</dd>
+          <dt>V</dt><dd>Afficher ou masquer la végétation et les rochers</dd>
           <dt>Échap</dt><dd>Fermer</dd>
         </dl>
       </div>
@@ -244,7 +246,26 @@
         <input id="habillage-range" class="hb-range" type="range" min="0" max="100" step="5" value="50" aria-label="Part de la photo" aria-valuetext="50 % photo" />
         <div class="hb-ticks" aria-hidden="true"><span>Relief</span><span>Photo</span></div>
       </div>
+      <div class="hb-veg">
+        <div class="hb-veg-row">
+          <div class="hb-veg-text">
+            <span id="veg-title" class="hb-veg-title">Végétation et rochers</span>
+            <span class="hb-veg-sub">Arbres, blocs, éboulis, névés</span>
+          </div>
+          <kbd class="hb-key" aria-hidden="true">V</kbd>
+          <button type="button" id="veg-toggle" class="hb-switch" role="switch" aria-checked="true" aria-labelledby="veg-title" title="Afficher ou masquer la végétation et les rochers (touche V)"><span class="hb-knob"></span></button>
+        </div>
+        <span id="veg-density-title" class="hb-veg-label">Densité</span>
+        <div id="veg-density" class="hb-seg" role="radiogroup" aria-labelledby="veg-density-title">
+          <button type="button" class="hb-opt" role="radio" data-density="leger" aria-checked="false" tabindex="-1">Léger</button>
+          <button type="button" class="hb-opt" role="radio" data-density="moyen" aria-checked="false" tabindex="-1">Moyen</button>
+          <button type="button" class="hb-opt" role="radio" data-density="complet" aria-checked="true" tabindex="0">Complet</button>
+        </div>
+        <p id="veg-note" class="hb-veg-note" role="status" hidden>Simplifié automatiquement pour garder la fluidité</p>
+        <p class="hb-veg-credit">Placement : orthophotos et © contributeurs OSM</p>
+      </div>
     </div>
+    <div id="veg-announce" role="status" aria-live="polite" lang="fr" hidden></div>
     <div id="relief-detail" role="group" aria-labelledby="relief-title" lang="fr">
       <div class="rd-head">
         <label id="relief-title" for="relief-range" class="rd-title">Détail du relief</label>
