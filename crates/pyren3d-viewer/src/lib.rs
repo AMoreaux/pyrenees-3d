@@ -42,6 +42,10 @@ mod tracks;
 mod trails;
 #[cfg(target_arch = "wasm32")]
 mod trails_gpu;
+#[cfg(target_arch = "wasm32")]
+mod vegetation;
+#[cfg(target_arch = "wasm32")]
+mod vegetation_gpu;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]

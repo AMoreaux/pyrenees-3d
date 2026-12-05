@@ -113,6 +113,15 @@ North of the border PNOA has only a placeholder; there the terrain takes the IGN
 - Separate retries and breaker: IGN France failures or 404s never pause PNOA. If IGN France is down, the French side shows the relief as before.
 - Licence Ouverte / Open Licence Etalab 2.0. While a French photo is on screen the credits add `© IGN – Photographies aériennes` (`#credit-ign-fr`, `lang="fr"`). `window.pyren3dOrthoInfo()` adds `frenchLoaded`, `frenchNoData`, `frenchFailed`, `frenchOnScreen`, ….
 
+## Végétation et rochers (US-21)
+
+Procedural trees (pin à crochets, sapin, hêtre, pin sylvestre, snags), blocks, scree and névés near the ground, placed deterministically per 256 m tile from the orthophoto the terrain shows (classified in 2 m cells), OSM areas and an altitude / slope / aspect model. Details in [`docs/vegetation.md`](docs/vegetation.md).
+
+- Switch « Végétation et rochers » with Densité Léger / Moyen / Complet in the « Habillage » panel, on and Complet by default, stored in `localStorage` (`pyrenees3d.vegetation`, `pyrenees3d.vegetation.densite`). Key **V** (`KeyV`, every mode; not with Ctrl/Alt/Meta nor in a text field).
+- LOD: trees full to 80 m, simplified to 250 m, impostors to 1 500 m (3 000 m when the frame budget holds); Vol × 0.8, Carte × 0.7; dithered fades with hysteresis; nothing at all from 1 500 m above ground. At most 32 draw calls and 45 000 instances; an automatic regulator simplifies (never switches off) when frames get slow.
+- OSM water, glacier, scree, rock, forest and road outlines: `assets/osm-areas.geojson`, loaded with the trails under the same ODbL credit and kept for US-22. Built by `/workspace/us21/extract_osm_areas.py` (outside the repo, see the doc).
+- Dev hooks: `window.pyren3dVegetationInfo()`, `window.pyren3dSetVegetation(on, densite?)`.
+
 ## Run the viewer
 
 Install [Trunk 0.22](https://trunkrs.dev/) (the CI workflow uses 0.22.2) and put it on `PATH`. From the viewer crate:

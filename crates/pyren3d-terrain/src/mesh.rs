@@ -164,6 +164,57 @@ pub fn build_mesh_strided(
     Ok(TerrainMesh { vertices, indices })
 }
 
+/// Height of the drawn surface of a tile mesh at `(x, y)` (local metres):
+/// the same triangles as [`build_mesh_strided`] (diagonal from the
+/// north-east to the south-west post of each cell), so an element set on
+/// it neither floats nor sinks. `None` outside the tile or on a cell with
+/// nodata (not drawn).
+pub fn mesh_height(
+    layout: &QuadtreeLayout,
+    id: TileId,
+    heights: &[u16],
+    stride: u32,
+    x: f64,
+    y: f64,
+) -> Option<f32> {
+    let full_samples = layout.samples();
+    if !layout.contains_tile(id) || heights.len() != (full_samples * full_samples) as usize {
+        return None;
+    }
+    let mut stride = stride.clamp(1, layout.segments.max(1));
+    while stride > 1 && (layout.segments / stride) * stride != layout.segments {
+        stride -= 1;
+    }
+    let segments = layout.segments / stride;
+    let (ox, oy) = layout.tile_origin(id);
+    let size = layout.tile_size(id.level);
+    if size <= 0.0 || x < ox || y < oy || x > ox + size || y > oy + size {
+        return None;
+    }
+    let step = size / f64::from(segments);
+    let fx = ((x - ox) / step).clamp(0.0, f64::from(segments));
+    let fr = ((oy + size - y) / step).clamp(0.0, f64::from(segments));
+    let col = (fx.floor() as u32).min(segments - 1);
+    let row = (fr.floor() as u32).min(segments - 1);
+    let tx = (fx - f64::from(col)) as f32;
+    let ty = (fr - f64::from(row)) as f32;
+    let at = |c: u32, r: u32| -> Option<f32> {
+        let source = (r * stride * full_samples + c * stride) as usize;
+        u16_to_meters(heights[source])
+    };
+    let (a, b, c, d) = (
+        at(col, row)?,
+        at(col + 1, row)?,
+        at(col, row + 1)?,
+        at(col + 1, row + 1)?,
+    );
+    Some(if tx + ty <= 1.0 {
+        a + tx * (b - a) + ty * (c - a)
+    } else {
+        d + (1.0 - tx) * (c - d) + (1.0 - ty) * (b - d)
+    })
+}
+
 fn cell_is_real(heights: &[Option<f32>], samples: u32, col: u32, row: u32) -> bool {
     let at = |c: u32, r: u32| heights[(r * samples + c) as usize].is_some();
     at(col, row) && at(col + 1, row) && at(col, row + 1) && at(col + 1, row + 1)
@@ -372,5 +423,57 @@ mod tests {
         )
         .unwrap();
         assert!(mesh.indices.is_empty());
+    }
+
+    #[test]
+    fn mesh_height_follows_the_drawn_triangles() {
+        let layout = flat_layout();
+        let n = layout.samples();
+        let id = TileId {
+            level: 0,
+            x: 0,
+            y: 0,
+        };
+        // A bumpy tile.
+        let heights: Vec<u16> = (0..n * n)
+            .map(|i| meters_to_u16(2_000.0 + ((i * 37) % 11) as f32 * 3.0))
+            .collect();
+        for stride in [1, 2] {
+            let mesh = build_mesh_strided(&layout, id, &heights, stride).unwrap();
+            // Every vertex and every triangle's centroid lie on mesh_height.
+            let surface = crate::mesh::TerrainMesh {
+                vertices: mesh.vertices.clone(),
+                indices: mesh.indices.clone(),
+            };
+            let grid = ((layout.segments / stride) + 1).pow(2) as usize;
+            for tri in surface.indices.chunks(3) {
+                if tri.iter().any(|&i| i as usize >= grid) {
+                    continue;
+                }
+                let p: Vec<[f32; 3]> = tri
+                    .iter()
+                    .map(|&i| surface.vertices[i as usize].position)
+                    .collect();
+                for w in [
+                    [1.0, 0.0, 0.0],
+                    [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0],
+                    [0.5, 0.5, 0.0],
+                ] {
+                    let q: [f32; 3] =
+                        std::array::from_fn(|k| p[0][k] * w[0] + p[1][k] * w[1] + p[2][k] * w[2]);
+                    let h = mesh_height(
+                        &layout,
+                        id,
+                        &heights,
+                        stride,
+                        f64::from(q[0]),
+                        f64::from(q[2]),
+                    )
+                    .expect("inside");
+                    assert!((h - q[1]).abs() < 0.05, "stride {stride}: {h} vs {}", q[1]);
+                }
+            }
+        }
+        assert!(mesh_height(&layout, id, &heights, 1, -1.0, 10.0).is_none());
     }
 }

@@ -18,6 +18,7 @@ mod mesh;
 mod occlusion;
 mod ortho;
 mod ortho_fr;
+mod osm_areas;
 mod peaks;
 mod photo_store;
 mod photo_ui;
@@ -35,6 +36,7 @@ mod track;
 mod track_store;
 mod track_ui;
 mod trails;
+pub mod vegetation;
 
 pub use account::{
     can_modify, can_modify_photo, classify_otp_failure, last_write_wins, parse_timestamp_ms,
@@ -91,7 +93,9 @@ pub use map_camera::{
     MAP_PITCH_MIN_DEG, MAP_TILT_REACH_FRACTION, ORBIT_TILT_DEG_PER_PX, ORBIT_YAW_DEG_PER_PX,
     PINCH_ZOOM_PER_PX, WHEEL_LINE_PX, WHEEL_MAX_PX, WHEEL_ZOOM_PER_PX, ZOOM_GLIDE_TAU_S,
 };
-pub use mesh::{build_mesh, build_mesh_strided, MeshError, TerrainMesh, TerrainVertex};
+pub use mesh::{
+    build_mesh, build_mesh_strided, mesh_height, MeshError, TerrainMesh, TerrainVertex,
+};
 pub use occlusion::{anchor_metres, occluded_by_ridge};
 pub use ortho::{
     animate_factor, box_in_frustum, desired_zoom_f, detect_coverage, distance_to_tile,
@@ -109,6 +113,10 @@ pub use ortho_fr::{
     blend_pixel, border_weights, composite_sources, detect_french_coverage, french_credit_visible,
     french_url, needs_french, CompositeReport, FrenchResponse, ATTRIBUTION_IGN_FR,
     FRENCH_FETCH_MIN_LAT_DEG, FR_WMTS_ENDPOINT, FR_WMTS_LAYER, FR_WMTS_MATRIX_SET, FR_WMTS_STYLE,
+};
+pub use osm_areas::{
+    parse_osm_areas, segment_distance, AreaFlags, AreaKind, AreaPolygon, AreaRaster, LocalPolygon,
+    OsmAreas, OsmAreasExtract, RoadLine, OSM_AREAS_URL,
 };
 pub use peaks::{
     format_metres, peaks_from_geojson, peaks_from_overpass, peaks_to_geojson, tier_of, Peak, Tier,

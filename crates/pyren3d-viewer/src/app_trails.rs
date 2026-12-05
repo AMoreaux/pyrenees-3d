@@ -11,10 +11,12 @@
 //! ways on each change would cost far more than it shows, and the ribbons'
 //! pull toward the camera already covers the gap between the levels.
 
+use std::rc::Rc;
+
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
     distance_to_projected, drape_trail, ground_height, push_trail_segments, trail_card_markup,
-    trail_tooltip, Difficulty, Trail, TrailSegment, TrailsToggle, PICK_RADIUS_PX,
+    trail_tooltip, Difficulty, OsmAreas, Trail, TrailSegment, TrailsToggle, PICK_RADIUS_PX,
     TRAIL_SELECTED_EXTRA_PX,
 };
 
@@ -35,6 +37,10 @@ pub(super) struct TrailState {
     pub view_proj: Mat4,
     hover_view: Mat4,
     ui_dirty: bool,
+    /// OSM water and glacier outlines, scree, rock, forest and roads, loaded
+    /// with the trails (US-21, decision 29). Shared: US-21 reads them for
+    /// its exclusions and névés, US-22 for the shore and the glaciers.
+    pub areas: Option<Rc<OsmAreas>>,
 }
 
 impl TrailState {
@@ -51,6 +57,7 @@ impl TrailState {
             view_proj: Mat4::IDENTITY,
             hover_view: Mat4::IDENTITY,
             ui_dirty: true,
+            areas: None,
         }
     }
 
@@ -69,6 +76,9 @@ impl App {
                 Err(_) => self.trail_state.failed = true,
             }
             self.trail_state.ui_dirty = true;
+        }
+        if let Some(Ok(extract)) = trails::take_areas() {
+            self.trail_state.areas = Some(Rc::new(extract.project(&self.layout.projection)));
         }
         for action in trails::take_actions() {
             self.apply_trail_action(action);

@@ -27,6 +27,9 @@ struct Frame {
     // x 1 when the shadow map is valid, y texel size (m), z 1 / size, w depth per metre.
     shadow: vec4<f32>,
     light_view_proj: mat4x4<f32>,
+    // Understory under the 3D trees (US-21): x strength, y tree range (m),
+    // z its fade width.
+    veg: vec4<f32>,
 }
 
 @group(0) @binding(0)
@@ -304,6 +307,17 @@ fn rock_bump(p: vec3<f32>, footprint: f32) -> vec4<f32> {
     return sum;
 }
 
+// Canopy-likeness of a photo colour (linear), with the PNOA starting
+// thresholds of `pyren3d_terrain::vegetation::photo` (excess green, luma).
+fn canopy_weight(linear: vec3<f32>) -> f32 {
+    let c = pow(max(linear, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)) * 255.0;
+    let excess = 2.0 * c.g - c.r - c.b;
+    let luma = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+    return smoothstep(CANOPY_MIN_EXCESS_GREEN - 6.0, CANOPY_MIN_EXCESS_GREEN + 6.0, excess)
+        * (1.0 - smoothstep(CANOPY_MAX_LUMA - 10.0, CANOPY_MAX_LUMA + 10.0, luma))
+        * smoothstep(CANOPY_MIN_LUMA - 8.0, CANOPY_MIN_LUMA + 8.0, luma);
+}
+
 @fragment
 fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let photo = ortho_photo(in.world);
@@ -385,7 +399,20 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let flat_light = frame.ambient.rgb + frame.bounce.rgb + frame.sun_light.rgb * flat_wrap;
     let shade = clamp(dot(light_open, vec3<f32>(0.333)) / max(dot(flat_light, vec3<f32>(0.333)), 1.0e-3), 0.45, 1.5);
     let cast_ratio = dot(light, vec3<f32>(0.333)) / max(dot(light_open, vec3<f32>(0.333)), 1.0e-3);
-    let photo_lit = photo.rgb * frame.photo_gain.rgb * mix(1.0, shade, 0.3) * mix(1.0, cast_ratio, 0.4);
+    // US-21: under the 3D trees the photographed canopy is darkened and
+    // desaturated, weighted by the trees' opacity, out to their range. Off
+    // (strength 0) the photo is untouched.
+    var photo_rgb = photo.rgb;
+    if (frame.veg.x > 0.0 && photo.a > 0.0) {
+        let reach = 1.0 - clamp((dist - (frame.veg.y - frame.veg.z)) / max(frame.veg.z, 1.0), 0.0, 1.0);
+        let w = frame.veg.x * reach * canopy_weight(photo.rgb);
+        if (w > 0.0) {
+            let l = dot(photo_rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let under = mix(vec3<f32>(l), photo_rgb, UNDERSTORY_SATURATION) * UNDERSTORY_DARKEN;
+            photo_rgb = mix(photo_rgb, under, w);
+        }
+    }
+    let photo_lit = photo_rgb * frame.photo_gain.rgb * mix(1.0, shade, 0.3) * mix(1.0, cast_ratio, 0.4);
     let k = clamp(frame.pad1.x * photo.a, 0.0, 1.0);
     lit = mix(lit, photo_lit, k);
 

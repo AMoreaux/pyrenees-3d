@@ -15,8 +15,24 @@ use wgpu::util::DeviceExt;
 use crate::ortho_gpu::{self, OrthoFrame, OrthoGpu};
 use crate::shadow::{self, ShadowMap, ShadowQuality};
 use crate::trails_gpu::TrailsGpu;
+use crate::vegetation_gpu::{DrawCall, VegInstance, VegetationGpu};
 
 const SHADER: &str = include_str!("shader.wgsl");
+
+/// The terrain shader with the understory constants of US-21 in front.
+fn terrain_source() -> String {
+    use pyren3d_terrain::vegetation::photo::PNOA_THRESHOLDS as T;
+    use pyren3d_terrain::vegetation::spec::{UNDERSTORY_DARKEN, UNDERSTORY_SATURATION};
+    format!(
+        "const UNDERSTORY_DARKEN: f32 = {UNDERSTORY_DARKEN:.4};\n\
+         const UNDERSTORY_SATURATION: f32 = {UNDERSTORY_SATURATION:.4};\n\
+         const CANOPY_MIN_EXCESS_GREEN: f32 = {:.4};\n\
+         const CANOPY_MAX_LUMA: f32 = {:.4};\n\
+         const CANOPY_MIN_LUMA: f32 = {:.4};\n\
+         {SHADER}",
+        T.veg_min_excess_green, T.canopy_max_luma, T.shadow_max_luma,
+    )
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -45,6 +61,9 @@ struct FrameUniforms {
     /// x shadow map in use, y texel size (m), z 1 / map size, w depth per metre.
     shadow: [f32; 4],
     light_view_proj: [[f32; 4]; 4],
+    /// Understory under the 3D trees (US-21): x strength (tree opacity),
+    /// y tree range (m), z its fade width, w unused.
+    veg: [f32; 4],
 }
 
 pub struct GpuMesh {
@@ -87,6 +106,10 @@ pub struct Gpu {
     mesh_serial: Cell<u64>,
     /// OpenStreetMap trails (US-19).
     pub trails: TrailsGpu,
+    /// Trees, blocks, scree and névés (US-21).
+    pub vegetation: VegetationGpu,
+    /// `veg` of the frame uniforms, set by the vegetation layer.
+    pub understory: [f32; 4],
 }
 
 pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
@@ -146,9 +169,10 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
     surface.configure(&device, &config);
     let depth = depth_view(&device, width, height);
 
+    let terrain_wgsl = terrain_source();
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("terrain"),
-        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(SHADER)),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(&terrain_wgsl)),
     });
     let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("frame"),
@@ -356,7 +380,8 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
     });
 
     let ortho = OrthoGpu::new(&device, ortho_layout);
-    let trails = TrailsGpu::new(&device, &pipeline_layout, view_format, SHADER);
+    let trails = TrailsGpu::new(&device, &pipeline_layout, view_format, &terrain_wgsl);
+    let vegetation = VegetationGpu::new(&device, &bind_layout, view_format, &terrain_wgsl);
     let (azimuth, elevation) = SunPreset::ApresMidi.sun();
     let lighting = light_for(azimuth, elevation, SunPreset::ApresMidi.palette());
     Ok(Gpu {
@@ -381,6 +406,8 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         gpu_class,
         mesh_serial: Cell::new(0),
         trails,
+        vegetation,
+        understory: [0.0; 4],
     })
 }
 
@@ -516,6 +543,17 @@ impl Gpu {
         self.trails.set_all(&self.device, segments);
     }
 
+    /// Replaces the vegetation instance lists (US-21).
+    pub fn set_vegetation_instances(&mut self, instances: &[VegInstance]) {
+        self.vegetation
+            .set_instances(&self.device, &self.queue, instances);
+    }
+
+    /// This frame's vegetation draws.
+    pub fn set_vegetation_draws(&mut self, draws: Vec<DrawCall>) {
+        self.vegetation.set_draws(&self.queue, draws);
+    }
+
     /// Replaces the open trail's segments, drawn on top.
     pub fn set_selected_trail(&mut self, segments: &[TrailSegment]) {
         self.trails.set_selected(&self.device, segments);
@@ -615,6 +653,7 @@ impl Gpu {
             photo_gain: rgb(light.photo_gain, 0.0),
             shadow,
             light_view_proj,
+            veg: self.understory,
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniforms));
@@ -660,6 +699,7 @@ impl Gpu {
                 pass.set_index_buffer(mesh.index.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+            self.vegetation.draw(&mut pass);
             self.trails.draw(&mut pass);
             if let Some(ribbons) = &self.ribbons {
                 pass.set_pipeline(&self.track);

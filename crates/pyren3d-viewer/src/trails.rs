@@ -8,7 +8,9 @@
 
 use std::cell::{Cell, RefCell};
 
-use pyren3d_terrain::{parse_trails, Trail, TRAILS_URL};
+use pyren3d_terrain::{
+    parse_osm_areas, parse_trails, OsmAreasExtract, Trail, OSM_AREAS_URL, TRAILS_URL,
+};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement, MouseEvent, PointerEvent};
@@ -30,6 +32,11 @@ thread_local! {
     static POINTER_DIRTY: Cell<bool> = const { Cell::new(false) };
     static CARD_HTML: RefCell<Option<String>> = const { RefCell::new(None) };
     static INFO_JSON: RefCell<String> = RefCell::new(String::from("{\"loaded\":false}"));
+    /// OSM water, glacier, scree, rock, forest and roads (US-21, decision 29).
+    static AREAS: RefCell<Option<Result<OsmAreasExtract, String>>> = const { RefCell::new(None) };
+    /// The OSM credit shows for the trails or for the vegetation layer.
+    static TRAILS_CREDIT: Cell<bool> = const { Cell::new(false) };
+    static VEGETATION_CREDIT: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn push(action: TrailAction) {
@@ -43,6 +50,11 @@ pub fn take_actions() -> Vec<TrailAction> {
 /// The parsed extract (or why it is missing), once.
 pub fn take_loaded() -> Option<Result<Vec<Trail>, String>> {
     LOADED.with(|slot| slot.borrow_mut().take())
+}
+
+/// The parsed OSM areas (or why they are missing), once.
+pub fn take_areas() -> Option<Result<OsmAreasExtract, String>> {
+    AREAS.with(|slot| slot.borrow_mut().take())
 }
 
 /// Pointer over the canvas (CSS pixels), when it moved since the last call.
@@ -128,18 +140,28 @@ pub fn wire(document: &web_sys::Document) {
 }
 
 /// One fetch of the static extract, parsed off the frame loop. A failure
-/// only leaves the layer empty (and its button disabled).
+/// only leaves the layer empty (and its button disabled). The OSM areas of
+/// US-21 (water and glacier outlines, scree, rock, forest, roads) come in
+/// the same batch, under the same credit (decision 29); a failure there
+/// leaves the trails alone.
 pub fn load() {
     wasm_bindgen_futures::spawn_local(async {
-        let result = fetch_text(TRAILS_URL)
-            .await
-            .and_then(|text| parse_trails(&text));
+        let (trails, areas) =
+            futures_util::future::join(fetch_text(TRAILS_URL), fetch_text(OSM_AREAS_URL)).await;
+        let result = trails.and_then(|text| parse_trails(&text));
         if let Err(err) = &result {
             web_sys::console::warn_1(&JsValue::from_str(&format!(
                 "sentiers indisponibles : {err}"
             )));
         }
         LOADED.with(|slot| *slot.borrow_mut() = Some(result));
+        let areas = areas.and_then(|text| parse_osm_areas(&text));
+        if let Err(err) = &areas {
+            web_sys::console::warn_1(&JsValue::from_str(&format!(
+                "contours OSM (lacs, glaciers) indisponibles : {err}"
+            )));
+        }
+        AREAS.with(|slot| *slot.borrow_mut() = Some(areas));
     });
 }
 
@@ -237,6 +259,19 @@ pub fn paint_toggle(aria_pressed: &str, available: bool, credit: bool) {
             set_attr(&toggle, "title", "Sentiers indisponibles");
         }
     }
+    TRAILS_CREDIT.with(|c| c.set(credit));
+    paint_osm_credit();
+}
+
+/// The vegetation layer uses OSM too: the credit shows while it is on.
+pub fn set_vegetation_credit(on: bool) {
+    if VEGETATION_CREDIT.with(|c| c.replace(on)) != on {
+        paint_osm_credit();
+    }
+}
+
+fn paint_osm_credit() {
+    let credit = TRAILS_CREDIT.with(Cell::get) || VEGETATION_CREDIT.with(Cell::get);
     if let Some(line) = element("credit-osm") {
         set_hidden(&line, !credit);
     }
