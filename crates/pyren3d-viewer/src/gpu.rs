@@ -598,6 +598,12 @@ impl Gpu {
         self.trails.set_selected(&self.device, segments);
     }
 
+    /// The discovery's routes and the one in focus (US-27).
+    pub fn set_discover_routes(&mut self, all: &[TrailSegment], focus: &[TrailSegment]) {
+        self.trails.set_discover(&self.device, all);
+        self.trails.set_discover_focus(&self.device, focus);
+    }
+
     pub fn render(
         &mut self,
         view_proj: Mat4,

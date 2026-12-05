@@ -513,6 +513,11 @@ impl App {
         }
     }
 
+    /// « En ligne » is open (US-27: « Découvrir » is exclusive with it).
+    pub(super) fn mp_panel_open(&self) -> bool {
+        self.mp.open
+    }
+
     fn mp_open(&mut self, open: bool) {
         if open {
             // Opening « En ligne » closes « Traces · Photos ».

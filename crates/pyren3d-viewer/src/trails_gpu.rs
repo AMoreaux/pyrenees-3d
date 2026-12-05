@@ -20,6 +20,11 @@ pub struct TrailsGpu {
     halo: wgpu::RenderPipeline,
     all: Option<(wgpu::Buffer, u32)>,
     selected: Option<(wgpu::Buffer, u32)>,
+    /// « Découvrir » (US-27): the routes passing the filters, and the one in
+    /// focus (wider, with a halo), in the accent. Drawn even when the
+    /// « Sentiers » layer is hidden (L).
+    discover: Option<(wgpu::Buffer, u32)>,
+    discover_focus: Option<(wgpu::Buffer, u32)>,
     /// « Sentiers » on or off.
     pub visible: bool,
 }
@@ -102,6 +107,8 @@ impl TrailsGpu {
             halo: pipeline("vs_trail_halo"),
             all: None,
             selected: None,
+            discover: None,
+            discover_focus: None,
             visible: true,
         }
     }
@@ -128,19 +135,43 @@ impl TrailsGpu {
         self.selected = upload(device, "trail-selected", segments);
     }
 
+    /// The discovery's routes (US-27); empty clears them.
+    pub fn set_discover(&mut self, device: &wgpu::Device, segments: &[TrailSegment]) {
+        self.discover = upload(device, "discover-routes", segments);
+    }
+
+    /// The route in focus in the discovery (US-27); empty clears it.
+    pub fn set_discover_focus(&mut self, device: &wgpu::Device, segments: &[TrailSegment]) {
+        self.discover_focus = upload(device, "discover-focus", segments);
+    }
+
     /// After the terrain, before the GPX ribbons (frame bind group set).
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if !self.visible {
-            return;
+        if self.visible {
+            if let Some((buffer, count)) = &self.all {
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                for pipeline in [&self.casing, &self.line] {
+                    pass.set_pipeline(pipeline);
+                    pass.draw(0..6, 0..*count);
+                }
+            }
+            if let Some((buffer, count)) = &self.selected {
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                for pipeline in [&self.halo, &self.casing, &self.line] {
+                    pass.set_pipeline(pipeline);
+                    pass.draw(0..6, 0..*count);
+                }
+            }
         }
-        if let Some((buffer, count)) = &self.all {
+        // US-27: whatever the « Sentiers » layer.
+        if let Some((buffer, count)) = &self.discover {
             pass.set_vertex_buffer(0, buffer.slice(..));
             for pipeline in [&self.casing, &self.line] {
                 pass.set_pipeline(pipeline);
                 pass.draw(0..6, 0..*count);
             }
         }
-        if let Some((buffer, count)) = &self.selected {
+        if let Some((buffer, count)) = &self.discover_focus {
             pass.set_vertex_buffer(0, buffer.slice(..));
             for pipeline in [&self.halo, &self.casing, &self.line] {
                 pass.set_pipeline(pipeline);

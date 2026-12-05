@@ -63,6 +63,7 @@
     <link data-trunk rel="css" href="auth.css" />
     <link data-trunk rel="css" href="multiplayer.css" />
     <link data-trunk rel="css" href="profil.css" />
+    <link data-trunk rel="css" href="discover.css" />
     <link data-trunk rel="copy-file" href="auth.js" />
     <script type="module" src="auth.js"></script>
     <link data-trunk rel="copy-file" href="multiplayer.js" />
@@ -91,6 +92,12 @@
     <button type="button" id="trails-toggle" lang="fr" aria-pressed="true" title="Afficher ou masquer les sentiers (touche L)">Sentiers</button>
     <button type="button" id="mp-toggle" lang="fr" aria-controls="mp-panel" aria-expanded="false" title="Joueurs en ligne (touche P)" hidden><span class="mp-pill-dot" aria-hidden="true"></span><span id="mp-toggle-text">En ligne · 0</span><kbd aria-hidden="true">P</kbd></button>
     <aside id="mp-panel" hidden lang="fr" aria-label="Joueurs en ligne"></aside>
+    <button type="button" id="discover-toggle" lang="fr" aria-controls="discover-panel" aria-expanded="false" title="Itinéraires selon votre profil depuis un refuge, un parking ou votre position">Découvrir</button>
+    <aside id="discover-panel" hidden lang="fr" aria-labelledby="dc-title"></aside>
+    <div id="discover-markers" aria-hidden="true" lang="fr">
+      <span id="discover-start" class="dm-start" hidden></span>
+      <span id="discover-dest" class="dm-dest" hidden><span class="dm-flag"></span><span id="discover-dest-label" class="dm-label"></span></span>
+    </div>
     <div id="trail-tip" role="tooltip" lang="fr" hidden><p class="tt-title"></p><p class="tt-grade" hidden></p></div>
     <aside id="traces-panel" hidden lang="fr" aria-label="Traces et photos"></aside>
     <input type="file" id="photo-input" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple hidden />

@@ -175,12 +175,21 @@ pub fn wire_search(document: &Document, peaks: &[Peak]) {
         let click = Closure::<dyn FnMut(MouseEvent)>::new(|event: MouseEvent| {
             event.prevent_default();
             event.stop_propagation();
+            let discover = event
+                .target()
+                .and_then(|target| target.dyn_into::<Element>().ok())
+                .and_then(|el| el.closest("[data-discover]").ok().flatten())
+                .and_then(|el| el.get_attribute("data-discover"));
             let refuge = event
                 .target()
                 .and_then(|target| target.dyn_into::<Element>().ok())
                 .and_then(|el| el.closest("[data-refuge]").ok().flatten())
                 .and_then(|el| el.get_attribute("data-refuge"));
-            if let Some(id) = refuge {
+            if let Some(start) = discover {
+                // US-27: the list closes, « Découvrir » opens from there.
+                clear_or_blur_search();
+                crate::discover::push(crate::discover::DiscoverAction::Open(Some(start)));
+            } else if let Some(id) = refuge {
                 choose_refuge(&id);
             } else if let Some(id) = id_from_event(&event) {
                 choose_peak(id);
@@ -687,7 +696,23 @@ fn hits_html(hits: &[PlaceHit<'_>], highlight: usize) -> String {
             PlaceHit::Peak(peak) => peak,
             PlaceHit::Refuge(refuge) => {
                 let place = place_text(refuge.lon, refuge.lat);
-                html.push_str(&refuge_hit_markup(refuge, index == highlight, &place));
+                let row = refuge_hit_markup(refuge, index == highlight, &place);
+                // US-27: « Découvrir » from this refuge, next to its row.
+                let discover = format!(
+                    r#"<button type="button" class="hit-discover" data-discover="refuge:{id}" title="Itinéraires depuis ce refuge">Découvrir</button></li>"#,
+                    id = esc(&refuge.id)
+                );
+                match row.strip_suffix("</li>") {
+                    Some(head) => {
+                        html.push_str(r#"<li role="presentation" class="hit-row">"#);
+                        html.push_str(
+                            head.strip_prefix(r#"<li role="presentation">"#)
+                                .unwrap_or(head),
+                        );
+                        html.push_str(&discover);
+                    }
+                    None => html.push_str(&row),
+                }
                 continue;
             }
         };
