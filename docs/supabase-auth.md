@@ -159,3 +159,53 @@ Usage.
 par un `BroadcastChannel` entre les onglets du même navigateur (Presence et
 Broadcast émulés ; `&mp_as=Julien` simule un compte, sinon un visiteur). Ce
 mode n’est jamais actif sans ce paramètre et ne contacte pas Supabase.
+
+## 9. Profil coureur (US-25) : table `profil_physio`, consentement santé
+
+Le profil physiologique (masse, VO2max, FC max, FC de repos, âge, seuil,
+glucides) sert au sous-mode Trail **Réaliste** et, plus tard, aux temps
+estimés. La FC et le VO2max peuvent être des **données de santé** (RGPD,
+art. 9) : rien n’est envoyé sans consentement explicite.
+
+- **Visiteur** : profil gardé dans ce navigateur (`localStorage`, clé
+  `pyren3d.profil.v1`), jamais envoyé.
+- **Compte sans consentement** : même chose, aucun appel réseau avec le
+  profil. Le pied du formulaire « Mon profil » montre le texte de
+  consentement et une case **non cochée** « J’accepte d’enregistrer ces
+  données de santé dans mon compte ».
+- **Compte avec consentement** : une ligne dans `public.profil_physio`
+  (`consent_at` = date de l’accord). À la connexion, si le compte a déjà une
+  ligne, elle est utilisée (la copie locale reste sur l’appareil) ; sinon, si
+  un profil local existe, l’application propose de l’enregistrer dans le
+  compte — cette proposition est la demande de consentement (« Plus tard » :
+  plus reproposé sur cet appareil).
+- **Retrait** (« Retirer mon accord », puis confirmation) : la ligne est
+  **supprimée** ; une copie reste dans ce navigateur.
+- Rien de ce profil ne passe par Realtime (US-24).
+
+À faire une fois, par le propriétaire : **appliquer la migration**
+`supabase/migrations/20261205110000_profil_physio.sql`, dans **SQL Editor**
+(coller le fichier, Run) ou avec `supabase db push`. Elle crée :
+
+- la table `public.profil_physio`, une ligne par utilisateur
+  (`user_id uuid primary key default auth.uid()`, supprimée avec le compte),
+  les champs du profil avec des contraintes de plages plausibles (les mêmes
+  que le formulaire), les drapeaux `vo2max_estimated` / `hr_max_estimated`,
+  `source` (`manuel` ou `coros`, pour l’import Coros US-12b), `consent_at`
+  **obligatoire** (une ligne n’existe qu’avec consentement), `params_version`
+  (version de `modele-physio.v1.json`), `created_at`, `updated_at` (tenu à
+  jour par un déclencheur) ;
+- RLS activée, quatre politiques propriétaire pour `authenticated`
+  (`select`, `insert`, `update`, `delete`, `(select auth.uid()) = user_id`).
+  Rien pour `anon`.
+
+Elle peut être rejouée (`create table if not exists`, `drop policy if
+exists` avant chaque `create policy`). Tant qu’elle n’est pas appliquée,
+l’enregistrement dans le compte échoue avec un message dans le formulaire ;
+le profil local reste utilisable.
+
+**Développement uniquement** : `?profil=dev-compte` dans l’adresse émule un
+compte connecté (identifiant `dev-compte`) dont la « ligne serveur » vit en
+mémoire dans l’onglet (`profil.js`), pour capturer le parcours de
+consentement sans vraie connexion. Jamais actif sans ce paramètre ; ne
+contacte pas Supabase.

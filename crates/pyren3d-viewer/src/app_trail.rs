@@ -11,6 +11,11 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use glam::{Mat4, Vec3};
+use pyren3d_terrain::physio::model::{
+    m_tech, Conditions, Engine, Modifiers, PhysioState, Readout, Surface,
+};
+use pyren3d_terrain::physio::params::Params;
+use pyren3d_terrain::physio::ui::{readout_cells, readout_line};
 use pyren3d_terrain::trail_mode::anim::{
     animated_track_speed, cadence_factor, clip_rate, descent_posture, ik_enabled, target_weights,
     AnimWeights, WeightBlender,
@@ -32,7 +37,8 @@ use pyren3d_terrain::trail_mode::skeleton::Rig;
 use pyren3d_terrain::trail_mode::snap::{SnapIndex, SnapStatus, Snapper};
 use pyren3d_terrain::trail_mode::spec::*;
 use pyren3d_terrain::trail_mode::speed::{
-    find_start, free_step, wrap_deg, Blocked, FreeRunner, RunKeys, Terrain, GLACIER_MESSAGE,
+    find_start, free_step, free_step_with, wrap_deg, Blocked, FreeRunner, RunKeys, Terrain,
+    GLACIER_MESSAGE,
 };
 use pyren3d_terrain::{
     ground_height, hex_to_linear_rgba, AreaBounds, CameraMode, DrapedPoint, OsmAreas,
@@ -122,6 +128,35 @@ impl FreeStats {
     }
 }
 
+/// The Réaliste sub-mode (US-25): the engine of the active profile and its
+/// state since the sub-mode was entered (or ↺).
+struct Physio {
+    /// `profil::version()` the engine was built from.
+    version: u64,
+    engine: Engine,
+    state: PhysioState,
+    /// US-28 to US-31 extension points, all neutral in US-25.
+    mods: Modifiers,
+    readout: Option<Readout>,
+    grade: Option<&'static str>,
+    surface: Surface,
+}
+
+impl Physio {
+    fn new(version: u64, profile: &pyren3d_terrain::physio::profile::Profile) -> Self {
+        let engine = Engine::new(profile.athlete(Params::v1()));
+        Self {
+            version,
+            engine,
+            state: engine.start(),
+            mods: Modifiers::default(),
+            readout: None,
+            grade: None,
+            surface: Surface::Normal,
+        }
+    }
+}
+
 pub(super) struct TrailModeState {
     prefs: TrailPrefs,
     pub sub: SubMode,
@@ -137,6 +172,7 @@ pub(super) struct TrailModeState {
     session_t: HashMap<String, f64>,
     free: FreeRunner,
     stats: FreeStats,
+    physio: Option<Physio>,
     snapper: Snapper,
     snap_index: Option<(usize, SnapIndex)>,
     snap_status: SnapStatus,
@@ -190,6 +226,7 @@ impl TrailModeState {
             session_t: HashMap::new(),
             free: FreeRunner::new(0.0, 0.0, 0.0),
             stats: FreeStats::default(),
+            physio: None,
             snapper: Snapper::new(prefs.snap),
             snap_index: None,
             snap_status: SnapStatus::Free,
@@ -388,6 +425,11 @@ impl App {
             && (self.trail.prefs.sub_mode() == SubMode::Replay || self.trail.autoplay)
         {
             SubMode::Replay
+        } else if self.trail.prefs.sub_mode() == SubMode::Realistic
+            && !self.trail.autoplay
+            && crate::profil::active_profile().is_some()
+        {
+            SubMode::Realistic
         } else {
             SubMode::FreeRun
         };
@@ -407,7 +449,10 @@ impl App {
                 self.trail.playback.playing = false;
                 self.trail_place_replay(0.0);
             }
-            SubMode::FreeRun => {
+            SubMode::FreeRun | SubMode::Realistic => {
+                if sub == SubMode::Realistic {
+                    self.trail_physio_reset();
+                }
                 let start = if from == CameraMode::Ground {
                     self.walker.unwrap_or((
                         f64::from(self.camera.position.x),
@@ -561,8 +606,24 @@ impl App {
                 self.trail_place_replay(0.0);
                 self.trail.camera.snap();
             }
-            SubMode::FreeRun => {
-                self.trail.sub = SubMode::FreeRun;
+            SubMode::FreeRun | SubMode::Realistic => {
+                if sub == SubMode::Realistic && !self.trail_physio_reset() {
+                    // No complete profile: the form opens; the Réaliste
+                    // starts once it is saved.
+                    crate::profil::open(true);
+                    return;
+                }
+                if sub == SubMode::FreeRun {
+                    self.trail.physio = None;
+                }
+                let keep = self.trail.sub.keyboard();
+                self.trail.sub = sub;
+                if keep {
+                    // Course libre ↔ Réaliste: the runner stays where it is.
+                    self.trail.stats = FreeStats::default();
+                    self.trail.save();
+                    return;
+                }
                 let [x, _, z] = self.trail.feet;
                 let (x, z) = self.trail_valid_start((x, z));
                 self.trail.free = FreeRunner::new(x, z, self.trail.heading);
@@ -639,6 +700,93 @@ impl App {
         }
     }
 
+    // --- Réaliste (US-25) --------------------------------------------------
+
+    /// A fresh engine and state from the active profile; `false` without
+    /// one.
+    fn trail_physio_reset(&mut self) -> bool {
+        match crate::profil::active_profile() {
+            Some(profile) => {
+                self.trail.physio = Some(Physio::new(crate::profil::version(), &profile));
+                true
+            }
+            None => {
+                self.trail.physio = None;
+                false
+            }
+        }
+    }
+
+    /// The model readout for `pyren3dTrailInfo` and `pyren3dProfilInfo`
+    /// (never broadcast).
+    fn trail_physio_json(&self) -> serde_json::Value {
+        let Some(p) = self
+            .trail
+            .physio
+            .as_ref()
+            .filter(|_| self.mode == CameraMode::Trail && self.trail.sub == SubMode::Realistic)
+        else {
+            return serde_json::Value::Null;
+        };
+        let Some(r) = p.readout else {
+            return serde_json::json!({ "effortVo2r": p.engine.reference_effort().vo2r });
+        };
+        serde_json::json!({
+            "effortVo2r": p.engine.reference_effort().vo2r,
+            "speedMps": r.speed_mps,
+            "gait": r.gait.label(),
+            "vo2r": r.vo2r,
+            "vo2": r.vo2,
+            "vo2maxAlt": r.vo2max_alt,
+            "vo2maxRatio": r.vo2max_ratio,
+            "altitudeExtrapolated": r.altitude_extrapolated,
+            "slopeOutOfDomain": r.slope_out_of_domain,
+            "descentCapped": r.descent_capped,
+            "hrModel": r.hr_model,
+            "hr": r.hr,
+            "drift": r.drift,
+            "zone": r.zone,
+            "glycogenG": r.glycogen_g,
+            "glycogenFrac": r.glycogen_frac,
+            "refuelNeeded": r.refuel_needed,
+            "souffle": r.souffle,
+            "mTech": r.m_tech,
+            "grade": p.grade,
+            "surface": p.surface.key(),
+            "elapsedS": p.state.elapsed_s,
+            "movingS": p.state.moving_s,
+        })
+    }
+
+    /// Once per frame, in every mode: the profile module follows the
+    /// account; a profile saved from the Réaliste starts it; a changed or
+    /// removed profile rebuilds or leaves it.
+    pub(super) fn profil_frame(&mut self) {
+        let in_trail = self.mode == CameraMode::Trail;
+        let altitude = if in_trail {
+            Some(self.trail.feet[1])
+        } else {
+            let (x, z) = (
+                f64::from(self.camera.position.x),
+                f64::from(self.camera.position.z),
+            );
+            ground_height(&self.layout, &self.heights, x, z).map(f64::from)
+        };
+        let sub = if in_trail { self.trail.sub.key() } else { "" };
+        crate::profil::frame(altitude, self.trail_physio_json(), sub);
+        if crate::profil::take_saved_for_realistic() && in_trail {
+            self.trail_set_sub(SubMode::Realistic);
+        }
+        if in_trail && self.trail.sub == SubMode::Realistic {
+            let version = crate::profil::version();
+            if self.trail.physio.as_ref().map(|p| p.version) != Some(version)
+                && !self.trail_physio_reset()
+            {
+                self.trail_set_sub(SubMode::FreeRun);
+            }
+        }
+    }
+
     // --- actions and keys ------------------------------------------------
 
     pub(super) fn trail_actions(&mut self) {
@@ -669,7 +817,12 @@ impl App {
                 TrailAction::SeekDistance(d) if in_trail => self.trail_seek_distance(d),
                 TrailAction::ChooseTrack(id) if in_trail => self.trail_choose_track(id),
                 TrailAction::Replay(id) => self.trail_replay_track(id),
-                TrailAction::ResetStats => self.trail.stats = FreeStats::default(),
+                TrailAction::ResetStats => {
+                    self.trail.stats = FreeStats::default();
+                    if self.trail.sub == SubMode::Realistic {
+                        self.trail_physio_reset();
+                    }
+                }
                 TrailAction::Debug(json) => self.trail_debug(&json),
                 _ => {}
             }
@@ -691,10 +844,11 @@ impl App {
         let now = now_s();
         match key {
             TrailKey::ToggleSubMode => {
-                let next = match self.trail.sub {
-                    SubMode::Replay => SubMode::FreeRun,
-                    SubMode::FreeRun => SubMode::Replay,
-                };
+                let has_track = !self.trail_tracks().is_empty();
+                let next = self.trail.sub.next(has_track);
+                if self.trail.sub == SubMode::Realistic && !has_track {
+                    ui::show_pill(NO_TRACK_MESSAGE, TOAST_NO_TRACK_S, false, now);
+                }
                 self.trail_set_sub(next);
             }
             TrailKey::PlayPause => {
@@ -848,7 +1002,7 @@ impl App {
             self.trail.held_until = now_s() + v["seconds"].as_f64().unwrap_or(1.0);
         }
         if let (Some(x), Some(y)) = (v["lon"].as_f64(), v["lat"].as_f64()) {
-            if self.trail.sub == SubMode::FreeRun {
+            if self.trail.sub.keyboard() {
                 let (px, pz) = self.layout.projection.to_local(x, y);
                 let (px, pz) = self.trail_valid_start((px, pz));
                 self.trail.free = FreeRunner::new(px, pz, v["heading"].as_f64().unwrap_or(0.0));
@@ -899,7 +1053,7 @@ impl App {
                     self.trail_replay_frame(dt, now);
                 }
             }
-            SubMode::FreeRun => self.trail_free_frame(dt),
+            SubMode::FreeRun | SubMode::Realistic => self.trail_free_frame(dt),
         }
         self.trail.fade = (self.trail.fade + dt / RUNNER_FADE_S).min(1.0);
         self.trail_animate(dt);
@@ -909,7 +1063,7 @@ impl App {
             let sample = |x: f64, z: f64| ground_height(layout, heights, x, z);
             let recentre = match self.trail.sub {
                 SubMode::Replay if self.trail.playback.playing => Recentre::Replay,
-                SubMode::FreeRun
+                SubMode::FreeRun | SubMode::Realistic
                     if self.trail.speed > 0.0
                         && RunKeys::from_codes(self.trail_keys().iter().map(String::as_str))
                             .axes()
@@ -1235,14 +1389,65 @@ impl App {
             areas: self.trail_state.areas.as_deref(),
         };
         let mut free = self.trail.free;
-        let step = free_step(
-            &mut free,
-            keys,
-            camera_heading,
-            guide.map(|g| (g.tangent_deg, g.pull)),
-            dt,
-            &world,
-        );
+        let guide = guide.map(|g| (g.tangent_deg, g.pull));
+        let realistic = self.trail.sub == SubMode::Realistic;
+        let step = match self.trail.physio.as_mut().filter(|_| realistic) {
+            None => free_step(&mut free, keys, camera_heading, guide, dt, &world),
+            Some(physio) => {
+                // Réaliste: the speed of the model at the fixed reference
+                // effort (middle of Z2; US-26 will drive `effort`), with the
+                // slope of the DEM, the altitude, and the technicity of the
+                // snapped trail and of the ground.
+                let flags = world.areas.map(|a| a.flags_at(free.x, free.y));
+                physio.surface = match flags {
+                    Some(f) if f.glacier => Surface::Glacier,
+                    Some(f) if f.scree => Surface::Scree,
+                    Some(f) if f.bare_rock => Surface::Rock,
+                    _ => Surface::Normal,
+                };
+                let difficulty = match self.trail.snap_status {
+                    SnapStatus::On(way) => self.trail_state.trails.get(way).map(|t| t.difficulty),
+                    _ => None,
+                };
+                physio.grade = difficulty.map(|d| d.grade().unwrap_or("non coté"));
+                let tech = m_tech(Params::v1(), difficulty, physio.surface);
+                let altitude = self.trail.feet[1];
+                let effort = physio.engine.reference_effort();
+                let (engine, state, mods) = (physio.engine, physio.state, physio.mods);
+                let step = free_step_with(
+                    &mut free,
+                    keys,
+                    camera_heading,
+                    guide,
+                    dt,
+                    &world,
+                    |s, _shift, _glacier, back| {
+                        let at = Conditions {
+                            slope: s,
+                            altitude_m: altitude,
+                            m_tech: tech,
+                            moving: true,
+                        };
+                        let v = engine.instant(&state, effort, at, &mods).speed_mps;
+                        if back {
+                            v * BACK_FACTOR
+                        } else {
+                            v
+                        }
+                    },
+                );
+                let at = Conditions {
+                    slope: free.slope.value(),
+                    altitude_m: altitude,
+                    m_tech: tech,
+                    moving: free.speed > 0.0,
+                };
+                let mut r = engine.step(&mut physio.state, effort, at, &mods, dt);
+                r.speed_mps = free.speed;
+                physio.readout = Some(r);
+                step
+            }
+        };
         self.trail.free = free;
         self.trail_place_free();
         let h = self.trail.feet[1];
@@ -1255,7 +1460,7 @@ impl App {
                 ui::show_pill(&b.message(), TOAST_STOP_S, true, now);
             }
         }
-        if free.on_glacier && !self.trail.glacier_shown && free.speed > 0.0 {
+        if free.on_glacier && !self.trail.glacier_shown && free.speed > 0.0 && !realistic {
             ui::show_pill(GLACIER_MESSAGE, TOAST_STOP_S, false, now);
         }
         self.trail.glacier_shown = free.on_glacier;
@@ -1351,7 +1556,7 @@ impl App {
                 .iter()
                 .find(|t| Some(&t.stored.id) == st.track_id.as_ref())
                 .map_or(TEE_FREE_RUN.to_string(), |t| t.stored.color.clone()),
-            SubMode::FreeRun => TEE_FREE_RUN.to_string(),
+            SubMode::FreeRun | SubMode::Realistic => TEE_FREE_RUN.to_string(),
         };
         let n = normal_at(feet.x, feet.z);
         let light = &self.gpu.lighting;
@@ -1413,9 +1618,10 @@ impl App {
             )
         };
         let switch = format!(
-            r#"<div class="td-seg" role="radiogroup" aria-label="Sous-mode (B)">{}{}</div><button type="button" class="td-close" data-ta="close" aria-label="Quitter le Trail (R)" title="Quitter le Trail (R)">×</button>"#,
+            r#"<div class="td-seg" role="radiogroup" aria-label="Sous-mode (B)">{}{}{}</div><button type="button" class="td-close" data-ta="close" aria-label="Quitter le Trail (R)" title="Quitter le Trail (R)">×</button>"#,
             seg(replay, "rejeu", "Rejeu", !has_track),
-            seg(!replay, "libre", "Course libre", false)
+            seg(st.sub == SubMode::FreeRun, "libre", "Course libre", false),
+            seg(st.sub == SubMode::Realistic, "realiste", "Réaliste", false)
         );
         let credit = format!(r#"<p class="td-credit">{RUNNER_CREDIT}</p>"#);
         let cell = |i: usize, k: &str, sub: &str| {
@@ -1559,6 +1765,7 @@ impl App {
             ));
             dock_estimated = estimated;
         } else {
+            let realistic = st.sub == SubMode::Realistic;
             let visible = self.trail_state.toggle.visible;
             let (label, dot) = match st.snap_status {
                 SnapStatus::On(way) => {
@@ -1575,26 +1782,77 @@ impl App {
             };
             let on = st.snapper.enabled && visible;
             structure = format!(
-                r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Maj : courir (× 1,5)</span>{switch}</div><div class="td-free"><div class="td-lastkm"><span class="td-k">Altitude · dernier km</span><svg viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><polyline id="td-km" points="" fill="none" stroke="#F3F5F7" stroke-opacity="0.7" stroke-width="2"/></svg></div><div class="td-stats td-stats-6">{c0}{c1}{c2}{c3}{c4}{c5}</div><button type="button" class="td-reset" data-ta="reset" aria-label="Remettre à zéro" title="Remettre à zéro">↺</button></div>{credit}"##,
+                r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">{hint}</span>{switch}</div><div class="td-free"><div class="td-lastkm"><span class="td-k">Altitude · dernier km</span><svg viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><polyline id="td-km" points="" fill="none" stroke="#F3F5F7" stroke-opacity="0.7" stroke-width="2"/></svg></div><div class="td-stats td-stats-6">{c0}{c1}{c2}{c3}{c4}{c5}</div>{line}<button type="button" class="td-reset" data-ta="reset" aria-label="Remettre à zéro" title="Remettre à zéro">↺</button></div>{credit}"##,
                 dis = if visible { "" } else { " disabled" },
-                c0 = cell(0, "Vitesse", "Tobler × 2"),
-                c1 = cell(1, "Pente", ""),
-                c2 = cell(2, "Altitude", ""),
-                c3 = cell(3, "Distance", ""),
-                c4 = cell(4, "D+", ""),
+                hint = if realistic {
+                    "Effort : milieu de zone 2 (fixe)"
+                } else {
+                    "Maj : courir (× 1,5)"
+                },
+                line = if realistic {
+                    r#"<p class="td-line" id="td-line"></p>"#
+                } else {
+                    ""
+                },
+                c0 = if realistic {
+                    cell(0, "Allure", "modèle US-25")
+                } else {
+                    cell(0, "Vitesse", "Tobler × 2")
+                },
+                c1 = if realistic {
+                    cell(1, "FC", "modèle")
+                } else {
+                    cell(1, "Pente", "")
+                },
+                c2 = if realistic {
+                    cell(2, "Zone", "cible Z2")
+                } else {
+                    cell(2, "Altitude", "")
+                },
+                c3 = if realistic {
+                    cell(3, "Glycogène", "")
+                } else {
+                    cell(3, "Distance", "")
+                },
+                c4 = if realistic {
+                    cell(4, "Distance", "")
+                } else {
+                    cell(4, "D+", "")
+                },
                 c5 = cell(5, "Temps", ""),
             );
             let blocked = st.free.blocked.is_some();
-            fields.push(("td-c0".into(), format_speed_kmh(st.speed)));
-            fields.push(("td-c1".into(), format_slope(st.slope)));
-            fields.push(("td-c2".into(), format_alt(st.feet[1])));
-            fields.push(("td-c3".into(), format_km(st.stats.distance)));
-            fields.push(("td-c4".into(), format_alt(st.stats.ascent)));
-            fields.push(("td-c5".into(), format_chrono(st.stats.time)));
+            let physio = st.physio.as_ref().filter(|_| realistic);
+            if let Some((p, r)) = physio.and_then(|p| p.readout.map(|r| (p, r))) {
+                let [allure, hr, zone, glyco] = readout_cells(&r);
+                fields.push(("td-c0".into(), allure));
+                fields.push(("td-c1".into(), hr));
+                fields.push(("td-c2".into(), zone));
+                fields.push(("td-c3".into(), glyco));
+                fields.push(("td-c4".into(), format_km(st.stats.distance)));
+                fields.push(("td-c5".into(), format_chrono(st.stats.time)));
+                let slope = st.slope.to_radians().tan();
+                fields.push((
+                    "td-line".into(),
+                    readout_line(&r, st.feet[1], slope, p.grade, p.surface),
+                ));
+            } else {
+                fields.push(("td-c0".into(), format_speed_kmh(st.speed)));
+                fields.push(("td-c1".into(), format_slope(st.slope)));
+                fields.push(("td-c2".into(), format_alt(st.feet[1])));
+                fields.push(("td-c3".into(), format_km(st.stats.distance)));
+                fields.push(("td-c4".into(), format_alt(st.stats.ascent)));
+                fields.push(("td-c5".into(), format_chrono(st.stats.time)));
+            }
             attrs.push((
                 "td-c1".into(),
                 "class",
-                if blocked { "td-v is-alert" } else { "td-v" }.to_string(),
+                if blocked && !realistic {
+                    "td-v is-alert"
+                } else {
+                    "td-v"
+                }
+                .to_string(),
             ));
             let hist = &st.stats.history;
             let points = match (hist.front(), hist.back()) {
@@ -1686,7 +1944,7 @@ impl App {
             },
             "snapped": snapped,
             "sacScale": sac,
-            "blocked": st.free.blocked.filter(|_| st.sub == SubMode::FreeRun).map(Blocked::key),
+            "blocked": st.free.blocked.filter(|_| st.sub.keyboard()).map(Blocked::key),
             "glacier": st.free.on_glacier && st.sub == SubMode::FreeRun,
             "anim": weights_json(w),
             "ik": st.ik,
@@ -1706,7 +1964,9 @@ impl App {
             "pill": ui::pill_text(),
             "estimated": st.dock_estimated,
             "layout": ui::layout().key(),
+            "physio": self.trail_physio_json(),
         });
+        ui::set_sub(st.sub);
         ui::publish_info(json.to_string());
     }
 }

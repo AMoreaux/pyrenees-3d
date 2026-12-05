@@ -1,0 +1,259 @@
+//! `modele-physio.v1.json`: every constant of the model, published or
+//! designer hypothesis, in one file that can be recalibrated without code.
+//! Embedded with `include_str!` and parsed once with serde.
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use serde::Deserialize;
+
+/// The embedded parameters file, verbatim.
+pub const PARAMS_JSON: &str = include_str!("modele-physio.v1.json");
+
+/// Polynomial coefficients, highest degree first (`a5 … a0`).
+pub type Poly5 = [f64; 6];
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Minetti {
+    /// Running, Cr(i) (Minetti et al. 2002, eq. 1).
+    pub run: Poly5,
+    /// Walking, Cw(i) (eq. 2).
+    pub walk: Poly5,
+    /// Published domain of the slope `i`, fraction.
+    pub domain: [f64; 2],
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Altitude {
+    /// Relative VO2max loss per 1 000 m (Wehrlin and Hallén 2006).
+    pub decline_per_1000_m: f64,
+    /// Above this the decline is extrapolated (flagged).
+    pub validated_max_m: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Gait {
+    /// Walk when the walking speed is at most this, m/s.
+    pub walk_max_mps: f64,
+    /// ± band around it, m/s.
+    pub hysteresis_mps: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Technicity {
+    /// `T1` … `T6` → multiplier of the cost.
+    pub sac: BTreeMap<String, f64>,
+    pub unrated: f64,
+    pub off_trail: f64,
+    /// `gravel`, `rock`, `scree`, `snow`, `glacier` → added to the multiplier.
+    pub surface: BTreeMap<String, f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Crossover {
+    /// Share of VO2max (at altitude), increasing.
+    pub anchors_vo2max: Vec<f64>,
+    /// Share of the energy from carbohydrates at each anchor.
+    pub f_cho: Vec<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Presets {
+    pub low: f64,
+    pub normal: f64,
+    pub high: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Glycogen {
+    pub presets_g: Presets,
+    pub carb_energy_kj_per_g: f64,
+    pub crossover: Crossover,
+    /// Below this share of G₀ the intensity cap starts to fall.
+    pub low_reserve_from: f64,
+    /// The cap at 0 %, share of VO2R.
+    pub low_reserve_cap_vo2r: f64,
+    /// « Ravitaillement nécessaire » below this share of G₀.
+    pub refuel_at: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Drift {
+    pub delay_s: f64,
+    /// Relative HR increase per 100 min after the delay.
+    pub per_100_min: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Souffle {
+    pub drain_above_vo2r: f64,
+    /// Time to empty at 100 % VO2R at sea level, s.
+    pub full_effort_s: f64,
+    /// Relative reduction of that time per 1 000 m.
+    pub reduction_per_1000_m: f64,
+    /// Once empty, the gauge must refill to this share before the
+    /// intensity is free again.
+    pub release_at: f64,
+    /// Empty to full below the drain threshold, s.
+    pub refill_s: f64,
+}
+
+/// The whole file.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Params {
+    pub name: String,
+    pub version: u32,
+    pub minetti: Minetti,
+    pub o2_energy_kj_per_l: f64,
+    pub vo2_rest_ml_kg_min: f64,
+    pub altitude: Altitude,
+    pub gait: Gait,
+    pub descent_cap_mps: f64,
+    /// Lower bounds of Z1 … Z5 and the top of Z5, share of the HR reserve.
+    pub zones_fcr: [f64; 6],
+    pub threshold_bounds_fcr: [f64; 2],
+    /// Reference intensity: the middle of this zone.
+    pub reference_zone: usize,
+    pub technicity: Technicity,
+    pub glycogen: Glycogen,
+    pub drift: Drift,
+    pub souffle: Souffle,
+    pub recovery_s: f64,
+    /// Status and source of each group (published or hypothesis).
+    pub notes: BTreeMap<String, String>,
+}
+
+impl Params {
+    /// Parses a parameters file.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        serde_json::from_str(text).map_err(|e| format!("modele-physio : {e}"))
+    }
+
+    /// The embedded v1 file, parsed once.
+    pub fn v1() -> &'static Params {
+        static PARAMS: OnceLock<Params> = OnceLock::new();
+        PARAMS.get_or_init(|| Params::parse(PARAMS_JSON).expect("modele-physio.v1.json"))
+    }
+
+    /// Share of VO2R in the middle of zone `zone` (1 … 5).
+    pub fn zone_middle(&self, zone: usize) -> f64 {
+        let z = zone.clamp(1, 5);
+        0.5 * (self.zones_fcr[z - 1] + self.zones_fcr[z])
+    }
+
+    /// The reference intensity (middle of Z2: 0.65 VO2R).
+    pub fn reference_intensity(&self) -> f64 {
+        self.zone_middle(self.reference_zone)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_embedded_file_parses_and_matches_the_documented_values() {
+        let p = Params::v1();
+        assert_eq!(p.name, "modele-physio");
+        assert_eq!(p.version, 1);
+        assert_eq!(p.minetti.run, [155.4, -30.4, -43.3, 46.3, 19.5, 3.6]);
+        assert_eq!(p.minetti.walk, [280.5, -58.7, -76.8, 51.9, 19.6, 2.5]);
+        assert_eq!(p.minetti.domain, [-0.45, 0.45]);
+        assert_eq!(p.o2_energy_kj_per_l, 20.9);
+        assert_eq!(p.vo2_rest_ml_kg_min, 3.5);
+        assert_eq!(p.altitude.decline_per_1000_m, 0.063);
+        assert_eq!(p.altitude.validated_max_m, 2_800.0);
+        assert_eq!(p.gait.walk_max_mps, 2.0);
+        assert_eq!(p.gait.hysteresis_mps, 0.1);
+        assert_eq!(p.descent_cap_mps, 5.0);
+        assert_eq!(p.zones_fcr, [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]);
+        let sac = |k: &str| p.technicity.sac[k];
+        assert_eq!(
+            [
+                sac("T1"),
+                sac("T2"),
+                sac("T3"),
+                sac("T4"),
+                sac("T5"),
+                sac("T6")
+            ],
+            [1.0, 1.0, 1.1, 1.25, 1.4, 1.4]
+        );
+        let surf = |k: &str| p.technicity.surface[k];
+        assert_eq!(
+            [
+                surf("gravel"),
+                surf("rock"),
+                surf("scree"),
+                surf("snow"),
+                surf("glacier")
+            ],
+            [0.03, 0.05, 0.1, 0.15, 0.2]
+        );
+        let g = &p.glycogen;
+        assert_eq!(
+            (g.presets_g.low, g.presets_g.normal, g.presets_g.high),
+            (293.0, 540.0, 639.0)
+        );
+        assert_eq!(g.carb_energy_kj_per_g, 17.0);
+        assert_eq!(g.low_reserve_from, 0.25);
+        assert_eq!(g.low_reserve_cap_vo2r, 0.5);
+        assert_eq!(
+            g.crossover.anchors_vo2max.len(),
+            g.crossover.f_cho.len(),
+            "one share per anchor"
+        );
+        assert!(g.crossover.anchors_vo2max.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!((p.drift.delay_s, p.drift.per_100_min), (900.0, 0.05));
+        assert_eq!(p.souffle.drain_above_vo2r, 0.85);
+        assert_eq!(p.souffle.full_effort_s, 360.0);
+        assert_eq!(p.souffle.reduction_per_1000_m, 0.145);
+        assert_eq!(p.souffle.release_at, 0.3);
+        assert_eq!(p.recovery_s, 60.0);
+        assert!((p.reference_intensity() - 0.65).abs() < 1e-12);
+    }
+
+    #[test]
+    fn every_unpublished_group_is_a_named_hypothesis() {
+        let notes = &Params::v1().notes;
+        for key in [
+            "minetti_out_of_domain",
+            "gait",
+            "descent_cap_mps",
+            "threshold_bounds_fcr",
+            "reference_zone",
+            "technicity",
+            "crossover",
+            "low_reserve",
+            "refuel_at",
+            "drift",
+            "souffle",
+            "recovery_s",
+        ] {
+            assert!(
+                notes.get(key).is_some_and(|n| n.contains("Hypothèse")),
+                "{key} must be documented as a hypothesis"
+            );
+        }
+        for key in [
+            "minetti",
+            "o2_energy_kj_per_l",
+            "altitude",
+            "carb_energy_kj_per_g",
+        ] {
+            assert!(
+                notes.get(key).is_some_and(|n| n.contains("Publiée")),
+                "{key}"
+            );
+        }
+        assert!(notes["crossover"].contains("à confirmer"));
+        assert!(notes["crossover"].contains("Brooks et Mercier 1994"));
+        assert!(notes["crossover"].contains("Romijn et al. 1993"));
+    }
+
+    #[test]
+    fn a_broken_file_is_an_error() {
+        assert!(Params::parse("{}").is_err());
+        assert!(Params::parse("nope").is_err());
+    }
+}

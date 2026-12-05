@@ -31,6 +31,8 @@ mod photo_store;
 #[cfg(target_arch = "wasm32")]
 mod photos;
 #[cfg(target_arch = "wasm32")]
+mod profil;
+#[cfg(target_arch = "wasm32")]
 mod refuges;
 #[cfg(target_arch = "wasm32")]
 mod relief;

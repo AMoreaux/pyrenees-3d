@@ -126,12 +126,13 @@ pub struct TrailPrefs {
     pub camera_distance_m: Option<f64>,
 }
 
-/// A sub-mode key held by value (« rejeu » or « libre »).
+/// A sub-mode key held by value (« rejeu », « libre » or « realiste »).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SubModeKey {
     Rejeu,
     Libre,
+    Realiste,
 }
 
 pub const PREFS_STORAGE_KEY: &str = "pyrenees3d.trail";
@@ -152,6 +153,7 @@ impl TrailPrefs {
         match self.sub_mode {
             SubModeKey::Rejeu => SubMode::Replay,
             SubModeKey::Libre => SubMode::FreeRun,
+            SubModeKey::Realiste => SubMode::Realistic,
         }
     }
 
@@ -159,6 +161,7 @@ impl TrailPrefs {
         self.sub_mode = match sub {
             SubMode::Replay => SubModeKey::Rejeu,
             SubMode::FreeRun => SubModeKey::Libre,
+            SubMode::Realistic => SubModeKey::Realiste,
         };
     }
 
@@ -223,5 +226,11 @@ mod tests {
         ));
         assert_eq!(odd.multiplier_index, MULTIPLIERS.len() - 1);
         assert_eq!(odd.camera_distance_m, Some(15.0));
+        p.set_sub_mode(SubMode::Realistic);
+        assert!(p.to_json().contains(r#""sousMode":"realiste""#));
+        assert_eq!(
+            TrailPrefs::parse(Some(&p.to_json())).sub_mode(),
+            SubMode::Realistic
+        );
     }
 }

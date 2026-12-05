@@ -23,6 +23,7 @@ mod osm_areas;
 mod peaks;
 mod photo_store;
 mod photo_ui;
+pub mod physio;
 mod placement;
 mod projection;
 mod quadtree;

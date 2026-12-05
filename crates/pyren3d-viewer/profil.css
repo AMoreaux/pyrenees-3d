@@ -1,0 +1,395 @@
+/* Runner profile, US-25 (MockProfil): a 640 px frosted-glass window over a
+   dimmed view, fields on the left, « Ce que le modèle en déduit » on the
+   right, the health-data consent in the foot. Same glass as the sign-in
+   window. Also the « Mon profil » button of the account row and the one-line
+   readout of the Réaliste Trail dock. */
+
+#profil-dialog[hidden] {
+  display: none;
+}
+
+#profil-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 16, 24, 0.45);
+  color: #f3f5f7;
+  font-family: Inter, "Segoe UI", sans-serif;
+}
+
+.pf-card {
+  position: relative;
+  box-sizing: border-box;
+  width: 640px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 22px 26px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: rgba(12, 16, 22, 0.72);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.pf-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+.pf-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.pf-sub {
+  margin: 2px 0 0;
+  color: #8592a3;
+  font-size: 12px;
+}
+
+.pf-close {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f5f7;
+  font: 600 15px/26px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.pf-close:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.pf-mig {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 122, 61, 0.12);
+  color: #ffd2bd;
+  font-size: 12px;
+}
+
+.pf-body {
+  display: grid;
+  grid-template-columns: 1fr 230px;
+  gap: 22px;
+  margin: 0;
+}
+
+.pf-field {
+  margin-bottom: 8px;
+}
+
+.pf-label {
+  display: block;
+  margin-bottom: 3px;
+  color: #b7c0cc;
+  font-size: 11px;
+}
+
+.pf-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pf-input {
+  width: 76px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f5f7;
+  font: 600 14px/26px Inter, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-input:focus {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 0;
+}
+
+.pf-input[aria-invalid="true"] {
+  border-color: #ff6b6b;
+}
+
+.pf-unit {
+  color: #8592a3;
+  font-size: 11px;
+}
+
+.pf-err {
+  min-height: 0;
+  margin: 2px 0 0;
+  color: #ff9a9a;
+  font-size: 11px;
+}
+
+.pf-err:empty {
+  display: none;
+}
+
+.pf-est,
+.pf-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #ffb08a;
+  font: 600 11px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.pf-est {
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 122, 61, 0.7);
+  border-radius: 11px;
+}
+
+.pf-est:hover,
+.pf-link:hover {
+  color: #ffd2bd;
+}
+
+.pf-badge {
+  padding: 1px 7px;
+  border-radius: 9px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.pf-badge[hidden] {
+  display: none;
+}
+
+.pf-badge.is-est {
+  background: rgba(95, 212, 230, 0.16);
+  color: #8fe3ef;
+}
+
+.pf-badge.is-hyp {
+  background: rgba(255, 196, 107, 0.16);
+  color: #ffd38f;
+}
+
+.pf-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.pf-seg.is-small {
+  margin: 2px 0 4px;
+}
+
+.pf-opt {
+  height: 24px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #b7c0cc;
+  font: 600 12px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.pf-opt[aria-checked="true"] {
+  background: rgba(255, 122, 61, 0.9);
+  color: #10161f;
+}
+
+.pf-stock {
+  margin: 6px 0 0;
+  color: #b7c0cc;
+  font-size: 11px;
+}
+
+.pf-right {
+  padding-left: 18px;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pf-rt {
+  margin: 0 0 8px;
+  color: #8592a3;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.pf-d {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.pf-dk {
+  color: #b7c0cc;
+}
+
+.pf-dv {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.pf-dn {
+  grid-column: 2;
+  color: #8592a3;
+  font-size: 10px;
+  text-align: right;
+}
+
+.pf-dnote {
+  margin: -2px 0 8px;
+  color: #8592a3;
+  font-size: 10px;
+}
+
+.pf-zones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 10px;
+}
+
+.pf-z {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-z2 {
+  background: rgba(95, 212, 230, 0.18);
+}
+
+.pf-src {
+  margin: 12px 0 0;
+  color: #8592a3;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.pf-foot {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pf-note,
+.pf-ctext {
+  margin: 0 0 8px;
+  color: #b7c0cc;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.pf-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pf-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: #ff7a3d;
+}
+
+.pf-msg {
+  margin: 8px 0 0;
+  color: #ffd38f;
+  font-size: 11px;
+}
+
+.pf-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pf-primary,
+.pf-secondary,
+.pf-danger {
+  height: 30px;
+  padding: 0 16px;
+  border-radius: 15px;
+  font: 600 12px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.pf-primary {
+  border: 0;
+  background: #ff7a3d;
+  color: #10161f;
+}
+
+.pf-primary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.pf-secondary {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: transparent;
+  color: #f3f5f7;
+}
+
+.pf-danger {
+  border: 0;
+  background: #e5484d;
+  color: #fff;
+}
+
+#profil-dialog button:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+@media (max-width: 680px) {
+  .pf-body {
+    grid-template-columns: 1fr;
+  }
+  .pf-right {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+/* « Mon profil » in the account row. */
+.ac-btn.is-ghost {
+  margin-right: 4px;
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #b7c0cc;
+}
+
+/* Réaliste readout line of the Trail dock. */
+.td-line {
+  margin: 6px 0 0;
+  color: #b7c0cc;
+  font-size: 11px;
+  line-height: 1.4;
+}

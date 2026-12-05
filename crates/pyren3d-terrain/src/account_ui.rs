@@ -93,7 +93,7 @@ pub fn account_row_markup(line: &AccountLine) -> String {
                 .to_string()
         }
         AccountLine::SignedOut => {
-            r#"<div class="ac-row"><span class="ac-avatar is-off" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="7" r="3.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.5 17c.8-3.2 3.3-4.8 6.5-4.8s5.7 1.6 6.5 4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span><span class="ac-text"><span class="ac-title">Non connecté</span><span class="ac-sub">Imports gardés dans ce navigateur</span></span><button type="button" class="ac-btn" data-action="acct-signin">Se connecter</button></div>"#
+            r#"<div class="ac-row"><span class="ac-avatar is-off" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="7" r="3.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3.5 17c.8-3.2 3.3-4.8 6.5-4.8s5.7 1.6 6.5 4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span><span class="ac-text"><span class="ac-title">Non connecté</span><span class="ac-sub">Imports gardés dans ce navigateur</span></span><button type="button" class="ac-btn is-ghost" data-action="acct-profil" title="Profil coureur, gardé dans ce navigateur">Mon profil</button><button type="button" class="ac-btn" data-action="acct-signin">Se connecter</button></div>"#
                 .to_string()
         }
         AccountLine::SignedIn {
@@ -102,7 +102,7 @@ pub fn account_row_markup(line: &AccountLine) -> String {
             menu_open,
         } => {
             let menu = if *menu_open {
-                r#"<div class="tp-menu ac-menu" role="menu"><button type="button" role="menuitem" class="is-danger" data-action="acct-signout">Se déconnecter</button></div>"#
+                r#"<div class="tp-menu ac-menu" role="menu"><button type="button" role="menuitem" data-action="acct-profil">Mon profil</button><button type="button" role="menuitem" class="is-danger" data-action="acct-signout">Se déconnecter</button></div>"#
             } else {
                 ""
             };
@@ -428,6 +428,8 @@ mod tests {
     fn account_row_and_sync_offer() {
         let out = account_row_markup(&AccountLine::SignedOut);
         assert!(out.contains("Se connecter") && out.contains("acct-signin"));
+        // US-25: « Mon profil » for visitors (local profile) and accounts.
+        assert!(out.contains(">Mon profil<") && out.contains("acct-profil"));
         let line = AccountLine::SignedIn {
             email: "antoine.moreaux@exemple.fr".into(),
             status: "Synchronisé il y a 1\u{a0}min".into(),
@@ -436,6 +438,7 @@ mod tests {
         let html = account_row_markup(&line);
         assert!(html.contains(">AM<") && html.contains("Synchronisé il y a 1"));
         assert!(html.contains("acct-signout"));
+        assert!(html.contains(r#"data-action="acct-profil">Mon profil<"#));
         let offer = sync_offer_markup(2, 1, None);
         assert!(offer.contains("3 imports locaux sur cet ordinateur"));
         assert!(offer.contains("2 photos et 1 trace importées sans compte"));

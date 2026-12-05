@@ -254,6 +254,7 @@ async fn boot() -> Result<(), String> {
         crate::trail_mode::wire(&document);
         crate::multiplayer::wire(&document);
         account::wire(&document);
+        crate::profil::wire(&document);
         if let Err(err) = storage {
             tracks::toast_error(
                 "Stockage local",
@@ -882,6 +883,7 @@ impl App {
         self.redrape_frame();
         self.tracks_frame();
         self.account_frame();
+        self.profil_frame();
         let hover = overlay::hover();
         self.place_labels(view_proj, hover);
         overlay::sync_search_eye(

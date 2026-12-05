@@ -62,10 +62,13 @@
     <link data-trunk rel="css" href="trail.css" />
     <link data-trunk rel="css" href="auth.css" />
     <link data-trunk rel="css" href="multiplayer.css" />
+    <link data-trunk rel="css" href="profil.css" />
     <link data-trunk rel="copy-file" href="auth.js" />
     <script type="module" src="auth.js"></script>
     <link data-trunk rel="copy-file" href="multiplayer.js" />
     <script type="module" src="multiplayer.js"></script>
+    <link data-trunk rel="copy-file" href="profil.js" />
+    <script type="module" src="profil.js"></script>
     <link data-trunk rel="copy-dir" href="assets" />
   </head>
   <body>
@@ -191,7 +194,7 @@
         <p class="help-mode help-carte">Mode <strong>Carte</strong> (par défaut)</p>
         <p class="help-mode help-vol">Mode <strong>Vol libre</strong></p>
         <p class="help-mode help-sol">Mode <strong>Au sol</strong></p>
-        <p class="help-mode help-trail">Mode <strong>Trail</strong> · Rejeu ou Course libre</p>
+        <p class="help-mode help-trail">Mode <strong>Trail</strong> · Rejeu, Course libre ou Réaliste</p>
         <dl class="help-list help-carte">
           <dt>Glisser</dt><dd>Déplacer la carte</dd>
           <dt>Glisser clic droit · Maj + glisser</dt><dd>Tourner et incliner autour du point saisi (8° à 80° de la verticale)</dd>
@@ -217,12 +220,13 @@
         </dl>
         <dl class="help-list help-trail">
           <dt>R</dt><dd>Quitter le Trail (retour au mode précédent)</dd>
-          <dt>B</dt><dd>Rejeu ou Course libre</dd>
+          <dt>B</dt><dd>Rejeu, Course libre ou Réaliste</dd>
           <dt>Glisser · molette · + / −</dt><dd>Tourner autour du coureur · distance de 3 à 15 m</dd>
           <dt>Espace · J / K</dt><dd>Rejeu : lecture ou pause · multiplicateur 0,5× à 64×</dd>
           <dt>← / → · Début</dt><dd>Rejeu : reculer ou avancer de 1 % · revenir au départ</dd>
           <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Course libre : courir (Maj : plus vite, × 1,5)</dd>
           <dt>I</dt><dd>Course libre : accrochage aux sentiers</dd>
+          <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Réaliste : courir à l’allure du modèle (profil coureur, effort zone 2)</dd>
           <dt>N</dt><dd>Orienter au nord</dd>
         </dl>
         <dl class="help-list help-all">
@@ -239,6 +243,7 @@
       </div>
     </div>
     <div id="auth-dialog" hidden lang="fr"></div>
+    <div id="profil-dialog" hidden lang="fr"></div>
     <div id="service-banner" hidden lang="fr" role="status"></div>
     <div id="toasts" lang="fr" aria-live="polite"></div>
     <div id="drop-zone" hidden lang="fr">
