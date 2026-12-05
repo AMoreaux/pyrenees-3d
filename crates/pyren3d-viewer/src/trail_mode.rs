@@ -43,6 +43,12 @@ thread_local! {
     static PILL: RefCell<Option<(String, f64)>> = const { RefCell::new(None) };
     static LAYOUT: Cell<Option<Layout>> = const { Cell::new(None) };
     static SCRUBBING: Cell<bool> = const { Cell::new(false) };
+    static SUB: Cell<SubMode> = const { Cell::new(SubMode::Replay) };
+}
+
+/// The sub-mode shown, for `pyren3dTrailSubmode()`.
+pub fn set_sub(sub: SubMode) {
+    SUB.with(|s| s.set(sub));
 }
 
 pub fn push(action: TrailAction) {
@@ -285,6 +291,7 @@ pub fn wire(document: &web_sys::Document) {
                 Some("close") => TrailAction::Exit,
                 Some("rejeu") => TrailAction::SetSub(SubMode::Replay),
                 Some("libre") => TrailAction::SetSub(SubMode::FreeRun),
+                Some("realiste") => TrailAction::SetSub(SubMode::Realistic),
                 Some("play") => TrailAction::Key(TrailKey::PlayPause),
                 Some("slower") => TrailAction::Key(TrailKey::Slower),
                 Some("faster") => TrailAction::Key(TrailKey::Faster),
@@ -344,6 +351,16 @@ pub fn wire(document: &web_sys::Document) {
     });
     let _ = js_sys::Reflect::set(&window, &"pyren3dTrailSet".into(), set.as_ref());
     set.forget();
+    // `pyren3dTrailSubmode()` → « rejeu », « libre » or « realiste »;
+    // `pyren3dTrailSubmode("realiste")` asks for that sub-mode (in the Trail).
+    let sub = Closure::<dyn FnMut(JsValue) -> String>::new(|value: JsValue| {
+        if let Some(sub) = value.as_string().as_deref().and_then(SubMode::parse) {
+            push(TrailAction::SetSub(sub));
+        }
+        SUB.with(Cell::get).key().to_string()
+    });
+    let _ = js_sys::Reflect::set(&window, &"pyren3dTrailSubmode".into(), sub.as_ref());
+    sub.forget();
 }
 
 /// Whether a pointer event is on the dock (not a terrain click).

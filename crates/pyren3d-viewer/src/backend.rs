@@ -69,7 +69,7 @@ fn thrown(error: JsValue) -> AuthFailure {
 }
 
 /// Parses `{"ok":…}`; `Ok` carries `data`.
-fn parsed(reply: Result<JsValue, JsValue>) -> BackendResult<Value> {
+pub(crate) fn parsed(reply: Result<JsValue, JsValue>) -> BackendResult<Value> {
     let text = reply.map_err(thrown)?.as_string().unwrap_or_default();
     let value: Value = serde_json::from_str(&text).map_err(|err| AuthFailure {
         message: format!("réponse illisible : {err}"),

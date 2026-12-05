@@ -20,6 +20,8 @@ pub fn key_toggles_trail(
 pub enum SubMode {
     Replay,
     FreeRun,
+    /// « Réaliste » (US-25): speed from the physiological model.
+    Realistic,
 }
 
 impl SubMode {
@@ -27,13 +29,31 @@ impl SubMode {
         match self {
             SubMode::Replay => "rejeu",
             SubMode::FreeRun => "libre",
+            SubMode::Realistic => "realiste",
         }
+    }
+
+    /// B: Rejeu → Course libre → Réaliste → Rejeu. Without a track the
+    /// Rejeu is skipped (Réaliste → Course libre).
+    pub fn next(self, has_track: bool) -> Self {
+        match self {
+            SubMode::Replay => SubMode::FreeRun,
+            SubMode::FreeRun => SubMode::Realistic,
+            SubMode::Realistic if has_track => SubMode::Replay,
+            SubMode::Realistic => SubMode::FreeRun,
+        }
+    }
+
+    /// Driven with the keyboard (Course libre and Réaliste).
+    pub fn keyboard(self) -> bool {
+        self != SubMode::Replay
     }
 
     pub fn parse(text: &str) -> Option<Self> {
         match text {
             "rejeu" => Some(SubMode::Replay),
             "libre" => Some(SubMode::FreeRun),
+            "realiste" => Some(SubMode::Realistic),
             _ => None,
         }
     }
@@ -42,7 +62,7 @@ impl SubMode {
 /// What a key does in the Trail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrailKey {
-    /// B: Rejeu ↔ Course libre.
+    /// B: Rejeu → Course libre → Réaliste.
     ToggleSubMode,
     /// Space (Rejeu).
     PlayPause,
@@ -203,6 +223,39 @@ mod tests {
             SubMode::parse(SubMode::FreeRun.key()),
             Some(SubMode::FreeRun)
         );
+        // Réaliste has the keys of the Course libre (no J / K, Space yet).
+        for code in [
+            "KeyB",
+            "KeyW",
+            "ArrowLeft",
+            "ShiftLeft",
+            "KeyI",
+            "Space",
+            "KeyJ",
+            "KeyK",
+            "KeyF",
+            "KeyT",
+            "Home",
+        ] {
+            assert_eq!(
+                trail_key(code, Realistic),
+                trail_key(code, FreeRun),
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn b_cycles_three_sub_modes() {
+        use SubMode::*;
+        assert_eq!(Replay.next(true), FreeRun);
+        assert_eq!(FreeRun.next(true), Realistic);
+        assert_eq!(Realistic.next(true), Replay);
+        assert_eq!(FreeRun.next(false), Realistic);
+        assert_eq!(Realistic.next(false), FreeRun);
+        assert_eq!(SubMode::parse("realiste"), Some(Realistic));
+        assert_eq!(Realistic.key(), "realiste");
+        assert!(Realistic.keyboard() && FreeRun.keyboard() && !Replay.keyboard());
     }
 
     #[test]

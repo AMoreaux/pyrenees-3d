@@ -282,9 +282,14 @@ visible.
   `cameraDistance`, `cameraYawOffset`, `fade`, `modelLoaded`, `joints`,
   `track` (`id`, `name`, `timed`, `t`, `duration`, `progress`, `distanceM`,
   `totalM`, `ascentM`, `stops`, `gaps`), `free` (`distanceM`, `ascentM`,
-  `timeS`), `sunOverrideMs`, `pill`, `layout`.
+  `timeS`), `sunOverrideMs`, `pill`, `layout`, `physio` (Réaliste only,
+  US-25: model readout — `speedMps`, `gait`, `vo2r`, `hr`, `zone`,
+  `glycogenFrac`, `vo2maxRatio`, `mTech`, `grade`, `surface`, flags; never
+  broadcast).
+- `window.pyren3dTrailSubmode()` → `"rejeu"`, `"libre"` or `"realiste"`;
+  with an argument, asks for that sub-mode (US-25).
 - `window.pyren3dTrailSet({...})`: any of `enter: true`, `exit: true`,
-  `submode: "rejeu" | "libre"`, `track: id`, `multiplier: 8`, `play: bool`,
+  `submode: "rejeu" | "libre" | "realiste"`, `track: id`, `multiplier: 8`, `play: bool`,
   `seek: 0..1`, `snap: bool`, `distance: m`, `lon` / `lat` (+ `heading`) to
   place the free runner, and `keys: ["KeyW", "ShiftLeft"], seconds: 5` to hold
   keys for a while (a headless test can make the runner run on a trail).

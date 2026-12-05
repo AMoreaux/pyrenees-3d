@@ -291,6 +291,29 @@ pub fn free_step(
     dt: f64,
     terrain: &impl Terrain,
 ) -> f64 {
+    free_step_with(
+        runner,
+        keys,
+        camera_heading_deg,
+        guide,
+        dt,
+        terrain,
+        runner_speed,
+    )
+}
+
+/// [`free_step`] with another speed law `speed(slope, shift, glacier,
+/// backward)`, m/s: the Réaliste sub-mode (US-25) moves with the same keys,
+/// guide and refusals, at the speed of the physiological model.
+pub fn free_step_with(
+    runner: &mut FreeRunner,
+    keys: RunKeys,
+    camera_heading_deg: f64,
+    guide: Option<(f64, [f64; 2])>,
+    dt: f64,
+    terrain: &impl Terrain,
+    mut speed: impl FnMut(f64, bool, bool, bool) -> f64,
+) -> f64 {
     runner.on_glacier = terrain.in_glacier(runner.x, runner.y);
     let Some(asked) = keys.direction(camera_heading_deg) else {
         runner.speed = 0.0;
@@ -306,7 +329,7 @@ pub fn free_step(
     let raw = slope_along(runner.x, runner.y, dir, &sample).unwrap_or(0.0);
     let s = runner.slope.push(raw, dt);
     let back = keys.backward() && guide.is_none();
-    let v = runner_speed(s, keys.run, runner.on_glacier, back);
+    let v = speed(s, keys.run, runner.on_glacier, back);
     let h = dir.to_radians();
     let step = v * dt;
     let pull = guide.map_or([0.0, 0.0], |(_, pull)| pull);

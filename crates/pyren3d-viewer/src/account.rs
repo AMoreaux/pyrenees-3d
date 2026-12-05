@@ -330,6 +330,11 @@ pub fn panel_click(action: &str, button: &Element) -> bool {
             st(|s| s.menu_open = !s.menu_open);
             mark_dirty();
         }
+        "acct-profil" => {
+            st(|s| s.menu_open = false);
+            mark_dirty();
+            crate::profil::open(false);
+        }
         "acct-signout" => {
             st(|s| s.menu_open = false);
             open_dialog(Dialog::ConfirmSignOut);

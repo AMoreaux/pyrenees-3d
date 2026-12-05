@@ -1,0 +1,74 @@
+{
+  "name": "modele-physio",
+  "version": 1,
+  "description": "Paramètres du moteur physiologique de Pyrénées 3D (US-25). Les constantes publiées sont citées ; toute autre valeur est une hypothèse designer, nommée, recalibrable sans livrer de code (vraies traces GPX, sorties Coros).",
+  "minetti": {
+    "run": [155.4, -30.4, -43.3, 46.3, 19.5, 3.6],
+    "walk": [280.5, -58.7, -76.8, 51.9, 19.6, 2.5],
+    "domain": [-0.45, 0.45]
+  },
+  "o2_energy_kj_per_l": 20.9,
+  "vo2_rest_ml_kg_min": 3.5,
+  "altitude": {
+    "decline_per_1000_m": 0.063,
+    "validated_max_m": 2800.0
+  },
+  "gait": {
+    "walk_max_mps": 2.0,
+    "hysteresis_mps": 0.1
+  },
+  "descent_cap_mps": 5.0,
+  "zones_fcr": [0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+  "threshold_bounds_fcr": [0.71, 0.89],
+  "reference_zone": 2,
+  "technicity": {
+    "sac": { "T1": 1.0, "T2": 1.0, "T3": 1.1, "T4": 1.25, "T5": 1.4, "T6": 1.4 },
+    "unrated": 1.0,
+    "off_trail": 1.0,
+    "surface": { "gravel": 0.03, "rock": 0.05, "scree": 0.1, "snow": 0.15, "glacier": 0.2 }
+  },
+  "glycogen": {
+    "presets_g": { "low": 293.0, "normal": 540.0, "high": 639.0 },
+    "carb_energy_kj_per_g": 17.0,
+    "crossover": {
+      "anchors_vo2max": [0.0, 0.25, 0.65, 0.85, 1.0],
+      "f_cho": [0.25, 0.25, 0.6, 0.8, 0.95]
+    },
+    "low_reserve_from": 0.25,
+    "low_reserve_cap_vo2r": 0.5,
+    "refuel_at": 0.25
+  },
+  "drift": {
+    "delay_s": 900.0,
+    "per_100_min": 0.05
+  },
+  "souffle": {
+    "drain_above_vo2r": 0.85,
+    "full_effort_s": 360.0,
+    "reduction_per_1000_m": 0.145,
+    "release_at": 0.3,
+    "refill_s": 180.0
+  },
+  "recovery_s": 60.0,
+  "notes": {
+    "minetti": "Publiée : Minetti et al. 2002 (J Appl Physiol), polynômes d'ordre 5 recopiés tels quels, C en J·kg⁻¹·m⁻¹, i pente en fraction. Cr(0) = 3,6 contre 3,40 mesuré : écart documenté, le polynôme est gardé partout pour la continuité.",
+    "minetti_out_of_domain": "Hypothèse designer : au-dessus de +0,45, extrapolation linéaire (tangente au bord) ; au-dessous de −0,45, C(−0,45). HUD : « Pente hors domaine du modèle ».",
+    "o2_energy_kj_per_l": "Publiée : équivalent énergétique de l'article de Minetti, 20,9 kJ par litre d'O₂.",
+    "vo2_rest_ml_kg_min": "Publiée (convention) : 1 MET = 3,5 ml·kg⁻¹·min⁻¹ (ACSM).",
+    "altitude": "Publiée : Wehrlin et Hallén 2006, −6,3 % de VO2max par 1 000 m (plage 4,6–7,5 %), athlètes d'endurance, 300 à 2 800 m. Au-delà : extrapolation signalée. Pas d'acclimatation.",
+    "gait": "Hypothèse designer : marche si la vitesse de marche ≤ 2,0 m/s, sinon course ; hystérésis ±0,1 m/s.",
+    "descent_cap_mps": "Hypothèse designer : plafond de descente 5 m/s divisé par m_tech (la descente n'est pas limitée par le métabolisme).",
+    "zones_fcr": "Convention d'entraînement : cinq zones en tranches de 10 % de la réserve cardiaque (FCR), Z1 50–60 % … Z5 90–100 %. FC par %FCR ≈ %VO2R (Swain et Leutholtz 1997).",
+    "threshold_bounds_fcr": "Hypothèse designer : un seuil saisi remplace la borne Z3 / Z4 (80 % FCR) ; il est borné entre 71 % et 89 % de FCR pour garder cinq zones non vides.",
+    "reference_zone": "Hypothèse designer : intensité de référence = milieu de la zone 2 (temps estimés, Réaliste US-25).",
+    "technicity": "Hypothèse designer : aucune formule publiée ne convertit sac_scale. T1–T2 × 1,00, T3 × 1,10, T4 × 1,25, T5–T6 × 1,40 ; malus de surface gravel +0,03, rock +0,05, scree +0,10, snow +0,15, glacier +0,20. Non coté et hors sentier : × 1,00.",
+    "glycogen_presets": "Préréglages dérivés d'Areta et Hopkins 2018 (pas une constante universelle) : Bas 293 g, Normal 540 g, Élevé 639 g.",
+    "carb_energy_kj_per_g": "Publiée : FAO 2003, 17 kJ/g.",
+    "crossover": "Hypothèse designer, à confirmer : part des glucides f_CHO interpolée linéairement selon %VO2max (concept du crossover, Brooks et Mercier 1994 ; Romijn et al. 1993). Les ancres numériques ne sont pas extraites des articles.",
+    "low_reserve": "Hypothèse designer : plafond d'intensité abaissé linéairement dès 25 % de G₀, jusqu'à 50 % de VO2R à 0 %. Pas de fin de partie.",
+    "refuel_at": "Hypothèse designer : badge « Ravitaillement nécessaire » quand le glycogène atteint 25 % de G₀ (même seuil que les réserves basses).",
+    "drift": "Hypothèse designer (Hamilton et al. 1991 ; Coyle et González-Alonso 2001) : rien avant 15 min, puis +5 % de FC par 100 min, plafonné à FCmax, sur la FC affichée seulement.",
+    "souffle": "Hypothèse designer : jauge vidée au-dessus de 85 % VO2R, 6 min à 100 % au niveau de la mer, durée réduite de 14,5 % par 1 000 m (Wehrlin et Hallén) ; vide : intensité ramenée au seuil jusqu'à 30 % de recharge ; recharge complète en 180 s sous 85 %.",
+    "recovery_s": "Hypothèse designer : à l'arrêt, le VO2 revient au repos en 60 s (linéaire) ; le glycogène ne remonte pas."
+  }
+}
