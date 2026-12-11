@@ -55,9 +55,10 @@ pub(super) struct DiscoverState {
     wanted: Option<String>,
     start_node: Option<usize>,
     routes: Vec<Route>,
-    /// Start, profile version, whether a profile was there, and the
-    /// weather's grip signature (US-30; 0 when dry).
-    routes_key: Option<(Start, u64, bool, u64)>,
+    /// Start, profile version, whether a profile was there, the weather's
+    /// grip signature (US-30; 0 when dry) and the Sac's carbohydrates
+    /// (US-28, bits of the grams).
+    routes_key: Option<(Start, u64, bool, u64, u64)>,
     source: TimeSource,
     filters: Filters,
     sort: SortKey,
@@ -477,11 +478,15 @@ impl App {
             pyren3d_terrain::weather::MeteoParams::v1(),
             weather.as_ref(),
         );
+        // US-28: the Sac's packed carbohydrates move the « Ravitaillement
+        // nécessaire » badge (times unchanged; an empty Sac changes nothing).
+        let carbs_g = crate::sac::current().carbs_g();
         let key = (
             self.discover.start.clone(),
             crate::profil::version(),
             profile.is_some(),
             grip_sig,
+            carbs_g.to_bits(),
         );
         if self.discover.routes_key.as_ref() == Some(&key) {
             return;
@@ -508,7 +513,17 @@ impl App {
         d.routes = node
             .map(|n| {
                 let w = weather.as_ref().filter(|_| grip_sig != 0);
-                net.routes_with(n, engine.as_ref(), &Limits::default(), w)
+                let mut routes = net.routes_with(n, engine.as_ref(), &Limits::default(), w);
+                if let Some(engine) = engine.as_ref() {
+                    pyren3d_terrain::discover::routes::apply_packed_carbs(
+                        &net.graph,
+                        &mut routes,
+                        engine,
+                        w,
+                        carbs_g,
+                    );
+                }
+                routes
             })
             .unwrap_or_default();
         d.routes_key = Some(key);
@@ -700,7 +715,30 @@ impl App {
         };
         self.discover.selected = Some(rank);
         self.discover.dirty = true;
+        let seconds = self.discover_route(rank).map(|r| r.time.seconds);
         self.trail_start_realiste_at(x, y, heading);
+        // US-28: the Sac's planned duration is this route's estimate, for
+        // the session just started.
+        if self.trail_realiste_active() {
+            self.sac.route_s = seconds;
+        }
+    }
+
+    fn discover_route(&self, rank: usize) -> Option<&Route> {
+        let d = &self.discover;
+        d.routes.get(*d.shown.get(rank)?)
+    }
+
+    /// US-28: the route in focus in the open panel, `(rank, name)`: where
+    /// the Sac's « Partir en Réaliste » starts.
+    pub(super) fn discover_focus(&self) -> Option<(usize, String)> {
+        let rank = self.discover.selected.filter(|_| self.discover.open)?;
+        self.discover_route(rank).map(|r| (rank, r.name.clone()))
+    }
+
+    /// The Sac's « Partir en Réaliste » on the route in focus.
+    pub(super) fn discover_realiste_from_sac(&mut self, rank: usize) {
+        self.discover_realiste(rank);
     }
 
     /// `pyren3dDecouvrirOpen` / `pyren3dDecouvrirSet`.

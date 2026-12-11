@@ -65,12 +65,15 @@
     <link data-trunk rel="css" href="profil.css" />
     <link data-trunk rel="css" href="discover.css" />
     <link data-trunk rel="css" href="meteo.css" />
+    <link data-trunk rel="css" href="sac.css" />
     <link data-trunk rel="copy-file" href="auth.js" />
     <script type="module" src="auth.js"></script>
     <link data-trunk rel="copy-file" href="multiplayer.js" />
     <script type="module" src="multiplayer.js"></script>
     <link data-trunk rel="copy-file" href="profil.js" />
     <script type="module" src="profil.js"></script>
+    <link data-trunk rel="copy-file" href="sac.js" />
+    <script type="module" src="sac.js"></script>
     <link data-trunk rel="copy-dir" href="assets" />
   </head>
   <body>
@@ -251,12 +254,14 @@
           <dt>P</dt><dd>Ouvrir ou fermer la liste des joueurs</dd>
           <dt>L</dt><dd>Afficher ou masquer les sentiers</dd>
           <dt>V</dt><dd>Afficher ou masquer la végétation et les rochers</dd>
+          <dt>O</dt><dd>Sac : préparation, alimentation (Réaliste : manger)</dd>
           <dt>Échap</dt><dd>Fermer</dd>
         </dl>
       </div>
     </div>
     <div id="auth-dialog" hidden lang="fr"></div>
     <div id="profil-dialog" hidden lang="fr"></div>
+    <div id="sac-dialog" hidden lang="fr"></div>
     <div id="service-banner" hidden lang="fr" role="status"></div>
     <div id="toasts" lang="fr" aria-live="polite"></div>
     <div id="drop-zone" hidden lang="fr">

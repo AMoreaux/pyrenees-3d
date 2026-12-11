@@ -50,6 +50,14 @@
     "refill_s": 180.0
   },
   "recovery_s": 60.0,
+  "alimentation": {
+    "delai_absorption_s": 900.0,
+    "plafond_glucose_g_h": 60.0,
+    "plafond_multi_g_h": 90.0,
+    "seuil_multi_h": 2.5,
+    "repere_g_h": [30.0, 60.0],
+    "rappel_s": 2700.0
+  },
   "notes": {
     "minetti": "Publiée : Minetti et al. 2002 (J Appl Physiol), polynômes d'ordre 5 recopiés tels quels, C en J·kg⁻¹·m⁻¹, i pente en fraction. Cr(0) = 3,6 contre 3,40 mesuré : écart documenté, le polynôme est gardé partout pour la continuité.",
     "minetti_out_of_domain": "Hypothèse designer : au-dessus de +0,45, extrapolation linéaire (tangente au bord) ; au-dessous de −0,45, C(−0,45). HUD : « Pente hors domaine du modèle ».",
@@ -69,6 +77,11 @@
     "refuel_at": "Hypothèse designer : badge « Ravitaillement nécessaire » quand le glycogène atteint 25 % de G₀ (même seuil que les réserves basses).",
     "drift": "Hypothèse designer (Hamilton et al. 1991 ; Coyle et González-Alonso 2001) : rien avant 15 min, puis +5 % de FC par 100 min, plafonné à FCmax, sur la FC affichée seulement.",
     "souffle": "Hypothèse designer : jauge vidée au-dessus de 85 % VO2R, 6 min à 100 % au niveau de la mer, durée réduite de 14,5 % par 1 000 m (Wehrlin et Hallén) ; vide : intensité ramenée au seuil jusqu'à 30 % de recharge ; recharge complète en 180 s sous 85 %.",
-    "recovery_s": "Hypothèse designer : à l'arrêt, le VO2 revient au repos en 60 s (linéaire) ; le glycogène ne remonte pas."
+    "recovery_s": "Hypothèse designer : à l'arrêt, le VO2 revient au repos en 60 s (linéaire) ; le glycogène ne remonte pas.",
+    "alimentation_reperes": "Publiée : 30–60 g de glucides par heure, jusqu'à ~90 g/h avec des transporteurs multiples (glucose + fructose) au-delà d'environ 2,5 h (Jeukendrup 2014, Sports Medicine ; ACSM, Thomas, Erdman et Burke 2016, Med Sci Sports Exerc). Repère affiché dans le Sac : 30–60 g/h.",
+    "alimentation_plafonds": "Hypothèse designer : ces repères servent de plafonds de disponibilité — au plus 60 g/h absorbés (`plafond_glucose_g_h`), 90 g/h (`plafond_multi_g_h`) seulement pour une portion glucose + fructose quand la séance dure depuis au moins 2,5 h (`seuil_multi_h`) ; les portions glucose seul restent à 60 g/h.",
+    "alimentation_delai": "Hypothèse designer : une portion mangée devient disponible après 15 min (`delai_absorption_s` = 900 s), puis s'absorbe au plafond.",
+    "alimentation_epargne": "Hypothèse designer, limite documentée : l'apport absorbé épargne le glycogène 1 pour 1 dans un réservoir unique, au plus à hauteur de l'utilisation de glucides du moment (le stock ne remonte jamais, ne dépasse jamais G₀) ; dans la réalité l'apport exogène épargne surtout le glycogène hépatique. Sans apport, la courbe est celle de l'US-25 ; un déficit vide le stock plus vite, seul mécanisme de « bonk ».",
+    "alimentation_rappel": "Hypothèse designer : rappel discret après 45 min de séance sans glucides (`rappel_s` = 2 700 s), répété toutes les 45 min, désactivable ; le temps de pause ne compte pas."
   }
 }

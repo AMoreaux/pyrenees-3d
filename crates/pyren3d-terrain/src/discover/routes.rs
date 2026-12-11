@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use super::graph::{Graph, Leg};
 use super::places::PlaceKind;
-use crate::physio::estimate::{estimate, Segment};
+use crate::physio::estimate::{estimate, estimate_with_intake, Segment};
 use crate::physio::model::{Engine, Modifiers};
 use crate::physio::params::Params;
 use crate::search::fold_name;
@@ -446,6 +446,43 @@ pub fn estimate_all_with(
     }
 }
 
+/// US-28, « badge du 27 »: the Sac's packed carbohydrates `carbs_g` taken
+/// at a constant `min(60 g/h, carbs / estimated time)` from the absorption
+/// delay on. Only the glycogen badge (« Ravitaillement nécessaire ») of the
+/// profile's routes changes; the times never do. An empty Sac changes
+/// nothing (the routes stay exactly as [`estimate_all_with`] left them).
+pub fn apply_packed_carbs(
+    graph: &Graph,
+    routes: &mut [Route],
+    engine: &Engine,
+    weather: Option<&CellValues>,
+    carbs_g: f64,
+) {
+    if carbs_g <= 0.0 {
+        return;
+    }
+    let a = &engine.params.alimentation;
+    for r in routes
+        .iter_mut()
+        .filter(|r| r.time.source == TimeSource::Profile)
+    {
+        let rate = crate::physio::sac::estimate_intake_g_per_h(a, carbs_g, r.time.seconds);
+        if rate <= 0.0 {
+            continue;
+        }
+        let segments = route_segments_with(graph, &r.legs, weather);
+        let e = estimate_with_intake(
+            engine,
+            &segments,
+            &Modifiers::default(),
+            rate,
+            a.delai_absorption_s,
+        );
+        r.time.refuel_needed = e.refuel_needed;
+        r.time.refuel_at_m = e.refuel_at_m;
+    }
+}
+
 /// The strict filters (all ANDed). `None` or `true` everywhere is « all ».
 #[derive(Clone, Debug, PartialEq)]
 pub struct Filters {
@@ -742,6 +779,42 @@ mod tests {
         // are positive and finite; the T3 stretch costs × 1,10.
         assert!(t.seconds > 0.0 && t.seconds.is_finite());
         assert!(segments[39].m_tech > segments[0].m_tech);
+    }
+
+    /// US-28: the badge with packed carbohydrates. An empty Sac leaves the
+    /// routes identical; with food the times never change and the badge can
+    /// only move later or go away.
+    #[test]
+    fn packed_carbs_move_the_badge_only() {
+        let g = build_network();
+        let a = node(&g, 0.0, 0.0);
+        let dests = vec![
+            dest(&g, 0, PlaceKind::Peak, "Pic D", 0.0, 1_000.0),
+            dest(&g, 1, PlaceKind::Lake, "Lac E", 600.0, 500.0),
+        ];
+        // A tiny stock so the 19 min loop needs refuelling near its end
+        // (≈ 33 g used at Z2); food helps only after the 15 min delay.
+        let engine = Engine::new(Athlete {
+            glycogen0_g: 42.0,
+            ..athlete()
+        });
+        let mut routes = generate(&g, a, &dests, &Limits::default());
+        estimate_all(&g, &mut routes, Some(&engine));
+        assert!(routes.iter().any(|r| r.time.refuel_needed));
+        let plain = routes.clone();
+        apply_packed_carbs(&g, &mut routes, &engine, None, 0.0);
+        assert_eq!(routes, plain, "empty Sac: identical");
+        apply_packed_carbs(&g, &mut routes, &engine, None, 500.0);
+        let mut changed = false;
+        for (r, p) in routes.iter().zip(&plain) {
+            assert_eq!(r.time.seconds, p.time.seconds, "times never change");
+            if let (Some(x), Some(y)) = (r.time.refuel_at_m, p.time.refuel_at_m) {
+                assert!(x >= y);
+            }
+            assert!(r.time.refuel_needed <= p.time.refuel_needed);
+            changed |= r.time != p.time;
+        }
+        assert!(changed, "the food helps on some route");
     }
 
     #[test]

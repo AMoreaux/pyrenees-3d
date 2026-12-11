@@ -86,6 +86,61 @@ pub fn estimate(engine: &Engine, segments: &[Segment], mods: &Modifiers) -> Esti
     out
 }
 
+/// US-28, « badge du 27 »: the same estimate (times, distance, flags
+/// identical: the movement runs on the US-25 state), with the glycogen and
+/// the « Ravitaillement nécessaire » badge of a runner taking a constant
+/// `intake_g_per_h` from `delay_s` of moving time on, spared 1 for 1 and at
+/// most up to the use of the moment (same rule as `Engine::advance`). A zero
+/// intake is [`estimate`] itself.
+pub fn estimate_with_intake(
+    engine: &Engine,
+    segments: &[Segment],
+    mods: &Modifiers,
+    intake_g_per_h: f64,
+    delay_s: f64,
+) -> Estimate {
+    if !(intake_g_per_h > 0.0 && intake_g_per_h.is_finite()) {
+        return estimate(engine, segments, mods);
+    }
+    let effort = engine.reference_effort();
+    let mut state = engine.start();
+    let mut fed_g = state.glycogen_g;
+    let mut out = Estimate::default();
+    let g0 = engine.athlete.glycogen0_g.max(1e-9);
+    for s in segments.iter().filter(|s| s.length_m > 0.0) {
+        let at = Conditions {
+            slope: s.slope,
+            altitude_m: s.altitude_m,
+            m_tech: s.m_tech,
+            moving: true,
+        };
+        let r = engine.instant(&state, effort, at, mods);
+        let dt = s.length_m / r.speed_mps.max(1e-3);
+        let t0 = out.moving_s;
+        engine.advance(&mut state, &r, at, mods, dt);
+        let used = engine.glycogen_rate(r.vo2r, s.altitude_m) * dt;
+        let fed_s = (t0 + dt - t0.max(delay_s)).max(0.0);
+        let spared = intake_g_per_h * fed_s / 3_600.0;
+        fed_g = (fed_g - (used - spared).max(0.0)).max(0.0);
+        out.moving_s += dt;
+        let rise = s.slope * s.length_m;
+        if rise > 0.0 {
+            out.ascent_m += rise;
+        } else {
+            out.descent_m -= rise;
+        }
+        out.distance_m += s.length_m;
+        out.out_of_domain |= r.slope_out_of_domain;
+        out.altitude_extrapolated |= r.altitude_extrapolated;
+        if fed_g / g0 <= engine.params.glycogen.refuel_at && out.refuel_at_m.is_none() {
+            out.refuel_needed = true;
+            out.refuel_at_m = Some(out.distance_m);
+        }
+    }
+    out.glycogen_end_g = fed_g;
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::model::tests::athlete;
@@ -144,6 +199,29 @@ mod tests {
         let down = estimate(&e, &straight(1.0, -0.6, 3_400.0), &Modifiers::default());
         assert!(down.out_of_domain && down.altitude_extrapolated);
         assert!(down.moving_s >= 1_000.0 / 5.0 - 1e-6);
+    }
+
+    /// US-28: packed carbohydrates push the badge back or remove it; the
+    /// times never change; no intake is the US-25 estimate exactly.
+    #[test]
+    fn intake_moves_the_badge_not_the_time() {
+        let e = Engine::new(athlete());
+        let m = Modifiers::default();
+        let route = straight(60.0, 0.0, 500.0);
+        let plain = estimate(&e, &route, &m);
+        assert_eq!(estimate_with_intake(&e, &route, &m, 0.0, 900.0), plain);
+        let fed = estimate_with_intake(&e, &route, &m, 30.0, 900.0);
+        assert_eq!(fed.moving_s, plain.moving_s);
+        assert_eq!(fed.distance_m, plain.distance_m);
+        assert!(fed.glycogen_end_g > plain.glycogen_end_g);
+        assert!(fed.glycogen_end_g <= 540.0);
+        match fed.refuel_at_m {
+            Some(at) => assert!(at > plain.refuel_at_m.unwrap()),
+            None => assert!(!fed.refuel_needed),
+        }
+        let lots = estimate_with_intake(&e, &route, &m, 60.0, 900.0);
+        assert!(!lots.refuel_needed, "60 g/h keeps a Z2 runner fed");
+        assert_eq!(lots.moving_s, plain.moving_s);
     }
 
     #[test]

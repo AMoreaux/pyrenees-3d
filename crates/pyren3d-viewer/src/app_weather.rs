@@ -191,6 +191,12 @@ impl App {
         }
     }
 
+    /// Whose altitude the weather is at (`runner`, `walker`, `view`): the
+    /// Sac's forecast banner uses the same point (US-28).
+    pub(super) fn weather_reference_key(&self) -> &'static str {
+        self.weather.reference.key()
+    }
+
     /// The crowns' sway gain for the vegetation's tier (off from tier 2).
     pub(super) fn weather_sway(&self, tier: u8) -> f32 {
         sway_for_tier(&self.weather.render, tier)

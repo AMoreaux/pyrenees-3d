@@ -318,6 +318,8 @@ pub fn open(for_realistic: bool) {
 }
 
 fn open_with(draft: Draft, for_realistic: bool, migration: bool) {
+    // US-28: the profile form and the Sac are exclusive.
+    crate::sac::close();
     let first = st(|s| !s.open);
     if first {
         let active = document().and_then(|d| d.active_element());

@@ -14,7 +14,10 @@
 //! * [`estimate`]: moving time at the middle of Z2 over segments;
 //! * [`profile`]: fields, validation, « Estimer », local copy, Supabase row;
 //! * [`storage`]: local or server, consent, migration at sign-in, revoke;
-//! * [`ui`]: the form (MockProfil) and the Réaliste readout.
+//! * [`ui`]: the form (MockProfil) and the Réaliste readout;
+//! * [`sac`]: US-28, articles, the Sac, the gut pool and the reminder;
+//! * [`sac_ui`]: US-28, the Sac panel (MockSac), its forecast banner and
+//!   the Réaliste messages.
 //!
 //! Nothing here is ever broadcast by the multiplayer (US-24).
 
@@ -24,6 +27,8 @@ pub mod model;
 pub mod params;
 pub mod profile;
 pub mod realiste_ui;
+pub mod sac;
+pub mod sac_ui;
 pub mod session;
 pub mod storage;
 pub mod ui;

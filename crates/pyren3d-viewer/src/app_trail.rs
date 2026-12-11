@@ -18,6 +18,7 @@ use pyren3d_terrain::physio::realiste_ui::{
     bilan_markup, compare_markup, gauges, pause_markup, secondary_line, Candidate, BILAN_CARD_S,
     ZONE_COLORS,
 };
+use pyren3d_terrain::physio::sac_ui::{absorption_text, hatch};
 use pyren3d_terrain::physio::session::{Bilan, Frame, Realiste, StepInput};
 use pyren3d_terrain::trail_mode::anim::{
     animated_track_speed, cadence_factor, clip_rate, descent_posture, ik_enabled, target_weights,
@@ -146,9 +147,12 @@ struct Physio {
 impl Physio {
     fn new(version: u64, profile: &pyren3d_terrain::physio::profile::Profile) -> Self {
         let engine = Engine::new(profile.athlete(Params::v1()));
+        let mut rt = Realiste::new(engine);
+        // US-28: the run carries the Sac's food (a snapshot of it).
+        rt.fuel.load(&crate::sac::current());
         Self {
             version,
-            rt: Realiste::new(engine),
+            rt,
             frame: None,
             grade: None,
             surface: Surface::Normal,
@@ -706,6 +710,39 @@ impl App {
         self.trail_realiste_active() && !self.trail.hud_hidden
     }
 
+    /// US-28: the running Réaliste (its fuel, its pause).
+    pub(super) fn trail_realiste_mut(&mut self) -> Option<&mut Realiste> {
+        if !self.trail_realiste_active() {
+            return None;
+        }
+        self.trail.physio.as_mut().map(|p| &mut p.rt)
+    }
+
+    /// US-28: the Réaliste's engine, active or not (the Sac's changes).
+    pub(super) fn trail_physio_mut(&mut self) -> Option<&mut Realiste> {
+        self.trail.physio.as_mut().map(|p| &mut p.rt)
+    }
+
+    pub(super) fn trail_physio_rt(&self) -> Option<&Realiste> {
+        self.trail.physio.as_ref().map(|p| &p.rt)
+    }
+
+    /// US-28: the glycogen share of the last frame and whether the reserves
+    /// are low (« Réserves basses »).
+    pub(super) fn trail_realiste_frame(&self) -> Option<(f64, bool)> {
+        if !self.trail_realiste_active() {
+            return None;
+        }
+        let f = self.trail.physio.as_ref()?.frame?;
+        Some((f.readout.glycogen_frac, f.readout.refuel_needed))
+    }
+
+    /// US-28: the Sac's « Partir en Réaliste » in the Trail: the Réaliste
+    /// sub-mode, as B does (the profile form without a profile).
+    pub(super) fn trail_go_realiste(&mut self) {
+        self.trail_set_sub(SubMode::Realistic);
+    }
+
     /// The mode the Trail returns to.
     pub(super) fn trail_previous(&self) -> CameraMode {
         self.trail.previous
@@ -919,7 +956,12 @@ impl App {
         };
         physio.frame = None;
         self.trail.drive = None;
-        if let Some(bilan) = physio.rt.finish() {
+        let bilan = physio.rt.finish();
+        // US-28: the next session carries the Sac as it is now; the route
+        // duration was this session's.
+        physio.rt.fuel.load(&crate::sac::current());
+        self.sac.route_s = None;
+        if let Some(bilan) = bilan {
             self.trail.bilan = Some(bilan);
             self.trail.comparison = None;
             self.trail_candidates();
@@ -1048,6 +1090,7 @@ impl App {
                 "glycogenEndG": b.glycogen_end_g,
                 "glycogenUsedG": b.glycogen_used_g,
                 "avgPaceSPerKm": b.avg_pace_s_per_km,
+                "carbIntakeG": b.carb_intake_g,
                 "crumbs": b.crumbs.len(),
             })
         });
@@ -1097,6 +1140,8 @@ impl App {
         if self.mode != CameraMode::Trail || self.trail.sub != SubMode::Realistic {
             return;
         }
+        // US-28: a Sac change made just before reaches the run first.
+        self.sac_follow_changes();
         if let Some(h) = v["hud"].as_bool() {
             self.trail.hud_hidden = !h;
         }
@@ -1115,6 +1160,38 @@ impl App {
         }
         if let Some(p) = v["pause"].as_bool() {
             physio.rt.paused = p;
+        }
+        // US-28, tests only: `advance_s` steps the model at 1 s with the
+        // current effort, altitude and technicity (`moving` or standing),
+        // the runner kept in place, so a headless script sees 45 min pass.
+        if let Some(n) = v["advance_s"].as_f64().filter(|n| *n > 0.0) {
+            let moving = v["moving"].as_bool().unwrap_or(true);
+            let tech = self.weather.realiste.map_or(1.0, |w| w.m_tech);
+            let altitude = self.trail.feet[1];
+            let pos = [self.trail.free.x, self.trail.free.y, altitude];
+            let slope = self.trail.slope.to_radians().tan();
+            for _ in 0..(n.round() as u32).min(86_400) {
+                let at = Conditions {
+                    slope,
+                    altitude_m: altitude,
+                    m_tech: tech,
+                    moving,
+                };
+                let rt = &physio.rt;
+                let moved = if moving && !rt.paused {
+                    rt.speed(rt.effort(false).0, at)
+                } else {
+                    0.0
+                };
+                let frame = physio.rt.step(StepInput {
+                    at,
+                    boost: false,
+                    pos,
+                    moved_m: moved,
+                    dt: 1.0,
+                });
+                physio.frame = Some(frame);
+            }
         }
         let Some(drive) = drive else {
             return;
@@ -2423,10 +2500,10 @@ impl App {
         } else {
             ""
         };
-        // US-28 (hatched absorption in Énergie) and US-29 (Eau, hydratation)
-        // will take place in this row; nothing drawn in US-26.
+        // US-28: the hatched zone of Énergie (carbohydrates being absorbed).
+        // US-29 (Eau, hydratation) will take place in this row.
         let structure = format!(
-            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div></div><p class="td-line" id="td-line"></p><div class="rg-actions"><span class="td-hint">J / K : zone · Maj : relance · U : masquer</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
+            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span><span class="rg-hatch" id="rg-enh"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div></div><p class="td-line" id="td-line"></p><div class="rg-actions"><span class="td-hint">J / K : zone · Maj : relance · U : masquer</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
             dis = if visible { "" } else { " disabled" },
         );
         let Some(p) = st.physio.as_ref() else {
@@ -2459,7 +2536,21 @@ impl App {
         fields.push(("rg-zhead".into(), g.zone_head));
         fields.push(("rg-zsub".into(), g.zone_sub));
         fields.push(("rg-entext".into(), g.energy_text));
-        fields.push(("rg-ennote".into(), g.energy_note));
+        // US-28: « + 25 g en absorption » after the low-reserve note.
+        let pending = rt.fuel.pending_g();
+        let absorbing = absorption_text(pending);
+        let note = [g.energy_note.as_str(), absorbing.as_str()]
+            .into_iter()
+            .filter(|t| !t.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        fields.push(("rg-ennote".into(), note));
+        let (left, width) = hatch(g.energy, pending, rt.engine.athlete.glycogen0_g);
+        attrs.push((
+            "rg-enh".into(),
+            "style",
+            format!("left:{left:.1}%;width:{width:.1}%"),
+        ));
         fields.push(("rg-phead".into(), g.pace_head));
         fields.push(("rg-pace".into(), g.pace));
         let slope = st.slope.to_radians().tan();

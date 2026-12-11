@@ -215,8 +215,11 @@ pub fn bilan_markup(b: &Bilan, title: &str, candidates: &[Candidate<'_>]) -> Str
             b.glycogen_start_g, b.glycogen_end_g, b.glycogen_used_g
         ),
     ));
-    // US-28 (glucides pris) and US-29 (eau bue) rows will come here from
-    // `carb_intake_g` / `water_l`.
+    // US-28: « Glucides pris » (when food was packed or eaten). US-29 (eau
+    // bue) will come here from `water_l`.
+    if let Some(g) = b.carb_intake_g {
+        rows.push_str(&row("Glucides pris", super::sac_ui::bilan_carbs(g)));
+    }
     let total = b.moving_s.max(1e-9);
     let mut zones = String::new();
     let first = if b.zone_s[0] > 0.5 { 0 } else { 1 };
@@ -453,6 +456,11 @@ mod tests {
         assert!(html.contains("Temps par zone"));
         assert!(html.contains("Z5"));
         assert!(html.contains("Glycogène"));
+        assert!(!html.contains("Glucides pris"), "nothing packed");
+        let mut fed = b.clone();
+        fed.carb_intake_g = Some(75.0);
+        assert!(bilan_markup(&fed, "Sortie terminée", &[])
+            .contains("<dt>Glucides pris</dt><dd>75\u{202f}g</dd>"));
         let none = bilan_markup(&b, "Dernière sortie", &[]);
         assert!(none.contains("Aucune trace affichée"));
         let pts: Vec<[f64; 3]> = (0..=60)
