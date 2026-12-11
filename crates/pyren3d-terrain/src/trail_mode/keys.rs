@@ -83,6 +83,10 @@ pub enum TrailKey {
     Pause,
     /// U (Réaliste): hide or show the gauges and the dock.
     ToggleHud,
+    /// Y (Réaliste, US-32): launch the autoplay, or take the hand back.
+    Autoplay,
+    /// X (Réaliste, US-32): end the run (confirmation; X twice ends).
+    EndRun,
     /// + / − (both): camera distance.
     ZoomIn,
     ZoomOut,
@@ -90,6 +94,12 @@ pub enum TrailKey {
     Unavailable,
     /// Movement keys of the free run, read as held keys.
     Move,
+}
+
+/// Y and X (US-32) outside the Trail Réaliste: « Disponible en Trail
+/// Réaliste ». Not in a text field, not with Ctrl, Alt or Meta.
+pub fn key_needs_realistic(code: &str, ctrl: bool, meta: bool, alt: bool, in_text: bool) -> bool {
+    matches!(code, "KeyY" | "KeyX") && !ctrl && !meta && !alt && !in_text
 }
 
 /// Pill of the neutralised keys.
@@ -112,6 +122,8 @@ pub fn trail_key(code: &str, sub: SubMode) -> Option<TrailKey> {
         "KeyK" if realistic => TrailKey::ZoneUp,
         "Space" if realistic => TrailKey::Pause,
         "KeyU" if realistic => TrailKey::ToggleHud,
+        "KeyY" if realistic => TrailKey::Autoplay,
+        "KeyX" if realistic => TrailKey::EndRun,
         "ArrowLeft" if replay => TrailKey::Back,
         "ArrowRight" if replay => TrailKey::Forward,
         "Home" if replay => TrailKey::Start,
@@ -294,5 +306,28 @@ mod tests {
         assert_eq!(Layout::from_language("fr-FR"), Layout::Azerty);
         assert_eq!(Layout::from_language("en-GB"), Layout::Qwerty);
         assert_eq!(Layout::Azerty.movement(), "ZQSD");
+    }
+
+    /// US-32: Y and X only in the Réaliste; the other bindings unchanged.
+    #[test]
+    fn y_and_x_in_the_realistic_only() {
+        use SubMode::*;
+        assert_eq!(trail_key("KeyY", Realistic), Some(TrailKey::Autoplay));
+        assert_eq!(trail_key("KeyX", Realistic), Some(TrailKey::EndRun));
+        for sub in [Replay, FreeRun] {
+            assert_eq!(trail_key("KeyY", sub), None);
+            assert_eq!(trail_key("KeyX", sub), None);
+        }
+        assert!(key_needs_realistic("KeyY", false, false, false, false));
+        assert!(key_needs_realistic("KeyX", false, false, false, false));
+        assert!(!key_needs_realistic("KeyX", true, false, false, false));
+        assert!(!key_needs_realistic("KeyY", false, true, false, false));
+        assert!(!key_needs_realistic("KeyY", false, false, true, false));
+        assert!(!key_needs_realistic("KeyY", false, false, false, true));
+        assert!(!key_needs_realistic("KeyZ", false, false, false, false));
+        // Space, J, K unchanged in the Réaliste (US-26).
+        assert_eq!(trail_key("Space", Realistic), Some(TrailKey::Pause));
+        assert_eq!(trail_key("KeyJ", Realistic), Some(TrailKey::ZoneDown));
+        assert_eq!(trail_key("KeyK", Realistic), Some(TrailKey::ZoneUp));
     }
 }

@@ -47,6 +47,8 @@ mod sac;
 #[cfg(target_arch = "wasm32")]
 mod shadow;
 #[cfg(target_arch = "wasm32")]
+mod sortie;
+#[cfg(target_arch = "wasm32")]
 mod store;
 #[cfg(target_arch = "wasm32")]
 mod sync;

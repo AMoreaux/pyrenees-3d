@@ -189,6 +189,42 @@ pub struct Vetements {
     pub rappel_froid_s: f64,
 }
 
+/// US-32 « Sortie, autoplay »: the fixed step, the accumulator, the
+/// autoplay and its policies, the bilan's keep threshold (designer
+/// hypotheses, `notes.sortie_*`).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Sortie {
+    pub pas_s: f64,
+    pub seuil_mouvement_mps: f64,
+    pub image_max_s: f64,
+    pub pas_max_par_image: u32,
+    pub repli_retard_s: f64,
+    pub multiplicateurs: Vec<f64>,
+    pub multiplicateur_defaut: f64,
+    pub raccrochage_m: f64,
+    pub reechantillonnage_m: f64,
+    pub lissage_pente_m: f64,
+    pub pente_hors_modele_deg: f64,
+    pub liaison_max_m: f64,
+    pub boire_toutes_s: f64,
+    pub couches_maintien_s: f64,
+    pub souffle_vidanges: u32,
+    pub souffle_fenetre_s: f64,
+    pub lumiere_figee_avant_coucher_s: f64,
+    pub conservation_mouvement_s: f64,
+    pub conservation_m: f64,
+    pub avertissement_fermeture_s: f64,
+    pub serie_max_points: usize,
+    pub pastilles_groupees_des: f64,
+}
+
+/// US-32 « Fantôme (GPX) »: slope classes and the longest ghost.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Fantome {
+    pub seuil_pente: f64,
+    pub duree_max_s: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Params {
     pub name: String,
@@ -213,6 +249,10 @@ pub struct Params {
     pub hydratation: Hydratation,
     /// US-31: clothing and thermal balance.
     pub vetements: Vetements,
+    /// US-32: the run, the autoplay and the bilan.
+    pub sortie: Sortie,
+    /// US-32: the ghost (GPX).
+    pub fantome: Fantome,
     /// Status and source of each group (published or hypothesis).
     pub notes: BTreeMap<String, String>,
 }
@@ -221,6 +261,20 @@ impl Params {
     /// Parses a parameters file.
     pub fn parse(text: &str) -> Result<Self, String> {
         serde_json::from_str(text).map_err(|e| format!("modele-physio : {e}"))
+    }
+
+    /// Short fingerprint of the embedded file (« rév. » of the ghost's
+    /// description): FNV-1a 64 of its bytes, first 7 hex digits.
+    pub fn revision() -> &'static str {
+        static REV: OnceLock<String> = OnceLock::new();
+        REV.get_or_init(|| {
+            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+            for b in PARAMS_JSON.bytes() {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
+            format!("{h:016x}")[..7].to_string()
+        })
     }
 
     /// The embedded v1 file, parsed once.

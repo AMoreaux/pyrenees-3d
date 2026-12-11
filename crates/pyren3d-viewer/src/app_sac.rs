@@ -33,6 +33,7 @@ use pyren3d_terrain::CameraMode;
 use super::App;
 use crate::sac::{ClothingSnap, Ctx, RunSnap, SacAction, Start, WaterSnap};
 use crate::trail_mode as ui;
+use pyren3d_terrain::sortie::sim::EventKind;
 
 /// The forecast banner is rebuilt this often.
 const BANNER_EVERY_MS: f64 = 1_000.0;
@@ -71,6 +72,8 @@ fn now_s() -> f64 {
 impl App {
     /// Once per frame, after the weather and the Trail.
     pub(super) fn sac_frame(&mut self) {
+        // US-32: the ghost button follows the route choice.
+        crate::sac::set_ghost_ready(self.sortie_ghost_ready());
         self.sac_actions();
         self.sac_follow_changes();
         self.sac_messages();
@@ -126,8 +129,25 @@ impl App {
         let Some(rt) = self.trail_realiste_mut() else {
             return;
         };
-        if let Err(e) = rt.toggle_layer(i) {
-            ui::show_pill(e, 3.0, false, now_s());
+        let name = rt
+            .thermal
+            .as_ref()
+            .and_then(|t| t.layers.get(i))
+            .map(|l| l.nom.clone());
+        match rt.toggle_layer(i) {
+            Err(e) => ui::show_pill(e, 3.0, false, now_s()),
+            Ok(_) => {
+                let worn = rt.thermal.as_ref().is_some_and(|t| t.layers[i].worn);
+                // US-32: a timestamped event of the run.
+                if let (Some(run), Some(name)) = (self.trail_run_mut(), name) {
+                    run.note(EventKind::Layer {
+                        index: i,
+                        name,
+                        worn,
+                        auto: false,
+                    });
+                }
+            }
         }
     }
 
@@ -139,8 +159,13 @@ impl App {
         if rt.paused {
             return;
         }
-        if let Err(e) = rt.drink() {
-            ui::show_pill(e, 3.0, false, now_s());
+        match rt.drink() {
+            Err(e) => ui::show_pill(e, 3.0, false, now_s()),
+            Ok(l) => {
+                if let Some(run) = self.trail_run_mut() {
+                    run.note(EventKind::Drink { l, auto: false });
+                }
+            }
         }
     }
 
@@ -164,8 +189,17 @@ impl App {
             );
             return;
         }
-        if let Err(e) = rt.refill() {
-            ui::show_pill(e, 3.0, false, now_s());
+        match rt.refill() {
+            Err(e) => ui::show_pill(e, 3.0, false, now_s()),
+            Ok(stand_s) => {
+                if let Some(run) = self.trail_run_mut() {
+                    run.note(EventKind::Refill {
+                        water: None,
+                        stand_s,
+                        auto: false,
+                    });
+                }
+            }
         }
     }
 
@@ -179,8 +213,24 @@ impl App {
         if rt.paused {
             return;
         }
-        if let Err(e) = rt.fuel.eat(a, i) {
-            ui::show_pill(e, 3.0, false, now_s());
+        let name = rt
+            .fuel
+            .stock
+            .get(i)
+            .map(|s| s.nom.clone())
+            .unwrap_or_default();
+        match rt.fuel.eat(a, i) {
+            Err(e) => ui::show_pill(e, 3.0, false, now_s()),
+            Ok(g) => {
+                if let Some(run) = self.trail_run_mut() {
+                    run.note(EventKind::Eat {
+                        item: i,
+                        name,
+                        g,
+                        auto: false,
+                    });
+                }
+            }
         }
     }
 

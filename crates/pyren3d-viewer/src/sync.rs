@@ -297,8 +297,10 @@ async fn pull_tracks(local: &std::rc::Rc<dyn TrackStore>) -> Result<Vec<StoredTr
         .collect();
     let mine = local.load_all().await.unwrap_or_default();
     let plan = plan_pull(
+        // US-32: a re-imported ghost is never synced nor offered.
         &local_entries(
             mine.iter()
+                .filter(|m| !m.ghost)
                 .map(|m| (m.id.as_str(), m.updated_at_ms, m.sync)),
         ),
         &remote_entries(server.iter().map(|s| (s.id.as_str(), s.updated_at_ms))),
@@ -475,6 +477,7 @@ pub async fn sync_locals(only_failed: bool) {
         &local_entries(
             all_tracks
                 .iter()
+                .filter(|t| !t.ghost)
                 .map(|t| (t.id.as_str(), t.updated_at_ms, t.sync)),
         ),
         only_failed,

@@ -720,6 +720,17 @@ fn host() -> Option<Element> {
     element("sac-dialog")
 }
 
+thread_local! {
+    /// US-32: a route or an active track is chosen (the ghost button).
+    static GHOST_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// US-32: « Générer un fantôme (GPX) » enabled (an itinerary from
+/// « Partir en Réaliste » or an active track) or disabled with its tooltip.
+pub fn set_ghost_ready(ready: bool) {
+    GHOST_READY.with(|g| g.set(ready));
+}
+
 fn paint() {
     let Some(host) = host() else {
         return;
@@ -729,10 +740,16 @@ fn paint() {
             return None;
         }
         s.painted = with_view(s, true, |v, w, c| {
-            panel_markup_full(alimentation(), v, Some(w), Some(c))
+            pyren3d_terrain::fantome::ui::add_sac_ghost(
+                &panel_markup_full(alimentation(), v, Some(w), Some(c)),
+                GHOST_READY.with(std::cell::Cell::get),
+            )
         });
         Some(with_view(s, false, |v, w, c| {
-            panel_markup_full(alimentation(), v, Some(w), Some(c))
+            pyren3d_terrain::fantome::ui::add_sac_ghost(
+                &panel_markup_full(alimentation(), v, Some(w), Some(c)),
+                GHOST_READY.with(std::cell::Cell::get),
+            )
         }))
     });
     match html {
@@ -752,7 +769,10 @@ fn paint() {
 fn paint_if_changed() {
     let changed = st(|s| {
         with_view(s, true, |v, w, c| {
-            panel_markup_full(alimentation(), v, Some(w), Some(c))
+            pyren3d_terrain::fantome::ui::add_sac_ghost(
+                &panel_markup_full(alimentation(), v, Some(w), Some(c)),
+                GHOST_READY.with(std::cell::Cell::get),
+            )
         }) != s.painted
     });
     if changed {
@@ -1193,6 +1213,12 @@ pub fn wire(document: &web_sys::Document) {
                 return;
             };
             event.stop_propagation();
+            // US-32: the panel stops the click, so the document listener
+            // of the ghost buttons never sees « Générer un fantôme (GPX) ».
+            if crate::sortie::ghost_button(&event) {
+                event.prevent_default();
+                return;
+            }
             let Some(button) = target.closest("[data-sac]").ok().flatten() else {
                 return;
             };

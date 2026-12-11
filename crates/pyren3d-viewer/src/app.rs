@@ -64,6 +64,9 @@ mod app_relief;
 mod app_tracks;
 #[path = "app_trail.rs"]
 mod app_trail;
+// US-32: the run, the autoplay, the bilan and the ghost.
+#[path = "app_sortie.rs"]
+mod app_sortie;
 // « Sac et alimentation » (US-28): the Sac panel (O), food in the Réaliste.
 #[path = "app_sac.rs"]
 mod app_sac;
@@ -177,6 +180,8 @@ struct App {
     weather: WeatherState,
     sac: SacAppState,
     water: WaterState,
+    /// « Sortie, autoplay, bilan, fantôme » (US-32).
+    sortie: app_sortie::SortieState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -281,6 +286,7 @@ async fn boot() -> Result<(), String> {
         account::wire(&document);
         crate::profil::wire(&document);
         crate::sac::wire(&document);
+        crate::sortie::wire(&document);
         if let Err(err) = storage {
             tracks::toast_error(
                 "Stockage local",
@@ -335,6 +341,7 @@ async fn boot() -> Result<(), String> {
         discover: DiscoverState::new(),
         weather: WeatherState::new(meteo_choice),
         sac: SacAppState::default(),
+        sortie: app_sortie::SortieState::new(),
         water: WaterState::default(),
     };
     start_loop(app);
@@ -450,6 +457,56 @@ fn listen(state: &Rc<RefCell<App>>) {
         // is, including the keys handled early below (N, modes, Escape).
         if cancels_flight(&code) && plain {
             keys.borrow_mut().cancel_flight();
+        }
+        // US-32: the guard dialog (Échap / Entrée continue, X ends) and the
+        // bilan screen (Échap closes) come first.
+        if plain && !event.repeat() {
+            if crate::sortie::bilan_open() && code == "Escape" {
+                event.prevent_default();
+                crate::sortie::push(crate::sortie::SortieAction::CloseBilan);
+                return;
+            }
+            if keys.borrow().sortie_guard_open() {
+                match code.as_str() {
+                    "Escape" | "Enter" | "NumpadEnter" => {
+                        event.prevent_default();
+                        crate::sortie::push(crate::sortie::SortieAction::Guard(false));
+                        return;
+                    }
+                    "KeyX" => {
+                        event.prevent_default();
+                        crate::sortie::push(crate::sortie::SortieAction::Guard(true));
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // US-32: Y and X outside the Trail Réaliste: « Disponible en Trail
+        // Réaliste ».
+        if matches!(code.as_str(), "KeyY" | "KeyX") {
+            let in_text = overlay::keyboard_in_text_field(&event);
+            let (ctrl, meta, alt) = (event.ctrl_key(), event.meta_key(), event.alt_key());
+            let realistic = {
+                let app = keys.borrow();
+                app.mode == CameraMode::Trail
+                    && app.trail.sub == pyren3d_terrain::trail_mode::keys::SubMode::Realistic
+            };
+            if !realistic
+                && pyren3d_terrain::trail_mode::keys::key_needs_realistic(
+                    &code, ctrl, meta, alt, in_text,
+                )
+            {
+                if !event.repeat() {
+                    crate::trail_mode::show_pill(
+                        pyren3d_terrain::sortie::ui::UNAVAILABLE_PILL,
+                        3.0,
+                        false,
+                        crate::app::now_ms() / 1_000.0,
+                    );
+                }
+                return;
+            }
         }
         // « ? » (the Slash key, with or without Shift): the Commandes overlay.
         if code == "Slash" {
@@ -795,6 +852,7 @@ fn listen(state: &Rc<RefCell<App>>) {
                 && !trails::pointer_on_trail_ui(&event)
                 && !refuges::pointer_on_refuge_ui(&event)
                 && !crate::trail_mode::pointer_on_trail_ui(&event)
+                && !crate::sortie::pointer_on_ui(&event)
             {
                 app.trail_click(event.client_x() as f32, event.client_y() as f32);
             }
@@ -884,18 +942,27 @@ impl App {
         self.relief_frame_start(frame_ms);
         self.gpu.time_s = ((time_ms / 1000.0) % 3600.0) as f32;
         self.resize_if_needed();
+        // US-32: during a run, leaving asks first (after the bilan).
         if let Some(command) = self.pending_mode.take() {
-            self.switch_mode(apply_mode_command(self.mode, command));
+            let target = apply_mode_command(self.mode, command);
+            if target == self.mode || !self.sortie_guard(app_sortie::Deferred::Mode(target)) {
+                self.switch_mode(target);
+            }
         }
         if let Some(mode) = overlay::take_mode_request() {
-            self.switch_mode(mode);
+            if mode == self.mode || !self.sortie_guard(app_sortie::Deferred::Mode(mode)) {
+                self.switch_mode(mode);
+            }
         }
         // US-28: the Sac's changes reach the run before anything ticks it.
         self.sac_follow_changes();
         self.trail_actions();
+        self.sortie_actions();
         self.sac_actions();
         if let Some(id) = overlay::take_fly() {
-            self.start_summit_flight(id);
+            if !self.sortie_guard(app_sortie::Deferred::Fly(id)) {
+                self.start_summit_flight(id);
+            }
         }
         self.nav_frame();
         self.mp_flight_frame();
@@ -958,6 +1025,7 @@ impl App {
         self.lighting_frame(frame_ms);
         self.weather_frame();
         self.sac_frame();
+        self.sortie_paint();
         self.vegetation_frame(&selected, view_proj, frame_ms, dt);
         let meshes: Vec<(TileId, &GpuMesh)> = selected
             .iter()

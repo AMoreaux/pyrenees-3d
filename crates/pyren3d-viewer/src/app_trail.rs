@@ -12,18 +12,18 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::physio::compare::{compare, Comparison, RefTrack};
-use pyren3d_terrain::physio::hydratation::{Hydration, SweatProfile};
+use pyren3d_terrain::physio::hydratation::Hydration;
 use pyren3d_terrain::physio::hydratation_ui::{hud_hydration, hud_water};
-use pyren3d_terrain::physio::model::{m_tech, Conditions, Engine, Surface};
+use pyren3d_terrain::physio::model::{m_tech, Conditions, Surface};
 use pyren3d_terrain::physio::params::Params;
 use pyren3d_terrain::physio::realiste_ui::{
-    bilan_markup, compare_markup, gauges, pause_markup, secondary_line, Candidate, BILAN_CARD_S,
-    ZONE_COLORS,
+    compare_markup, gauges, pause_markup, secondary_line, ZONE_COLORS,
 };
 use pyren3d_terrain::physio::sac_ui::{absorption_text, hatch};
-use pyren3d_terrain::physio::session::{Bilan, Frame, Realiste, StepInput};
-use pyren3d_terrain::physio::thermique::{du_bois_m2, Thermal, ThermalWeather};
+use pyren3d_terrain::physio::session::{Bilan, Frame, Realiste};
+use pyren3d_terrain::physio::thermique::{Thermal, ThermalWeather};
 use pyren3d_terrain::physio::thermique_ui::hud_thermal;
+use pyren3d_terrain::sortie::sim::{realiste_for, ManualInput, Motion, Setup, Sortie};
 use pyren3d_terrain::trail_mode::anim::{
     animated_track_speed, cadence_factor, clip_rate, descent_posture, ik_enabled, target_weights,
     AnimWeights, WeightBlender,
@@ -138,52 +138,49 @@ impl FreeStats {
 
 /// The Réaliste sub-mode (US-25, US-26): the engine of the active profile,
 /// its state, the effort control, the pause and the session since the
-/// sub-mode was entered (or the last bilan).
-struct Physio {
+/// sub-mode was entered (or the last bilan). US-32: all of it lives in the
+/// run ([`Sortie`]: Prête → En cours → En pause → Terminée), whose single
+/// 1 s step advances the model, by hand as in the autoplay.
+pub(super) struct Physio {
     /// `profil::version()` the engine was built from.
-    version: u64,
-    rt: Realiste,
-    frame: Option<Frame>,
+    pub(super) version: u64,
+    pub(super) run: Sortie,
+    pub(super) frame: Option<Frame>,
     grade: Option<&'static str>,
-    surface: Surface,
+    pub(super) surface: Surface,
+    /// US-32, by hand: the trail grade under the runner, the slope, the
+    /// metres moved since the last 1 s step and Maj held meanwhile.
+    pub(super) difficulty: Option<pyren3d_terrain::Difficulty>,
+    pub(super) slope: f64,
+    pub(super) pending_m: f64,
+    pub(super) boost: bool,
 }
 
 impl Physio {
     fn new(version: u64, profile: &pyren3d_terrain::physio::profile::Profile) -> Self {
-        let engine = Engine::new(profile.athlete(Params::v1()));
-        let mut rt = Realiste::new(engine);
-        // US-28: the run carries the Sac's food (a snapshot of it).
-        let sac = crate::sac::current();
-        rt.fuel.load(&sac);
-        // US-29: the profile's sweat rate (1,0 L/h « à mesurer » without
-        // one) and the Sac's water.
-        let sweat = SweatProfile::of(Params::v1(), Some(profile), &engine.zones);
-        let mut hydration = Hydration::new(sweat, profile.mass_kg);
-        hydration.load(&sac.contenants);
-        rt.hydration = Some(hydration);
-        // US-31: the Sac's layers and the thermal balance (Du Bois area of
-        // the profile's mass, 1,75 m hypothesis: no height in the profile).
-        let v = &Params::v1().vetements;
-        let mut thermal = Thermal::new(du_bois_m2(profile.mass_kg, v.taille_hypothese_m));
-        thermal.load(v, &sac.vetements);
-        rt.thermal = Some(thermal);
+        // US-28 / 29 / 31: the run carries the Sac's food, water and layers
+        // (a snapshot of it), the profile's sweat rate.
+        let rt = realiste_for(profile, &crate::sac::current());
         Self {
             version,
-            rt,
+            run: Sortie::new(rt, None, Setup::default()),
             frame: None,
             grade: None,
             surface: Surface::Normal,
+            difficulty: None,
+            slope: 0.0,
+            pending_m: 0.0,
+            boost: false,
         }
     }
 }
 
 /// What the Réaliste card shows.
 #[derive(Clone, Debug, PartialEq)]
-enum Card {
+pub(super) enum Card {
     Hidden,
-    /// The bilan, until `Some(t)` (s) or until closed.
-    Bilan(Option<f64>),
-    /// The comparison with a track.
+    /// The comparison with a track. (US-32: the bilan is the screen of
+    /// `app_sortie`, no longer an 8 s card.)
     Compare(String),
 }
 
@@ -227,67 +224,67 @@ impl Drive {
 }
 
 pub(super) struct TrailModeState {
-    prefs: TrailPrefs,
+    pub(super) prefs: TrailPrefs,
     pub sub: SubMode,
-    previous: CameraMode,
-    rig: Option<Rig>,
-    asset_requested: bool,
-    asset_error: Option<String>,
+    pub(super) previous: CameraMode,
+    pub(super) rig: Option<Rig>,
+    pub(super) asset_requested: bool,
+    pub(super) asset_error: Option<String>,
     /// Active track of the Rejeu.
-    track_id: Option<String>,
-    timeline: Option<(String, usize, Timeline)>,
-    playback: Playback,
+    pub(super) track_id: Option<String>,
+    pub(super) timeline: Option<(String, usize, Timeline)>,
+    pub(super) playback: Playback,
     /// Last playhead of each track during the session.
-    session_t: HashMap<String, f64>,
-    free: FreeRunner,
+    pub(super) session_t: HashMap<String, f64>,
+    pub(super) free: FreeRunner,
     stats: FreeStats,
-    physio: Option<Physio>,
+    pub(super) physio: Option<Physio>,
     /// Last bilan of the Réaliste (memory only, PO 6.6 A).
-    bilan: Option<Bilan>,
+    pub(super) bilan: Option<Bilan>,
     /// Visible tracks the last bilan matches: `(id, name, colour)`.
-    candidates: Vec<(String, String, String)>,
-    comparison: Option<(String, String, String, Comparison)>,
-    card: Card,
+    pub(super) candidates: Vec<(String, String, String)>,
+    pub(super) comparison: Option<(String, String, String, Comparison)>,
+    pub(super) card: Card,
     /// U in the Réaliste: gauges and dock hidden.
-    hud_hidden: bool,
+    pub(super) hud_hidden: bool,
     /// Simulated Maj of `pyren3dRealisteSet({ boost })` until this time.
-    boost_until: f64,
+    pub(super) boost_until: f64,
     drive: Option<Drive>,
-    snapper: Snapper,
-    snap_index: Option<(usize, SnapIndex)>,
-    snap_status: SnapStatus,
-    camera: ChaseCamera,
-    blender: WeightBlender,
-    phases: [f32; 4],
-    posture: (f64, f64),
-    ik: f64,
+    pub(super) snapper: Snapper,
+    pub(super) snap_index: Option<(usize, SnapIndex)>,
+    pub(super) snap_status: SnapStatus,
+    pub(super) camera: ChaseCamera,
+    pub(super) blender: WeightBlender,
+    pub(super) phases: [f32; 4],
+    pub(super) posture: (f64, f64),
+    pub(super) ik: f64,
     /// Feet of the runner, `[east, up, north]`, and its body heading.
-    feet: [f64; 3],
-    heading: f64,
-    speed: f64,
-    slope: f64,
-    fade: f64,
-    blocked_shown: Option<&'static str>,
-    glacier_shown: bool,
-    resume_at: Option<f64>,
-    auto_paused: bool,
+    pub(super) feet: [f64; 3],
+    pub(super) heading: f64,
+    pub(super) speed: f64,
+    pub(super) slope: f64,
+    pub(super) fade: f64,
+    pub(super) blocked_shown: Option<&'static str>,
+    pub(super) glacier_shown: bool,
+    pub(super) resume_at: Option<f64>,
+    pub(super) auto_paused: bool,
     /// Instant lighting the replay (Unix ms), decision 25.
     pub sun: Option<f64>,
-    sun_announced: bool,
-    held: Vec<String>,
-    held_until: f64,
+    pub(super) sun_announced: bool,
+    pub(super) held: Vec<String>,
+    pub(super) held_until: f64,
     /// « Rejouer »: play once the entry transition is over.
-    autoplay: bool,
-    photos_seen: HashSet<String>,
-    split_d: f64,
-    profile_d: f64,
-    dock_estimated: bool,
+    pub(super) autoplay: bool,
+    pub(super) photos_seen: HashSet<String>,
+    pub(super) split_d: f64,
+    pub(super) profile_d: f64,
+    pub(super) dock_estimated: bool,
     /// Terrain tiles drawn last frame, sorted: the runner stands on their
     /// mesh, not on the bilinear DEM (a coarse mesh would hide its legs).
-    drawn: Vec<(u32, u32, u32)>,
+    pub(super) drawn: Vec<(u32, u32, u32)>,
     /// « Partir en Réaliste » (US-27): where the runner enters, `(east,
     /// north, heading)`, read by the next `trail_enter` only.
-    enter_at: Option<(f64, f64, f64)>,
+    pub(super) enter_at: Option<(f64, f64, f64)>,
 }
 
 impl TrailModeState {
@@ -409,6 +406,11 @@ impl App {
             bounds: &self.bounds,
             areas: self.trail_state.areas.as_deref(),
         }
+    }
+
+    /// The drawn ground under `(x, y)` (the runner's feet).
+    pub(super) fn trail_ground_at(&self, x: f64, y: f64) -> f64 {
+        self.trail_ground(x, y)
     }
 
     fn trail_ground(&self, x: f64, y: f64) -> f64 {
@@ -552,6 +554,8 @@ impl App {
             SubMode::FreeRun | SubMode::Realistic => {
                 if sub == SubMode::Realistic {
                     self.trail_physio_reset();
+                    // US-32: « Prête » and its pill.
+                    self.sortie_entered();
                 }
                 let start = if let Some((x, y, _)) = enter_at {
                     (x, y)
@@ -662,6 +666,10 @@ impl App {
     pub(super) fn trail_left(&mut self) {
         if self.trail.sub == SubMode::Realistic {
             self.trail_realiste_end();
+            self.sortie_left();
+            self.sortie.route = None;
+            self.sac.route_s = None;
+            self.sac.route_water = None;
         }
         self.trail.drive = None;
         ui::set_active(false);
@@ -737,16 +745,16 @@ impl App {
         if !self.trail_realiste_active() {
             return None;
         }
-        self.trail.physio.as_mut().map(|p| &mut p.rt)
+        self.trail.physio.as_mut().map(|p| &mut p.run.rt)
     }
 
     /// US-28: the Réaliste's engine, active or not (the Sac's changes).
     pub(super) fn trail_physio_mut(&mut self) -> Option<&mut Realiste> {
-        self.trail.physio.as_mut().map(|p| &mut p.rt)
+        self.trail.physio.as_mut().map(|p| &mut p.run.rt)
     }
 
     pub(super) fn trail_physio_rt(&self) -> Option<&Realiste> {
-        self.trail.physio.as_ref().map(|p| &p.rt)
+        self.trail.physio.as_ref().map(|p| &p.run.rt)
     }
 
     /// US-28: the glycogen share of the last frame and whether the reserves
@@ -806,6 +814,9 @@ impl App {
                 }
                 let keep = self.trail.sub.keyboard();
                 self.trail.sub = sub;
+                if sub == SubMode::Realistic {
+                    self.sortie_entered();
+                }
                 if keep {
                     // Course libre ↔ Réaliste: the runner stays where it is.
                     self.trail.stats = FreeStats::default();
@@ -916,7 +927,7 @@ impl App {
         else {
             return serde_json::Value::Null;
         };
-        let rt = &p.rt;
+        let rt = &p.run.rt;
         let effort = rt.effort(false).0.vo2r;
         let Some(f) = p.frame else {
             return serde_json::json!({
@@ -1004,6 +1015,10 @@ impl App {
     fn trail_realiste_leave(&mut self) {
         if self.trail.sub == SubMode::Realistic {
             self.trail_realiste_end();
+            self.sortie_left();
+            self.sortie.route = None;
+            self.sac.route_s = None;
+            self.sac.route_water = None;
             self.trail.drive = None;
             self.trail.hud_hidden = false;
         }
@@ -1012,32 +1027,39 @@ impl App {
     /// Ends the Réaliste session: its bilan (if any) replaces the last one,
     /// shown for 8 s, then in the dock (« Dernière sortie »). A new session
     /// starts from a rested state.
-    fn trail_realiste_end(&mut self) {
+    pub(super) fn trail_realiste_end(&mut self) {
+        if self.trail.physio.is_none() {
+            return;
+        }
+        // US-32: the run's bilan screen, before the Réaliste resets.
+        if self.trail.physio.as_ref().is_some_and(|p| p.run.started()) {
+            self.sortie_finish();
+        }
         let Some(physio) = self.trail.physio.as_mut() else {
             return;
         };
         physio.frame = None;
         self.trail.drive = None;
-        let bilan = physio.rt.finish();
+        let bilan = physio.run.rt.finish();
         // US-28: the next session carries the Sac as it is now; the route
         // duration was this session's. US-29: its water too.
         let sac = crate::sac::current();
-        physio.rt.fuel.load(&sac);
-        if let Some(h) = physio.rt.hydration.as_mut() {
+        physio.run.rt.fuel.load(&sac);
+        if let Some(h) = physio.run.rt.hydration.as_mut() {
             h.load(&sac.contenants);
         }
         // US-31: its layers too.
-        if let Some(t) = physio.rt.thermal.as_mut() {
+        if let Some(t) = physio.run.rt.thermal.as_mut() {
             t.load(&Params::v1().vetements, &sac.vetements);
         }
-        self.sac.route_s = None;
-        self.sac.route_water = None;
         if let Some(bilan) = bilan {
+            // US-26 « Comparer à cette trace » reads its breadcrumb; the
+            // bilan itself is the US-32 screen (no 8 s card any more).
             self.trail.bilan = Some(bilan);
             self.trail.comparison = None;
             self.trail_candidates();
-            self.trail.card = Card::Bilan(Some(now_s() + BILAN_CARD_S));
         }
+        self.sortie_fresh_run();
     }
 
     /// A visible track as the comparison needs it.
@@ -1059,7 +1081,7 @@ impl App {
     }
 
     /// Visible tracks the last bilan matches (once per bilan or opening).
-    fn trail_candidates(&mut self) {
+    pub(super) fn trail_candidates(&mut self) {
         let Some(bilan) = &self.trail.bilan else {
             self.trail.candidates.clear();
             return;
@@ -1067,6 +1089,8 @@ impl App {
         let list: Vec<(String, String, String)> = self
             .trail_tracks()
             .into_iter()
+            // US-32: a ghost is never a comparison reference.
+            .filter(|t| pyren3d_terrain::fantome::tracks::comparable(&t.stored))
             .filter(|t| {
                 pyren3d_terrain::physio::compare::match_track(
                     &bilan.crumbs,
@@ -1090,7 +1114,11 @@ impl App {
         let Some(bilan) = &self.trail.bilan else {
             return;
         };
-        let Some(track) = self.trail_tracks().into_iter().find(|t| t.stored.id == id) else {
+        let Some(track) = self
+            .trail_tracks()
+            .into_iter()
+            .find(|t| t.stored.id == id && pyren3d_terrain::fantome::tracks::comparable(&t.stored))
+        else {
             return;
         };
         let reference = self.trail_ref_track(track);
@@ -1114,32 +1142,18 @@ impl App {
     /// Once per frame in every mode: the bilan card's 8 s, the overlays and
     /// `pyren3dRealisteInfo`.
     pub(super) fn trail_realiste_overlays(&mut self) {
-        let now = now_s();
-        if let Card::Bilan(Some(until)) = self.trail.card {
-            if now >= until {
-                self.trail.card = Card::Hidden;
-            }
-        }
         let realistic = self.mode == CameraMode::Trail && self.trail.sub == SubMode::Realistic;
-        let paused = realistic && self.trail.physio.as_ref().is_some_and(|p| p.rt.paused);
+        // US-32: the pause on alert and the guard have their own card.
+        let paused = realistic
+            && self.trail.physio.as_ref().is_some_and(|p| {
+                p.run.rt.paused
+                    && p.run.pending.is_none()
+                    && p.run.phase == pyren3d_terrain::sortie::sim::Phase::Paused
+            });
         let pause = paused.then(pause_markup);
         let hidden = realistic && self.trail.hud_hidden;
         let card = match (&self.trail.card, &self.trail.bilan) {
             _ if hidden => None,
-            (Card::Bilan(until), Some(b)) => {
-                let cands: Vec<Candidate<'_>> = self
-                    .trail
-                    .candidates
-                    .iter()
-                    .map(|(id, name, color)| Candidate { id, name, color })
-                    .collect();
-                let title = if until.is_some() {
-                    "Sortie terminée"
-                } else {
-                    "Dernière sortie"
-                };
-                Some(bilan_markup(b, title, &cands))
-            }
             (Card::Compare(id), _) => self
                 .trail
                 .comparison
@@ -1209,8 +1223,6 @@ impl App {
             "candidates": self.trail.candidates.iter().map(|(id, ..)| id).collect::<Vec<_>>(),
             "card": match &self.trail.card {
                 Card::Hidden => serde_json::Value::Null,
-                Card::Bilan(Some(_)) => "bilan".into(),
-                Card::Bilan(None) => "derniere-sortie".into(),
                 Card::Compare(_) => "compare".into(),
             },
             "comparison": comparison,
@@ -1258,25 +1270,29 @@ impl App {
             return;
         };
         if let Some(z) = v["zone"].as_u64() {
-            physio.rt.control.set(z.min(5) as u8);
+            physio.run.rt.control.set(z.min(5) as u8);
         }
         if let Some(p) = v["pause"].as_bool() {
-            physio.rt.paused = p;
+            if p {
+                physio.run.pause();
+            } else {
+                physio.run.resume(false);
+            }
         }
         // US-28, tests only: `advance_s` steps the model at 1 s with the
         // current effort, altitude and technicity (`moving` or standing),
         // the runner kept in place, so a headless script sees 45 min pass.
+        // US-32: through the run's single step (the run starts if it was
+        // « Prête »).
         if let Some(n) = v["advance_s"].as_f64().filter(|n| *n > 0.0) {
             let moving = v["moving"].as_bool().unwrap_or(true);
             let tech = self.weather.realiste.map_or(1.0, |w| w.m_tech);
             let altitude = self.trail.feet[1];
             let pos = [self.trail.free.x, self.trail.free.y, altitude];
             let slope = self.trail.slope.to_radians().tan();
-            if let Some(h) = physio.rt.hydration.as_mut() {
-                h.apparent_c = apparent;
-            }
-            if let Some(t) = physio.rt.thermal.as_mut() {
-                t.weather = thermal_weather;
+            let _ = (apparent, thermal_weather);
+            if physio.run.phase == pyren3d_terrain::sortie::sim::Phase::Ready {
+                physio.run.start(false, pos);
             }
             for _ in 0..(n.round() as u32).min(86_400) {
                 let at = Conditions {
@@ -1285,20 +1301,23 @@ impl App {
                     m_tech: tech,
                     moving,
                 };
-                let rt = &physio.rt;
+                let rt = &physio.run.rt;
                 let moved = if moving && !rt.paused {
                     rt.speed(rt.effort(false).0, at)
                 } else {
                     0.0
                 };
-                let frame = physio.rt.step(StepInput {
-                    at,
-                    boost: false,
+                let out = physio.run.step(Motion::Manual(ManualInput {
                     pos,
                     moved_m: moved,
-                    dt: 1.0,
-                });
-                physio.frame = Some(frame);
+                    slope,
+                    difficulty: physio.difficulty,
+                    surface: physio.surface,
+                    boost: false,
+                }));
+                if let Some(frame) = out.frame {
+                    physio.frame = Some(frame);
+                }
             }
         }
         let Some(drive) = drive else {
@@ -1340,15 +1359,13 @@ impl App {
         );
         // The driven run is a session of its own, from the track's point.
         if let Some(physio) = self.trail.physio.as_mut() {
-            let target = physio.rt.control.target;
-            // US-29: the driven session keeps the run's water, fresh.
-            let hydration = physio.rt.hydration.take().map(|mut h| {
-                h.reset();
-                h
-            });
-            physio.rt = Realiste::new(physio.rt.engine);
-            physio.rt.hydration = hydration;
-            physio.rt.control.set(target);
+            let target = physio.run.rt.control.target;
+            // A fresh run (its water and layers reloaded), same zone.
+            let mut rt = physio.run.rt.clone();
+            let _ = rt.finish();
+            let setup = physio.run.setup.clone();
+            physio.run = Sortie::new(rt, None, setup);
+            physio.run.rt.control.set(target);
             physio.frame = None;
         }
         self.trail.free = FreeRunner::new(start[0], start[1], heading);
@@ -1400,6 +1417,17 @@ impl App {
     pub(super) fn trail_actions(&mut self) {
         for action in ui::take_actions() {
             let in_trail = self.mode == CameraMode::Trail;
+            // US-32: leaving the run asks first (the action runs once the
+            // bilan is closed).
+            let guarded = match &action {
+                TrailAction::Toggle | TrailAction::Exit => in_trail,
+                TrailAction::SetSub(sub) => in_trail && *sub != SubMode::Realistic,
+                TrailAction::ChooseTrack(_) | TrailAction::Replay(_) => in_trail,
+                _ => false,
+            };
+            if guarded && self.sortie_guard(super::app_sortie::Deferred::Trail(action.clone())) {
+                continue;
+            }
             match action {
                 TrailAction::Toggle => {
                     if in_trail {
@@ -1435,18 +1463,18 @@ impl App {
                 TrailAction::EndSession if in_trail && self.trail.sub == SubMode::Realistic => {
                     self.trail_realiste_end();
                 }
-                TrailAction::ShowBilan if self.trail.bilan.is_some() => {
-                    self.trail_candidates();
-                    self.trail.card = Card::Bilan(None);
+                TrailAction::ShowBilan => {
+                    crate::sortie::push(crate::sortie::SortieAction::ShowBilan);
                 }
-                TrailAction::CloseBilan => self.trail.card = Card::Hidden,
+                TrailAction::CloseBilan => {
+                    crate::sortie::push(crate::sortie::SortieAction::CloseBilan);
+                }
                 TrailAction::Compare(id) => self.trail_realiste_compare(&id),
                 TrailAction::CloseCompare(back) => {
-                    self.trail.card = if back && self.trail.bilan.is_some() {
-                        Card::Bilan(None)
-                    } else {
-                        Card::Hidden
-                    };
+                    self.trail.card = Card::Hidden;
+                    if back {
+                        crate::sortie::push(crate::sortie::SortieAction::ShowBilan);
+                    }
                 }
                 TrailAction::RealisteDebug(json) => self.trail_realiste_debug(&json),
                 _ => {}
@@ -1467,8 +1495,17 @@ impl App {
 
     fn trail_key(&mut self, key: TrailKey) {
         let now = now_s();
+        // US-32: Space, Y, X, and J / K in the autoplay.
+        if self.trail.sub == SubMode::Realistic && self.sortie_key(key) {
+            return;
+        }
         match key {
             TrailKey::ToggleSubMode => {
+                if self.sortie_guard(super::app_sortie::Deferred::Trail(TrailAction::Key(
+                    TrailKey::ToggleSubMode,
+                ))) {
+                    return;
+                }
                 let has_track = !self.trail_tracks().is_empty();
                 let next = self.trail.sub.next(has_track);
                 if self.trail.sub == SubMode::Realistic && !has_track {
@@ -1521,19 +1558,19 @@ impl App {
             TrailKey::ZoneDown | TrailKey::ZoneUp => {
                 if let Some(p) = self.trail.physio.as_mut() {
                     if key == TrailKey::ZoneUp {
-                        p.rt.control.up();
+                        p.run.rt.control.up();
                     } else {
-                        p.rt.control.down();
+                        p.run.rt.control.down();
                     }
                 }
             }
             TrailKey::Pause => {
                 if let Some(p) = self.trail.physio.as_mut() {
-                    p.rt.toggle_pause();
+                    p.run.rt.toggle_pause();
                 }
             }
             TrailKey::ToggleHud => self.trail.hud_hidden = !self.trail.hud_hidden,
-            TrailKey::Move => {}
+            TrailKey::Move | TrailKey::Autoplay | TrailKey::EndRun => {}
         }
     }
 
@@ -1702,8 +1739,14 @@ impl App {
             let layout = &self.layout;
             let heights = &self.heights;
             let sample = |x: f64, z: f64| ground_height(layout, heights, x, z);
+            // US-32: the autoplay recentres like the Rejeu (drag still
+            // orbits without leaving it).
+            let autoplay = self
+                .trail_run()
+                .is_some_and(|r| r.auto && r.phase == pyren3d_terrain::sortie::sim::Phase::Running);
             let recentre = match self.trail.sub {
                 SubMode::Replay if self.trail.playback.playing => Recentre::Replay,
+                SubMode::Realistic if autoplay => Recentre::Replay,
                 SubMode::FreeRun | SubMode::Realistic
                     if self.trail.speed > 0.0
                         && RunKeys::from_codes(self.trail_keys().iter().map(String::as_str))
@@ -2013,6 +2056,11 @@ impl App {
     fn trail_free_frame(&mut self, dt: f64) {
         let mut keys = RunKeys::from_codes(self.trail_keys().iter().map(String::as_str));
         let realistic = self.trail.sub == SubMode::Realistic && self.trail.physio.is_some();
+        // US-32: the autoplay moves the runner itself (a direction key takes
+        // the hand back at ×1).
+        if realistic && self.sortie_autoplay_frame(dt, keys) {
+            return;
+        }
         if realistic {
             if now_s() < self.trail.boost_until {
                 keys.run = true;
@@ -2038,13 +2086,16 @@ impl App {
                 break;
             }
         }
+        if realistic {
+            self.sortie_manual_steps(dt * f64::from(substeps), driving, keys);
+        }
         let free = self.trail.free;
         let h = self.trail.feet[1];
         let paused = self
             .trail
             .physio
             .as_ref()
-            .is_some_and(|p| realistic && p.rt.paused);
+            .is_some_and(|p| realistic && p.run.rt.paused);
         if !paused {
             self.trail.stats.push(step, h, dt * f64::from(substeps));
         }
@@ -2128,32 +2179,32 @@ impl App {
                     physio.surface,
                     grip,
                 );
-                physio.rt.mods = pyren3d_terrain::weather::physio_modifiers(
+                physio.run.rt.mods = pyren3d_terrain::weather::physio_modifiers(
                     pyren3d_terrain::physio::model::Modifiers::default(),
                     weather.as_ref(),
                 );
                 // US-29: the apparent temperature at the runner drives g_T.
-                if let Some(h) = physio.rt.hydration.as_mut() {
+                if let Some(h) = physio.run.rt.hydration.as_mut() {
                     h.apparent_c = weather.map(|c| c.apparent_c);
                 }
                 // US-31: the thermal balance reads t, RH, wind and rain at
                 // the runner.
-                if let Some(t) = physio.rt.thermal.as_mut() {
+                if let Some(t) = physio.run.rt.thermal.as_mut() {
                     t.weather = weather.as_ref().map(ThermalWeather::of);
                 }
                 self.weather.realiste = Some(super::app_weather::RealisteWeather {
                     m_tech: tech,
                     m_tech_dry: tech_dry,
                     grip,
-                    drift_scale: physio.rt.mods.drift_scale,
+                    drift_scale: physio.run.rt.mods.drift_scale,
                 });
                 let boost = keys.run;
-                let step = if physio.rt.paused {
+                let step = if physio.run.rt.paused {
                     free.speed = 0.0;
                     free.blocked = None;
                     0.0
                 } else {
-                    let rt = &physio.rt;
+                    let rt = &physio.run.rt;
                     let (effort, _, _) = rt.effort(boost);
                     free_step_with(
                         &mut free,
@@ -2178,22 +2229,17 @@ impl App {
                         },
                     )
                 };
-                let at = Conditions {
-                    slope: free.slope.value(),
-                    altitude_m: altitude,
-                    m_tech: tech,
-                    moving: free.speed > 0.0,
-                };
-                let ground = world.height(free.x, free.y).map_or(altitude, f64::from);
-                let mut frame = physio.rt.step(StepInput {
-                    at,
-                    boost,
-                    pos: [free.x, free.y, ground],
-                    moved_m: step,
-                    dt,
-                });
-                frame.readout.speed_mps = free.speed;
-                physio.frame = Some(frame);
+                // US-32: the position integrates every frame (ZQSD stays
+                // reactive); the model advances at 1 Hz in the run's step
+                // (`sortie_manual_steps`), fed with what moved meanwhile.
+                let _ = tech;
+                physio.pending_m += step;
+                physio.boost |= boost && step > 0.0;
+                physio.slope = free.slope.value();
+                physio.difficulty = difficulty;
+                if let Some(frame) = physio.frame.as_mut() {
+                    frame.readout.speed_mps = free.speed;
+                }
                 step
             }
         };
@@ -2214,16 +2260,19 @@ impl App {
     }
 
     fn trail_pose(&mut self, rig: &Rig, dt: f64) {
+        // US-32: the autoplay takes the Rejeu's rules (IK off from ×4,
+        // cadence ×2 at most).
+        let auto = self.sortie_anim_multiplier();
         let st = &mut self.trail;
         let replay = st.sub == SubMode::Replay;
         let multiplier = if replay {
             st.playback.multiplier()
         } else {
-            1.0
+            auto
         };
         let v = st.speed;
         let weights = st.blender.update(target_weights(v, st.slope), dt);
-        let cadence = if replay {
+        let cadence = if replay || auto > 1.0 {
             cadence_factor(multiplier)
         } else {
             1.0
@@ -2396,7 +2445,12 @@ impl App {
                         } else {
                             ""
                         },
-                        name = esc(&t.stored.name)
+                        // US-32: « Fantôme · » before a re-imported ghost.
+                        name = if t.stored.ghost {
+                            format!("Fantôme · {}", esc(&t.stored.name))
+                        } else {
+                            esc(&t.stored.name)
+                        }
                     )
                 })
                 .collect();
@@ -2446,7 +2500,12 @@ impl App {
             }
             let color = esc(&track.stored.color);
             structure = format!(
-                r##"<div class="td-head"><span class="td-swatch" style="background:{color}"></span><select id="td-track" class="td-track" aria-label="Trace rejouée">{options}</select><span class="td-state" id="td-state"></span>{est}{switch}</div><div class="td-play"><button type="button" class="td-btn" data-ta="play" id="td-play" aria-label="Lecture ou pause (Espace)"></button><span class="td-time" id="td-time"></span><div id="td-scrub" class="td-scrub" role="slider" aria-label="Tête de lecture (← →, Début)" tabindex="-1"><svg viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="td-clip"><rect id="td-clip-rect" x="0" y="0" width="0" height="40"/></clipPath></defs><path d="{path}" fill="{color}" fill-opacity="0.3"/><path d="{path}" fill="{color}" fill-opacity="0.8" clip-path="url(#td-clip)"/>{marks}</svg><span class="td-head-mark" id="td-playhead"></span></div><span class="td-total" id="td-total"></span><div class="td-mult"><button type="button" data-ta="slower" aria-label="Plus lent (J)">‹</button><span id="td-mult"></span><button type="button" data-ta="faster" aria-label="Plus rapide (K)">›</button></div></div><div class="td-stats td-stats-5">{c0}{c1}{c2}{c3}{c4}</div>{credit}"##,
+                r##"<div class="td-head"><span class="td-swatch" style="background:{color}"></span><select id="td-track" class="td-track" aria-label="Trace rejouée">{options}</select>{ghost}<span class="td-state" id="td-state"></span>{est}{switch}</div><div class="td-play"><button type="button" class="td-btn" data-ta="play" id="td-play" aria-label="Lecture ou pause (Espace)"></button><span class="td-time" id="td-time"></span><div id="td-scrub" class="td-scrub" role="slider" aria-label="Tête de lecture (← →, Début)" tabindex="-1"><svg viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="td-clip"><rect id="td-clip-rect" x="0" y="0" width="0" height="40"/></clipPath></defs><path d="{path}" fill="{color}" fill-opacity="0.3"/><path d="{path}" fill="{color}" fill-opacity="0.8" clip-path="url(#td-clip)"/>{marks}</svg><span class="td-head-mark" id="td-playhead"></span></div><span class="td-total" id="td-total"></span><div class="td-mult"><button type="button" data-ta="slower" aria-label="Plus lent (J)">‹</button><span id="td-mult"></span><button type="button" data-ta="faster" aria-label="Plus rapide (K)">›</button></div></div><div class="td-stats td-stats-5">{c0}{c1}{c2}{c3}{c4}</div>{credit}"##,
+                ghost = if track.stored.ghost {
+                    r#"<span class="tp-badge is-ghost" title="Trace simulée (fantôme)">Fantôme</span>"#
+                } else {
+                    ""
+                },
                 est = if estimated {
                     format!(r#"<span class="td-est">{ESTIMATED_LABEL}</span>"#)
                 } else {
@@ -2618,18 +2677,16 @@ impl App {
                 )
             })
             .collect();
-        let last = if st.bilan.is_some() {
-            r#"<button type="button" class="rg-btn" data-ta="bilan">Dernière sortie</button>"#
-        } else {
-            ""
-        };
+        // US-32: « Dernière sortie » (durée, distance, D+), reopenable after
+        // a reload.
+        let last = self.sortie_dock_last().unwrap_or_default();
         // US-28: the hatched zone of Énergie (carbohydrates being absorbed).
         // US-29: « Eau 0,6 L » (with containers) and « Hydratation −0,8 % »
         // next to Souffle.
         let has_water = st
             .physio
             .as_ref()
-            .and_then(|p| p.rt.hydration.as_ref())
+            .and_then(|p| p.run.rt.hydration.as_ref())
             .is_some_and(Hydration::has_containers);
         let water_cell = if has_water {
             r#"<div class="rg-cell rg-water"><span class="td-k">Eau</span><span class="rg-val" id="rg-water"></span><span class="rg-sub" id="rg-hydra"></span></div>"#
@@ -2641,7 +2698,7 @@ impl App {
         let has_layers = st
             .physio
             .as_ref()
-            .and_then(|p| p.rt.thermal.as_ref())
+            .and_then(|p| p.run.rt.thermal.as_ref())
             .is_some_and(Thermal::has_layers);
         let water_cell = if has_layers {
             format!(
@@ -2651,13 +2708,19 @@ impl App {
             water_cell.to_string()
         };
         let structure = format!(
-            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span><span class="rg-hatch" id="rg-enh"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div>{water_cell}</div><p class="td-line" id="td-line"></p><div class="rg-actions"><span class="td-hint">J / K : zone · Maj : relance · U : masquer</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
+            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span><span class="rg-hatch" id="rg-enh"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div>{water_cell}</div><p class="td-line" id="td-line"></p><div class="rg-actions"><span class="td-hint">{jk}</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
+            // US-32: in the autoplay J / K are the multiplier.
+            jk = if self.trail_run().is_some_and(|r| r.auto && r.started()) {
+                "J / K : multiplicateur · Y : reprendre la main · U : masquer"
+            } else {
+                "J / K : zone · Maj : relance · U : masquer"
+            },
             dis = if visible { "" } else { " disabled" },
         );
         let Some(p) = st.physio.as_ref() else {
             return structure;
         };
-        let rt = &p.rt;
+        let rt = &p.run.rt;
         let frame = p.frame.unwrap_or_else(|| {
             let (effort, zone, _) = rt.effort(false);
             let at = Conditions {

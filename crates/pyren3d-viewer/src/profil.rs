@@ -630,6 +630,8 @@ fn revoke() {
     wasm_bindgen_futures::spawn_local(async move {
         match parsed(js_remove(&uid).await) {
             Ok(_) => {
+                // US-32: the bilan's HR came from this profile (6.3).
+                crate::sortie::forget_bilan();
                 write_local(&profile);
                 st(|s| {
                     s.local = Some(profile);

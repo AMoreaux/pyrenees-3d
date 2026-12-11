@@ -88,7 +88,7 @@
 //! data (no consent step) and is never broadcast: the US-24 outfit colour
 //! stays the only visual identity (PO 6.11).
 //!
-//! Extension points for US-32 (not implemented here): the autoplay
+//! US-32 (implemented in `crate::sortie::sim`, the run's 1 s step): the autoplay
 //! « Vêtements » policy reads [`Thermal::state`] and [`Thermal::state_s`]
 //! (same state for 5 min simulated → [`Thermal::most_insulating_packed`],
 //! [`Thermal::waterproof_packed`] under rain, [`Thermal::outer_worn`] when

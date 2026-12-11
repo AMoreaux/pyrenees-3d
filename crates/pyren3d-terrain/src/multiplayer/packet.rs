@@ -165,7 +165,7 @@ fn pose(values: &[Value]) -> Result<Pose, Refused> {
     let x = int(&values[2], -MAX_COORD_DM, MAX_COORD_DM)? as f64 / 10.0;
     let y = int(&values[3], -MAX_COORD_DM, MAX_COORD_DM)? as f64 / 10.0;
     let h = int(&values[4], 0, 179)? as f64 * HEADING_STEP_DEG;
-    let m = PlayMode::from_code(int(&values[5], 0, 4)? as u8).ok_or(Refused::Number)?;
+    let m = PlayMode::from_code(int(&values[5], 0, 5)? as u8).ok_or(Refused::Number)?;
     let r = int(&values[6], 0, (MULTIPLIERS.len() - 1) as i64)? as u8;
     Ok(Pose {
         seq,
@@ -414,5 +414,37 @@ mod tests {
         assert_eq!(read[1].0, "u4");
         assert_eq!(read[1].1.prenom, "Julien");
         assert!(read_presence_state("nope").is_empty());
+    }
+
+    /// US-32: the one new mode value round-trips; the format is unchanged.
+    #[test]
+    fn autoplay_mode_round_trips() {
+        let p = Packet {
+            id: "a".into(),
+            body: Body::Position(Pose {
+                mode: PlayMode::TrailAutoplay,
+                replay_step: 0,
+                ..pose_at(3, 10.0, 20.0, 90.0)
+            }),
+        };
+        let text = encode(&p);
+        assert!(text.contains(",5,0]"), "{text}");
+        let back = decode(&text).unwrap();
+        match back.body {
+            Body::Position(q) => assert_eq!(q.mode, PlayMode::TrailAutoplay),
+            b => panic!("{b:?}"),
+        }
+        assert_eq!(PlayMode::from_code(5), Some(PlayMode::TrailAutoplay));
+        assert_eq!(PlayMode::from_code(6), None);
+        assert!(PlayMode::TrailAutoplay.on_ground());
+        assert_eq!(PlayMode::TrailAutoplay.key(), "trail-autoplay");
+        assert_eq!(
+            super::super::ui::mode_label(PlayMode::TrailAutoplay, 0),
+            "Trail · Autoplay"
+        );
+        assert_eq!(
+            decode(r#"{"v":1,"id":"a","p":[1,2,3,4,5,6,0]}"#),
+            Err(Refused::Number)
+        );
     }
 }

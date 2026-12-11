@@ -46,15 +46,19 @@ pub enum PlayMode {
     TrailFree,
     /// « Trail · Rejeu ×n »: the replayed runner.
     TrailReplay,
+    /// « Trail · Autoplay » (US-32): an autoplay beyond ×1, frozen at the
+    /// last position sent (decision PO 32.2).
+    TrailAutoplay,
 }
 
 impl PlayMode {
-    pub const ALL: [PlayMode; 5] = [
+    pub const ALL: [PlayMode; 6] = [
         PlayMode::Map,
         PlayMode::Flight,
         PlayMode::Ground,
         PlayMode::TrailFree,
         PlayMode::TrailReplay,
+        PlayMode::TrailAutoplay,
     ];
 
     pub fn code(self) -> u8 {
@@ -64,6 +68,7 @@ impl PlayMode {
             PlayMode::Ground => 2,
             PlayMode::TrailFree => 3,
             PlayMode::TrailReplay => 4,
+            PlayMode::TrailAutoplay => 5,
         }
     }
 
@@ -75,11 +80,15 @@ impl PlayMode {
     pub fn on_ground(self) -> bool {
         matches!(
             self,
-            PlayMode::Ground | PlayMode::TrailFree | PlayMode::TrailReplay
+            PlayMode::Ground
+                | PlayMode::TrailFree
+                | PlayMode::TrailReplay
+                | PlayMode::TrailAutoplay
         )
     }
 
-    /// `carte`, `vol`, `sol`, `trail-libre`, `trail-rejeu` (debug hook).
+    /// `carte`, `vol`, `sol`, `trail-libre`, `trail-rejeu`, `trail-autoplay`
+    /// (debug hook).
     pub fn key(self) -> &'static str {
         match self {
             PlayMode::Map => "carte",
@@ -87,6 +96,7 @@ impl PlayMode {
             PlayMode::Ground => "sol",
             PlayMode::TrailFree => "trail-libre",
             PlayMode::TrailReplay => "trail-rejeu",
+            PlayMode::TrailAutoplay => "trail-autoplay",
         }
     }
 }
@@ -234,7 +244,7 @@ mod tests {
         for mode in PlayMode::ALL {
             assert_eq!(PlayMode::from_code(mode.code()), Some(mode));
         }
-        assert_eq!(PlayMode::from_code(5), None);
+        assert_eq!(PlayMode::from_code(6), None);
         assert!(PlayMode::Ground.on_ground());
         assert!(PlayMode::TrailReplay.on_ground());
         assert!(!PlayMode::Map.on_ground());

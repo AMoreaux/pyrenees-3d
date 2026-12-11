@@ -9,6 +9,7 @@ mod card;
 pub mod discover;
 mod encoding;
 mod exif;
+pub mod fantome;
 mod fine;
 mod gpx;
 mod ground;
@@ -33,6 +34,7 @@ mod redrape;
 mod refuges;
 mod relief;
 mod search;
+pub mod sortie;
 mod sun;
 mod sync_plan;
 mod tileindex;
@@ -67,6 +69,7 @@ pub use fine::{
     blend_toward_parent, encode_fine_tile, feather_weight, inside_distance_m, level_ranges,
     tiles_in, DEFAULT_FEATHER_M, FINE_MAX_LEVEL, FINE_MIN_LEVEL,
 };
+pub use gpx::parse_gpx_with_marks;
 pub use gpx::{
     check_size, format_megabytes, group_digits, is_gpx_name, name_from_file, parse_gpx,
     parse_iso8601, GpxError, GpxFile, GpxPoint, GpxTrack, MAX_GPX_BYTES, MAX_GPX_POINTS,

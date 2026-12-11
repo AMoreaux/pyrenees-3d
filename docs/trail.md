@@ -80,6 +80,9 @@ Desktop only (decision 27): no touch, no mobile layout.
 | Relance (+1 zone, Souffle permitting) | Shift held | Trail · Réaliste |
 | Pause (physiological time frozen) | Space | Trail · Réaliste |
 | Hide / show the gauges and the dock | KeyU | Trail · Réaliste |
+| Autoplay / take the hand back (US-32) | KeyY | Trail · Réaliste |
+| End the run: confirmation, X twice ends (US-32) | KeyX | Trail · Réaliste |
+| Autoplay multiplier −1 / +1 (US-32) | KeyJ / KeyK | Trail · Réaliste, autoplay only |
 | Camera distance | Equal / Minus, wheel | Trail |
 | Next mode | KeyG | every mode |
 | Unchanged | KeyT, KeyL, KeyV, KeyN, Slash, Escape | Trail |
@@ -345,9 +348,19 @@ is in `app_trail.rs`.
   moving time − track elapsed time), D+ and average pace of each. Without
   timestamps: altitude only, « Trace sans horodatage ». No score, ranking or
   calibration.
-- **Multiplayer**: unchanged; the Réaliste broadcasts like the Course
-  libre (paused: speed 0). No HR, zone, energy, effort or pause state is
-  sent.
+- **Multiplayer**: unchanged by hand; the Réaliste broadcasts like the
+  Course libre (paused: speed 0). No HR, zone, energy, effort or pause state
+  is sent. US-32: beyond ×1 the autoplay sends one packet of mode
+  « autoplay » and then no position.
+
+**US-32** ([`sortie.md`](sortie.md)): the session became a run (Prête / En
+cours / En pause / Terminée) whose single 1 s step advances the model by
+hand (position every frame, model at 1 Hz) and in the autoplay (Y, ×1 to
+×50 along the US-27 route or the active track, chase camera, IK off from ×4,
+cadence ×2 at most). The 8 s bilan card is replaced by the bilan screen
+(kept until closed, « Dernière sortie » in the dock, one `localStorage`
+slot); « Comparer à cette trace » is offered from it (ghost tracks
+excluded). Leaving the Réaliste during a run asks first (guard).
 
 Hooks (never broadcast): `pyren3dRealisteInfo()` → JSON `active`,
 `paused`, `hudHidden`, `physio` (readout plus `targetZone`, `askedZone`,
