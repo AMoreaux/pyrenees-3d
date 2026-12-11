@@ -173,6 +173,10 @@ No new key: the Vêtements column of the Sac (**O**) lists the layers typed by t
 - Account: `public.sac.vetements` (`supabase/migrations/20261211220000_vetements.sql`, nullable); the app keeps working without it.
 - Dev hooks: `pyren3dSacSet({ vetements })`, `pyren3dSacLayer(index)`; `pyren3dSacInfo()` reports `vetements`, `clothing` and `isolationBar`; `pyren3dRealisteInfo().physio.thermal`.
 
+## Sortie, autoplay, bilan et fantôme GPX (US-32)
+
+In Trail · Réaliste a run has a lifecycle (Prête / En cours manuel ou autoplay ×m / En pause / Terminée) and a single 1 s physiological step shared by hand, the autoplay and the ghost, so ×1 and ×50 give the same figures. **Y** launches the autoplay along the US-27 route of « Partir en Réaliste » or the active track (×1 ×2 ×5 ×10 ×20 ×50 with **J / K**, a direction key takes the hand back), **X** ends (confirmation, X twice), **Espace** pauses. Automatic policies (Sac plan, drinks ≤ loss every 15 min, refills at potable points, layers after 5 min) with pauses on alert, or « Me demander ». End-of-run bilan screen (six figures, zones, altitude / HR / energy chart, nutrition, water, thermal, events, Découvrir estimate, « Comparer à cette trace »), one `localStorage` slot (≤ 500 points), nothing in the account. « Générer un fantôme (GPX) » (Découvrir card, Sac) and « Exporter le fantôme (GPX) » (bilan) write a marked GPX 1.1 (one point per simulated second, optional `gpxtpx:hr`), re-imported as a local « Fantôme » track. Beyond ×1 the multiplayer freezes the runner (« Trail · Autoplay »). Details in [`docs/sortie.md`](docs/sortie.md) and [`docs/fantome.md`](docs/fantome.md).
+
 ## Run the viewer
 
 Install [Trunk 0.22](https://trunkrs.dev/) (the CI workflow uses 0.22.2) and put it on `PATH`. From the viewer crate:

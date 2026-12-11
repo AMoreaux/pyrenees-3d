@@ -1,0 +1,642 @@
+/* US-32 « Sortie, autoplay, bilan, fantôme »: the control bar above the
+   Trail dock, the guard dialog and the pause on alert, the end-of-run bilan
+   screen, the ghost popover (568 × 492). Dark glass, accent #FF7A3D. */
+
+#sortie-bar,
+#sortie-overlay,
+#sortie-bilan,
+#fantome-pop {
+  position: fixed;
+  z-index: 8;
+  color: #f3f5f7;
+  font: 13px/1.35 Inter, "Segoe UI", sans-serif;
+}
+
+#sortie-bar[hidden],
+#sortie-overlay[hidden],
+#sortie-bilan[hidden],
+#fantome-pop[hidden] {
+  display: none;
+}
+
+#sortie-bar {
+  left: 50%;
+  bottom: 330px;
+  z-index: 6;
+  transform: translateX(-50%);
+}
+
+.so-bar,
+.so-guard,
+.so-alert,
+.so-bilan,
+.fg-pop {
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.35);
+}
+
+.so-bar {
+  width: 640px;
+  padding: 8px 12px 6px;
+}
+
+.so-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.so-row2 {
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.so-row2 .so-progress {
+  flex-basis: 100%;
+  order: -1;
+  margin-bottom: 4px;
+}
+
+.so-badge {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #ff7a3d;
+  color: #10161f;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.so-bar[data-auto="false"] .so-badge {
+  background: rgba(255, 255, 255, 0.16);
+  color: #f3f5f7;
+}
+
+.so-timer {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+.so-k {
+  color: #9aa6b5;
+  font-size: 11px;
+}
+
+.so-v {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.so-notches {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.so-notch,
+.so-btn,
+.so-axis button,
+.fg-more {
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f5f7;
+  font: inherit;
+  cursor: pointer;
+}
+
+.so-notch {
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.so-notch.is-on,
+.so-axis button[aria-pressed="true"] {
+  border-color: #ff7a3d;
+  background: rgba(255, 122, 61, 0.22);
+}
+
+.so-bar[data-auto="false"] .so-notch {
+  opacity: 0.55;
+}
+
+.so-btn:hover,
+.so-notch:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.so-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.so-primary {
+  border-color: #ff7a3d;
+  background: #ff7a3d;
+  color: #10161f;
+  font-weight: 600;
+}
+
+.so-primary:hover {
+  background: #ff8f5c;
+}
+
+.so-progress {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.so-done {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: #ff7a3d;
+}
+
+.so-water {
+  position: absolute;
+  top: -3px;
+  width: 6px;
+  height: 12px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: #4aa8ff;
+}
+
+.so-water.is-unsure {
+  background: transparent;
+  border: 1px dashed #4aa8ff;
+}
+
+.so-route {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #c9d2de;
+}
+
+.so-scene {
+  color: #c9d2de;
+  white-space: nowrap;
+}
+
+.so-zone select,
+.so-gestion select,
+.fg-field select,
+.fg-field input {
+  margin-left: 4px;
+  padding: 1px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(20, 28, 40, 0.9);
+  color: #f3f5f7;
+  font: inherit;
+}
+
+.so-keys {
+  margin: 4px 0 0;
+  color: #9aa6b5;
+  font-size: 11px;
+}
+
+kbd {
+  padding: 0 4px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  font: 11px/1.4 inherit;
+}
+
+/* Guard and pause on alert: centred. */
+#sortie-overlay {
+  top: 14%;
+  left: 50%;
+  z-index: 9;
+  transform: translateX(-50%);
+}
+
+.so-guard,
+.so-alert {
+  width: 420px;
+  padding: 16px 18px;
+}
+
+.so-guard-t,
+.so-alert-t {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.so-alert {
+  border-color: #ff7a3d;
+}
+
+.so-alert-k {
+  margin: 0 0 4px;
+  color: #ff7a3d;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.so-guard-b {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The bilan screen. */
+#sortie-bilan {
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 8, 12, 0.35);
+}
+
+.so-bilan {
+  display: flex;
+  flex-direction: column;
+  width: min(880px, 94vw);
+  max-height: 90vh;
+}
+
+.so-bh {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 14px 18px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.so-bt,
+.fg-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.so-bsub,
+.so-sub {
+  margin: 2px 0 0;
+  color: #9aa6b5;
+  font-size: 12px;
+}
+
+.so-state[data-state="interrompue"] {
+  color: #ffb36b;
+}
+
+.so-close {
+  border: 0;
+  background: none;
+  color: #c9d2de;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.so-body {
+  overflow: auto;
+  padding: 10px 18px;
+}
+
+.so-figs,
+.fg-figs {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.fg-figs {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.so-fig {
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.so-big {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.so-chart {
+  margin: 12px 0;
+}
+
+.so-chart-h,
+.so-chart-f {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #9aa6b5;
+  font-size: 11px;
+}
+
+.so-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin: 0 4px 2px 8px;
+}
+
+.l-alt { background: rgba(160, 175, 195, 0.6); }
+.l-hr { background: #ff5d5d; }
+.l-en { background: #5fc28a; }
+
+.so-svg {
+  width: 100%;
+  height: 120px;
+}
+
+.so-alt { fill: rgba(160, 175, 195, 0.25); stroke: rgba(160, 175, 195, 0.6); stroke-width: 1; }
+.so-hr { fill: none; stroke: #ff5d5d; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.so-en { fill: none; stroke: #5fc28a; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.so-mark { stroke: rgba(255, 122, 61, 0.55); stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+.so-cols {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 18px;
+}
+
+.so-sec h3,
+.fg-sec h3 {
+  margin: 8px 0 6px;
+  color: #c9d2de;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.so-sec dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 0;
+}
+
+.so-sec dt {
+  color: #9aa6b5;
+}
+
+.so-sec dd {
+  margin: 0;
+}
+
+.so-zone {
+  display: grid;
+  grid-template-columns: 4.5em 1fr 9em;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.so-zbar {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.so-zbar span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.so-events ol {
+  max-height: 140px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  columns: 2;
+  font-size: 12px;
+}
+
+.so-et {
+  color: #9aa6b5;
+  font-variant-numeric: tabular-nums;
+}
+
+.so-causes {
+  margin: 4px 0;
+  padding-left: 18px;
+  color: #c9d2de;
+}
+
+.so-credit {
+  margin: 8px 0 0;
+  color: #9aa6b5;
+  font-size: 11px;
+}
+
+.so-foot,
+.fg-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 18px 14px;
+}
+
+.so-foot {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.so-last {
+  margin-left: 6px;
+}
+
+/* The ghost popover, anchored to its button. */
+#fantome-pop {
+  z-index: 11;
+}
+
+.fg-pop {
+  display: flex;
+  flex-direction: column;
+  width: 568px;
+  max-height: 492px;
+}
+
+.fg-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px 6px;
+}
+
+.fg-head > div {
+  flex: 1;
+}
+
+.fg-badge {
+  padding: 2px 8px;
+  border: 1px dashed rgba(255, 255, 255, 0.5);
+  border-radius: 999px;
+  color: #c9d2de;
+  font-size: 11px;
+}
+
+.fg-status {
+  margin: 0 16px;
+  color: #ffb36b;
+  font-size: 12px;
+}
+
+.fg-status.is-error {
+  color: #ff7a7a;
+}
+
+.fg-body {
+  flex: 1;
+  overflow: auto;
+  padding: 4px 16px;
+}
+
+.fg-partial {
+  margin: 6px 0 0;
+  color: #ffb36b;
+}
+
+.fg-slopes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.fg-slope {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.fg-alerts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.fg-tri {
+  margin-right: 6px;
+  color: #ff7a3d;
+}
+
+.fg-v .fg-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #5fc28a;
+}
+
+.fg-v[data-s="acted"] .fg-dot { background: #f0b44c; }
+.fg-v[data-s="alert"] .fg-dot { background: #ff7a3d; }
+
+.fg-prep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.fg-warn {
+  color: #ffb36b;
+  font-size: 12px;
+}
+
+.fg-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.fg-foot {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding-top: 6px;
+}
+
+.fg-foot .so-sub {
+  margin: 0 16px;
+}
+
+/* Re-imported ghost tracks: neutral badge, dashed border. */
+.tp-badge.is-ghost,
+.tc-pill.is-ghost {
+  border: 1px dashed rgba(255, 255, 255, 0.55);
+  background: transparent;
+  color: #d6dde6;
+}
+
+.dc-btn.dc-ghost,
+.sac-ghost {
+  border-style: dashed;
+}
+
+/* Découvrir: Voir / Partir en Réaliste on their own row, the ghost on a
+   full-width row under them; no label wraps out of its button. */
+.dc-r4 {
+  flex-wrap: wrap;
+}
+
+.dc-route .dc-actions {
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.dc-actions .dc-btn {
+  white-space: nowrap;
+}
+
+.dc-actions .dc-ghost {
+  flex: 1 0 100%;
+}
+
+/* Sac: the ghost left of « Partir en Réaliste », same row. */
+.sac-go-box:has(.sac-ghost) {
+  width: auto;
+  white-space: nowrap;
+}
+
+.sac-go-box:has(.sac-ghost) .sac-hint {
+  width: 0;
+  min-width: 100%;
+  white-space: normal;
+}
+
+.sac-go-box .sac-ghost {
+  height: 30px;
+  margin-right: 8px;
+}
+
+@media (max-width: 759px) {
+  #sortie-bar {
+    display: none;
+  }
+}

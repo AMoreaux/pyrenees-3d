@@ -244,6 +244,9 @@ impl App {
                 let (x, y, h, replay) = self.trail_broadcast();
                 match replay {
                     Some(step) => (x, y, h, PlayMode::TrailReplay, step),
+                    // US-32: beyond ×1 one last packet « autoplay », then
+                    // none (the emitter), Presence kept (PO 32.2).
+                    None if self.trail_autoplay_fast() => (x, y, h, PlayMode::TrailAutoplay, 0),
                     None => (x, y, h, PlayMode::TrailFree, 0),
                 }
             }
@@ -896,7 +899,12 @@ impl App {
                     colour,
                     ring: !on_ground,
                     opacity: (rule.opacity * p.fade(now) * s.alpha) as f32,
-                    label: p.label().to_string(),
+                    // US-32: « Autoplay » on a runner frozen by an autoplay.
+                    label: if s.mode == PlayMode::TrailAutoplay {
+                        format!("{} · Autoplay", p.label())
+                    } else {
+                        p.label().to_string()
+                    },
                     label_opacity: rule.name_opacity as f32,
                     raise: 0.0,
                     selected: self.mp.selected.as_deref() == Some(p.id.as_str()),

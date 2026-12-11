@@ -50,7 +50,7 @@
 //! live carried mass.
 //!
 //! Extension points (not implemented here):
-//! * US-32 « Sortie, autoplay »: the « Boire » (every 15 min, at most the
+//! * US-32 « Sortie, autoplay » (implemented in `crate::sortie::sim`): the « Boire » (every 15 min, at most the
 //!   loss since the last gorgée) and « Remplir » (potable, 15 m) automatic
 //!   policies call [`Hydration::drink`] and [`Hydration::refill`]; the
 //!   bilan's « temps au-delà de −2 % » is [`Hydration::beyond_s`].

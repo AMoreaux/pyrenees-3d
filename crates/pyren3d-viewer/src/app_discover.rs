@@ -569,9 +569,11 @@ impl App {
         if d.net.is_none() {
             page::paint_filters(&dui::filters_markup(&[]));
         }
-        let html = dui::results_markup_with_water(
-            state, &d.routes, &d.water, &d.shown, d.sort, d.source, d.selected,
-        );
+        // US-32: « Générer un fantôme (GPX) », the third action of each card.
+        let html =
+            pyren3d_terrain::fantome::ui::add_discover_ghosts(&dui::results_markup_with_water(
+                state, &d.routes, &d.water, &d.shown, d.sort, d.source, d.selected,
+            ));
         page::paint_results(&html);
         // The drawn routes follow the list.
         d.all_segments.clear();
@@ -720,6 +722,29 @@ impl App {
         Some((n.x, n.y, heading.rem_euclid(360.0)))
     }
 
+    /// US-32: the shared profile of route `rank` (`(key, name, profile)`),
+    /// built once from its legs: what the autoplay and the ghost read.
+    pub(super) fn discover_route_profile(
+        &mut self,
+        rank: usize,
+    ) -> Option<(String, String, pyren3d_terrain::sortie::route::RouteProfile)> {
+        let d = &self.discover;
+        let net = d.net.as_ref()?;
+        let route = d.routes.get(*d.shown.get(rank)?)?;
+        let line = net.graph.legs_line(&route.legs);
+        let tech = pyren3d_terrain::sortie::route::GraphTech::of(&net.graph, &route.legs);
+        let legs: Vec<String> = route
+            .legs
+            .iter()
+            .map(|l| format!("{}{}", l.edge, if l.forward { "+" } else { "-" }))
+            .collect();
+        let key = format!("route:{}", legs.join(","));
+        let name = route.name.clone();
+        let is_loop = route.kind == RouteKind::Loop;
+        let p = self.sortie_route_profile(&key, &name, &line, &tech, is_loop)?;
+        Some((key, name, p))
+    }
+
     /// « Voir »: the flight of US-16 to the start of the route.
     fn discover_voir(&mut self, rank: usize) {
         let Some((x, y, _)) = self.discover_route_start(rank) else {
@@ -741,7 +766,21 @@ impl App {
         self.discover.dirty = true;
         let seconds = self.discover_route(rank).map(|r| r.time.seconds);
         let water = self.discover_rank_water(rank);
+        // US-32: the route the autoplay follows (it wins over a track).
+        let profile = self.discover_route_profile(rank);
         self.trail_start_realiste_at(x, y, heading);
+        if let Some((key, name, p)) = profile.filter(|_| self.trail_realiste_active()) {
+            self.sortie.route = Some(super::app_sortie::RouteChoice {
+                key,
+                name,
+                source: "itineraire",
+                estimate_s: seconds,
+                track_id: None,
+            });
+            if let Some(run) = self.trail_run_mut() {
+                run.route = Some(p);
+            }
+        }
         // US-28: the Sac's planned duration is this route's estimate, for
         // the session just started. US-29: its water points.
         if self.trail_realiste_active() {

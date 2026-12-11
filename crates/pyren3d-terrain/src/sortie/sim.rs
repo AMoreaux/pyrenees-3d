@@ -1,0 +1,1129 @@
+//! The run (« sortie ») and its single 1 s step, shared by the manual
+//! Réaliste, the autoplay at every multiplier and the ghost (D32-3, D32-15):
+//! [`Sortie::step`] is the only place where the physiology, the automatic
+//! policies and the alerts advance. The multiplier only changes how many
+//! steps a frame plays ([`super::clock::Accumulator`]), so ×1 and ×50 give
+//! the same states, samples and events by construction.
+//!
+//! **Lifecycle (D32-1).** Prête → En cours (manuel / autoplay ×m) → En
+//! pause → Terminée. Nothing is recorded before the start; a pause freezes
+//! the clock and the physiology (the US-26 rule, `Realiste::paused`).
+//!
+//! **Recording.** One [`Sample`] at the end of each step; the events
+//! (intake, refill, layer, alert, decision, pause, multiplier) are stamped
+//! with the step count. Everything stays in memory during the run.
+//!
+//! **Policies (autoplay, D32-7).** « Automatique » (PO 32.1): the Sac's
+//! plan only (g/h, articles in the Sac's order), a drink every 15 min of at
+//! most the sweat loss since the last one, a full refill at a potable point
+//! within 15 m of the route (20 s per container), a layer after 5 min in the
+//! same thermal state (30 s). « Me demander »: no automatic action, each
+//! opportunity becomes an alert. Alerts are evaluated inside the step, never
+//! grouped, always pause the autoplay; the ghost gives each the default
+//! resolution of Space (continue without the proposed action) and lists it.
+//! Nothing here reads a clock or a random number.
+
+use super::route::{Partial, RouteProfile};
+use crate::physio::hydratation::Hydration;
+use crate::physio::model::{Conditions as AtConditions, Modifiers, Surface};
+use crate::physio::params::{Params, Sortie as SParams};
+use crate::physio::session::{Frame, Realiste, StepInput};
+use crate::physio::thermique::{ThermalState, ThermalWeather};
+use crate::trails::Difficulty;
+use crate::weather::openmeteo::{CellValues, HourForecast};
+use crate::weather::{
+    conditions_at, m_tech_with_grip, physio_modifiers, Conditions, MeteoParams, Source,
+};
+
+/// Lifecycle state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Timers at 0, nothing recorded.
+    Ready,
+    Running,
+    Paused,
+    Ended,
+}
+
+impl Phase {
+    pub fn key(self) -> &'static str {
+        match self {
+            Phase::Ready => "prete",
+            Phase::Running => "en-cours",
+            Phase::Paused => "pause",
+            Phase::Ended => "terminee",
+        }
+    }
+}
+
+/// « Gestion en autoplay ».
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gestion {
+    /// « Automatique, pause sur alerte » (default, PO 32.1).
+    #[default]
+    Auto,
+    /// « Me demander ».
+    Ask,
+}
+
+impl Gestion {
+    pub fn key(self) -> &'static str {
+        match self {
+            Gestion::Auto => "auto",
+            Gestion::Ask => "demander",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "auto" => Some(Gestion::Auto),
+            "demander" => Some(Gestion::Ask),
+            _ => None,
+        }
+    }
+}
+
+/// An alert of the autoplay (pause) or of the ghost (listed).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AlertKind {
+    /// « Souffle vidé deux fois en 10 min » (baisser d'une zone ?).
+    SouffleTwice,
+    /// No plan: the US-28 45 min reminder.
+    NoPlan,
+    SacEmpty,
+    /// Glycogen at 25 % of G₀ (minimum share reached, when it came).
+    LowReserves,
+    FlasksEmpty,
+    /// Fluid balance beyond −2 % of the body mass.
+    Dehydrated,
+    /// A source without a potability tag within 15 m (« Remplir ? »).
+    NonPotable {
+        water: usize,
+    },
+    /// Froid for 5 min with no packed layer.
+    ColdNoLayer,
+    /// Smoothed slope above 50° (degrees).
+    SlopeOutOfModel {
+        deg: u32,
+    },
+    /// The profile stops: off the DEM, or a gap beyond 500 m.
+    OffDem,
+    /// The light is frozen 1 h before sunset.
+    Sunset,
+    /// « Me demander »: eat the next portion?
+    AskEat {
+        item: usize,
+    },
+    AskDrink,
+    AskRefill {
+        water: usize,
+    },
+    AskLayer {
+        index: usize,
+        worn: bool,
+    },
+    /// The followed track was hidden (viewer).
+    TrackHidden,
+}
+
+impl AlertKind {
+    pub fn key(self) -> &'static str {
+        match self {
+            AlertKind::SouffleTwice => "souffle",
+            AlertKind::NoPlan => "sans-plan",
+            AlertKind::SacEmpty => "sac-vide",
+            AlertKind::LowReserves => "reserves-basses",
+            AlertKind::FlasksEmpty => "flasques-vides",
+            AlertKind::Dehydrated => "deshydratation",
+            AlertKind::NonPotable { .. } => "source-non-garantie",
+            AlertKind::ColdNoLayer => "froid-sans-couche",
+            AlertKind::SlopeOutOfModel { .. } => "hors-modele",
+            AlertKind::OffDem => "hors-mnt",
+            AlertKind::Sunset => "coucher",
+            AlertKind::AskEat { .. } => "manger",
+            AlertKind::AskDrink => "boire",
+            AlertKind::AskRefill { .. } => "remplir",
+            AlertKind::AskLayer { .. } => "couche",
+            AlertKind::TrackHidden => "trace-masquee",
+        }
+    }
+}
+
+/// An alert at simulated second `t_s`, at distance `d_m` along the route.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Alert {
+    pub t_s: u32,
+    pub d_m: f64,
+    pub kind: AlertKind,
+}
+
+/// What happened, stamped with the simulated second.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EventKind {
+    Eat {
+        item: usize,
+        name: String,
+        g: f64,
+        auto: bool,
+    },
+    Drink {
+        l: f64,
+        auto: bool,
+    },
+    Refill {
+        water: Option<usize>,
+        stand_s: f64,
+        auto: bool,
+    },
+    Layer {
+        index: usize,
+        name: String,
+        worn: bool,
+        auto: bool,
+    },
+    Alert(AlertKind),
+    /// The player's answer to the pending alert: the proposed action
+    /// applied or not (Space).
+    Decision {
+        applied: bool,
+    },
+    LowReserves,
+    Dehydrated,
+    Cold,
+    SouffleEmptied,
+    Arrival,
+    // Game events (not part of the simulation: they depend on how the run
+    // was played, not on its states).
+    Start {
+        autoplay: bool,
+    },
+    Pause,
+    Resume,
+    Autoplay {
+        multiplier: f64,
+    },
+    TakeBack,
+    Multiplier {
+        from: f64,
+        to: f64,
+    },
+    Fallback {
+        from: f64,
+        to: f64,
+    },
+}
+
+impl EventKind {
+    /// Simulation events are identical at ×1 and ×50; game events record
+    /// how it was played.
+    pub fn is_simulation(&self) -> bool {
+        !matches!(
+            self,
+            EventKind::Start { .. }
+                | EventKind::Decision { .. }
+                | EventKind::Pause
+                | EventKind::Resume
+                | EventKind::Autoplay { .. }
+                | EventKind::TakeBack
+                | EventKind::Multiplier { .. }
+                | EventKind::Fallback { .. }
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub t_s: u32,
+    pub kind: EventKind,
+}
+
+/// One simulated second, at the end of its step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sample {
+    pub x: f64,
+    pub y: f64,
+    /// DEM height, m.
+    pub h: f64,
+    /// Distance since the start, m.
+    pub d: f64,
+    pub hr: f64,
+    /// 0 under Z1, 1 … 5.
+    pub zone: u8,
+    pub glycogen_frac: f64,
+    pub speed_mps: f64,
+    /// tan of the slope the step ran on (smoothed over 25 m on a route).
+    pub slope: f64,
+    pub moving: bool,
+    /// Played by the autoplay (else by hand).
+    pub auto: bool,
+}
+
+/// The weather the run reads, fixed at the start (US-30 forecast fetched
+/// once, or a scenario): no call during the run.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum SimWeather {
+    #[default]
+    None,
+    /// A scenario (or the values at the start): constant.
+    Fixed { values: CellValues, source: Source },
+    /// « Du jour »: the current values, replaced hour by hour by the cached
+    /// forecast (time, precipitation, cloud, wind).
+    Forecast {
+        now: CellValues,
+        source: Source,
+        hours: Vec<HourForecast>,
+    },
+}
+
+impl SimWeather {
+    /// The cell values at Unix second `t`.
+    pub fn values_at(&self, t: f64) -> Option<(CellValues, Source)> {
+        match self {
+            SimWeather::None => None,
+            SimWeather::Fixed { values, source } => Some((*values, *source)),
+            SimWeather::Forecast { now, source, hours } => {
+                let hour = hours
+                    .iter()
+                    .find(|h| t > (h.time_s - 3_600) as f64 && t <= h.time_s as f64);
+                let mut v = *now;
+                if let Some(h) = hour.filter(|_| t > now.time_s as f64 + 3_600.0) {
+                    v.time_s = h.time_s;
+                    v.t_c = h.t_c;
+                    v.precip_mm_h = h.precip_mm;
+                    v.snowfall_cm_h = h.snowfall_cm;
+                    v.rain_mm_h = if h.snowfall_cm > 0.0 {
+                        0.0
+                    } else {
+                        h.precip_mm
+                    };
+                    v.code = h.code;
+                    v.cloud_pct = h.cloud_pct;
+                    v.wind_kmh = h.wind_kmh;
+                    v.wind_dir_deg = h.wind_dir_deg;
+                }
+                Some((v, *source))
+            }
+        }
+    }
+
+    pub fn at(&self, t: f64, z: f64) -> Option<Conditions> {
+        self.values_at(t)
+            .map(|(v, s)| conditions_at(MeteoParams::v1(), &v, s, z))
+    }
+
+    /// A value is shown somewhere (the Open-Meteo credit).
+    pub fn shown(&self) -> bool {
+        !matches!(self, SimWeather::None)
+    }
+}
+
+/// Where the runner is when the step is driven by hand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ManualInput {
+    /// Position after the movement `(x, y, ground height)`.
+    pub pos: [f64; 3],
+    /// Horizontal metres since the last step.
+    pub moved_m: f64,
+    /// tan of the slope under the runner.
+    pub slope: f64,
+    pub difficulty: Option<Difficulty>,
+    pub surface: Surface,
+    /// Maj held for most of the second.
+    pub boost: bool,
+}
+
+/// What drives the step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Motion {
+    /// The autoplay (and the ghost): along the route profile.
+    Route,
+    /// The player's keys.
+    Manual(ManualInput),
+}
+
+/// What one step did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StepOut {
+    pub frame: Option<Frame>,
+    /// The alert that paused the run (autoplay) — or was listed (ghost).
+    pub alert: Option<Alert>,
+    /// Automatic actions (3 s pills).
+    pub actions: Vec<EventKind>,
+    pub arrived: bool,
+    /// The ghost stops here (« Partiel »).
+    pub stopped: bool,
+}
+
+/// Fixed inputs of a run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setup {
+    /// Scene time at the start, Unix s (US-18), and the sunset of that day.
+    pub start_unix_s: f64,
+    pub sunset_unix_s: Option<f64>,
+    pub weather: SimWeather,
+    /// The Sac's intake plan, g/h (`None`: no plan).
+    pub plan_g_h: Option<f64>,
+    pub gestion: Gestion,
+    /// Target zone, frozen at the launch.
+    pub zone: u8,
+    /// The ghost: alerts listed, never paused.
+    pub ghost: bool,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            start_unix_s: 0.0,
+            sunset_unix_s: None,
+            weather: SimWeather::None,
+            plan_g_h: None,
+            gestion: Gestion::Auto,
+            zone: 2,
+            ghost: false,
+        }
+    }
+}
+
+/// Watches of the policies and alerts.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Watch {
+    drink_mark_l: f64,
+    layer_last_s: Option<u32>,
+    souffle_was_empty: bool,
+    souffle_empties: Vec<u32>,
+    souffle_alerted_at: Option<u32>,
+    low: bool,
+    dehydrated: bool,
+    flasks_empty: bool,
+    cold: bool,
+    cold_alerted: bool,
+    sac_empty: bool,
+    sunset: bool,
+    /// Water points of the route already passed.
+    water_done: usize,
+    steep: bool,
+    /// « Me demander »: the next eat / drink / layer opportunity is not
+    /// asked again before this second.
+    ask_eat_after: u32,
+    ask_layer_after: u32,
+}
+
+/// The run.
+#[derive(Clone, Debug)]
+pub struct Sortie {
+    pub rt: Realiste,
+    pub setup: Setup,
+    pub phase: Phase,
+    /// Autoplay, or the mode to resume after a pause.
+    pub auto: bool,
+    pub route: Option<RouteProfile>,
+    /// Distance reached along the route, m.
+    pub cursor_d: f64,
+    /// Simulated seconds since the start.
+    pub clock_s: u32,
+    /// Position before the first step (the ghost's first point).
+    pub origin: Option<Sample>,
+    pub samples: Vec<Sample>,
+    pub events: Vec<Event>,
+    /// The alert the pause waits on.
+    pub pending: Option<Alert>,
+    /// All alerts raised (the ghost lists them).
+    pub alerts: Vec<Alert>,
+    pub arrived: bool,
+    pub partial: bool,
+    /// Autoplay multiplier index (game state: never read by the step's
+    /// physiology).
+    pub mult_index: usize,
+    /// Simulated seconds by hand (`[0]`) and per autoplay multiplier
+    /// (`[1 + index]`).
+    pub mode_s: [u32; 7],
+    /// Real time played (pauses excluded), s.
+    pub real_played_s: f64,
+    watch: Watch,
+    params: &'static Params,
+}
+
+fn sp(p: &Params) -> &SParams {
+    &p.sortie
+}
+
+impl Sortie {
+    /// A run in « Prête » for `rt` (its Sac, water and layers loaded).
+    pub fn new(rt: Realiste, route: Option<RouteProfile>, setup: Setup) -> Self {
+        let params = rt.engine.params;
+        let mut rt = rt;
+        rt.control.set(setup.zone);
+        rt.paused = false;
+        Self {
+            rt,
+            setup,
+            phase: Phase::Ready,
+            auto: false,
+            route,
+            cursor_d: 0.0,
+            clock_s: 0,
+            origin: None,
+            samples: Vec::new(),
+            events: Vec::new(),
+            pending: None,
+            alerts: Vec::new(),
+            arrived: false,
+            partial: false,
+            mult_index: 0,
+            mode_s: [0; 7],
+            real_played_s: 0.0,
+            watch: Watch::default(),
+            params,
+        }
+    }
+
+    pub fn started(&self) -> bool {
+        self.phase != Phase::Ready
+    }
+
+    /// Unix second of the scene now (start + simulated time).
+    pub fn scene_unix_s(&self) -> f64 {
+        self.setup.start_unix_s + f64::from(self.clock_s)
+    }
+
+    fn push(&mut self, kind: EventKind) {
+        self.events.push(Event {
+            t_s: self.clock_s,
+            kind,
+        });
+    }
+
+    /// Starts the run (first step, Space or Y from Prête). `pos` is where
+    /// the runner stands; the first point's HR is the resting HR.
+    pub fn start(&mut self, autoplay: bool, pos: [f64; 3]) {
+        if self.phase != Phase::Ready {
+            return;
+        }
+        let hr = self.rt.engine.athlete.hr_rest;
+        self.phase = Phase::Running;
+        self.auto = autoplay;
+        self.rt.paused = false;
+        self.origin = Some(Sample {
+            x: pos[0],
+            y: pos[1],
+            h: pos[2],
+            d: 0.0,
+            hr,
+            zone: 0,
+            glycogen_frac: 1.0,
+            speed_mps: 0.0,
+            slope: 0.0,
+            moving: false,
+            auto: autoplay,
+        });
+        self.push(EventKind::Start { autoplay });
+        self.watch.drink_mark_l = 0.0;
+    }
+
+    /// Space: pause, or resume in the mode before (the pending alert is
+    /// resolved by default: no action).
+    pub fn toggle_pause(&mut self) {
+        match self.phase {
+            Phase::Running => self.pause(),
+            Phase::Paused => self.resume(false),
+            _ => {}
+        }
+    }
+
+    pub fn pause(&mut self) {
+        if self.phase == Phase::Running {
+            self.phase = Phase::Paused;
+            self.rt.paused = true;
+            self.push(EventKind::Pause);
+        }
+    }
+
+    /// Resumes; `apply` takes the action the pending alert proposed.
+    pub fn resume(&mut self, apply: bool) {
+        if self.phase != Phase::Paused {
+            return;
+        }
+        if let Some(alert) = self.pending.take() {
+            if apply {
+                self.rt.paused = false;
+                self.apply(alert.kind);
+            }
+            self.push(EventKind::Decision { applied: apply });
+        }
+        self.phase = Phase::Running;
+        self.rt.paused = false;
+        self.push(EventKind::Resume);
+    }
+
+    /// Y: the autoplay (from a pause too), or the hand back at ×1.
+    pub fn set_auto(&mut self, auto: bool, multiplier: f64) {
+        if self.auto == auto {
+            return;
+        }
+        self.auto = auto;
+        self.push(if auto {
+            EventKind::Autoplay { multiplier }
+        } else {
+            EventKind::TakeBack
+        });
+    }
+
+    pub fn note(&mut self, kind: EventKind) {
+        self.push(kind);
+    }
+
+    /// X confirmed: the run is over.
+    pub fn end(&mut self) {
+        if matches!(self.phase, Phase::Running | Phase::Paused) {
+            self.phase = Phase::Ended;
+            self.rt.paused = true;
+        }
+    }
+
+    /// The action an alert proposed (« Remplir ? », « Manger ? »…).
+    fn apply(&mut self, kind: AlertKind) {
+        match kind {
+            AlertKind::AskEat { item } => self.eat(item, false),
+            AlertKind::AskDrink => self.drink_policy(false),
+            AlertKind::AskRefill { water } | AlertKind::NonPotable { water } => {
+                if let Ok(s) = self.rt.refill() {
+                    self.push(EventKind::Refill {
+                        water: Some(water),
+                        stand_s: s,
+                        auto: false,
+                    });
+                }
+            }
+            AlertKind::AskLayer { index, .. } => self.layer(index, false),
+            AlertKind::SouffleTwice => self.rt.control.down(),
+            _ => {}
+        }
+    }
+
+    fn eat(&mut self, item: usize, auto: bool) {
+        let a = &self.params.alimentation;
+        let name = self.rt.fuel.stock.get(item).map(|s| s.nom.clone());
+        if let (Ok(g), Some(name)) = (self.rt.fuel.eat(a, item), name) {
+            self.push(EventKind::Eat {
+                item,
+                name,
+                g,
+                auto,
+            });
+        }
+    }
+
+    fn layer(&mut self, index: usize, auto: bool) {
+        let name = self
+            .rt
+            .thermal
+            .as_ref()
+            .and_then(|t| t.layers.get(index))
+            .map(|l| l.nom.clone());
+        if let (Ok(_), Some(name)) = (self.rt.toggle_layer(index), name) {
+            let worn = self
+                .rt
+                .thermal
+                .as_ref()
+                .is_some_and(|t| t.layers[index].worn);
+            self.watch.layer_last_s = Some(self.clock_s);
+            self.push(EventKind::Layer {
+                index,
+                name,
+                worn,
+                auto,
+            });
+        }
+    }
+
+    /// Drinks at most the loss since the last drink, by whole gorgées.
+    fn drink_policy(&mut self, auto: bool) {
+        let gorgee = self.params.hydratation.gorgee_ml / 1_000.0;
+        let Some(h) = self.rt.hydration.as_ref() else {
+            return;
+        };
+        let mut budget = h.lost_l - self.watch.drink_mark_l;
+        let mut drunk = 0.0;
+        while budget + 1e-12 >= gorgee {
+            match self.rt.drink() {
+                Ok(l) if l > 0.0 => {
+                    drunk += l;
+                    budget -= l;
+                }
+                _ => break,
+            }
+        }
+        if drunk > 0.0 {
+            self.watch.drink_mark_l += drunk;
+            self.push(EventKind::Drink { l: drunk, auto });
+        }
+    }
+
+    /// The next portion of the Sac's plan, if any is due now: `(item, g)`.
+    fn eat_due(&self) -> Option<Result<usize, ()>> {
+        let plan = self.setup.plan_g_h.filter(|g| *g > 0.0)?;
+        let due_g = plan * f64::from(self.clock_s) / 3_600.0;
+        let next = self
+            .rt
+            .fuel
+            .stock
+            .iter()
+            .enumerate()
+            .find(|(_, s)| s.left > 0);
+        match next {
+            Some((i, s)) => (self.rt.fuel.eaten_g + s.glucides_g <= due_g + 1e-9).then_some(Ok(i)),
+            None => Some(Err(())),
+        }
+    }
+
+    /// The layer the policy would change now: `(index, worn after)`.
+    fn layer_due(&self, raining: bool) -> Option<(usize, bool)> {
+        let t = self.rt.thermal.as_ref()?;
+        let hold = sp(self.params).couches_maintien_s;
+        if !t.active() || t.changing() || self.rt.refilling() || t.state_s < hold {
+            return None;
+        }
+        if self
+            .watch
+            .layer_last_s
+            .is_some_and(|s| f64::from(self.clock_s - s) < hold)
+        {
+            return None;
+        }
+        match t.state() {
+            ThermalState::Froid => {
+                let i = if raining {
+                    t.waterproof_packed().or_else(|| t.most_insulating_packed())
+                } else {
+                    t.most_insulating_packed()
+                }?;
+                Some((i, true))
+            }
+            ThermalState::Chaud => t.outer_worn().map(|i| (i, false)),
+            ThermalState::Confort => None,
+        }
+    }
+
+    /// The one 1 s step (module doc). Not Running: nothing happens.
+    pub fn step(&mut self, motion: Motion) -> StepOut {
+        let mut out = StepOut::default();
+        if self.phase != Phase::Running {
+            return out;
+        }
+        let p = self.params;
+        let s = sp(p);
+        let dt = s.pas_s;
+        let t_unix = self.scene_unix_s();
+        // Where the runner is, and the terrain under it.
+        let (here, slope, difficulty, surface, boost) = match motion {
+            Motion::Route => {
+                let Some(route) = self.route.as_ref().filter(|r| !r.pts.is_empty()) else {
+                    return out;
+                };
+                let q = route.at(self.cursor_d);
+                ([q.x, q.y, q.h], q.slope, q.difficulty, q.surface, false)
+            }
+            Motion::Manual(m) => (m.pos, m.slope, m.difficulty, m.surface, m.boost),
+        };
+        let altitude = here[2];
+        // The weather at this simulated instant (fixed at the start).
+        let weather = self.setup.weather.at(t_unix, altitude);
+        let grip = weather.map(|c| c.grip()).unwrap_or_default();
+        let tech = m_tech_with_grip(p, MeteoParams::v1(), difficulty, surface, grip);
+        self.rt.mods = physio_modifiers(Modifiers::default(), weather.as_ref());
+        if let Some(h) = self.rt.hydration.as_mut() {
+            h.apparent_c = weather.map(|c| c.apparent_c);
+        }
+        if let Some(t) = self.rt.thermal.as_mut() {
+            t.weather = weather.as_ref().map(ThermalWeather::of);
+        }
+        // The movement of this second.
+        let (pos, moved, speed) = match motion {
+            Motion::Route => {
+                let route = self.route.as_ref().expect("route");
+                let probe = AtConditions {
+                    slope,
+                    altitude_m: altitude,
+                    m_tech: tech,
+                    moving: true,
+                };
+                let (effort, _, _) = self.rt.effort(false);
+                let v = self.rt.speed(effort, probe).max(0.0);
+                let total = route.total_m();
+                let d1 = (self.cursor_d + v * dt).min(total);
+                let moved = (d1 - self.cursor_d).max(0.0);
+                self.cursor_d = d1;
+                let q = route.at(d1);
+                ([q.x, q.y, q.h], moved, moved / dt)
+            }
+            Motion::Manual(m) => (m.pos, m.moved_m.max(0.0), m.moved_m.max(0.0) / dt),
+        };
+        let moving = speed >= s.seuil_mouvement_mps && !self.rt.standing_still();
+        let frame = self.rt.step(StepInput {
+            at: AtConditions {
+                slope,
+                altitude_m: altitude,
+                m_tech: tech,
+                moving,
+            },
+            boost,
+            pos,
+            moved_m: moved,
+            dt,
+        });
+        self.clock_s += 1;
+        let k = if self.auto {
+            1 + self.mult_index.min(5)
+        } else {
+            0
+        };
+        self.mode_s[k] += 1;
+        let d = self.samples.last().map_or(0.0, |q| q.d) + moved;
+        self.samples.push(Sample {
+            x: pos[0],
+            y: pos[1],
+            h: pos[2],
+            d,
+            hr: frame.readout.hr,
+            zone: frame.readout.zone,
+            glycogen_frac: frame.readout.glycogen_frac,
+            speed_mps: speed,
+            slope,
+            moving,
+            auto: self.auto,
+        });
+        out.frame = Some(frame);
+        let raining = weather.is_some_and(|c| c.precipitating);
+        self.watch_state(&frame, &mut out);
+        if self.auto {
+            self.policies(raining, &mut out);
+        }
+        // The route: water points passed, steep ground, the end.
+        let on_route = matches!(motion, Motion::Route);
+        if let Some(route) = self.route.as_ref().filter(|_| on_route) {
+            let q = route.at(self.cursor_d);
+            let deg = q.slope.abs().atan().to_degrees();
+            let steep = deg > s.pente_hors_modele_deg;
+            let water: Vec<_> = route
+                .water
+                .iter()
+                .skip(self.watch.water_done)
+                .take_while(|w| w.d <= self.cursor_d)
+                .copied()
+                .collect();
+            let end = self.cursor_d >= route.total_m() - 1e-9;
+            let partial = route.partial.is_some();
+            if steep && !self.watch.steep {
+                self.alert(
+                    AlertKind::SlopeOutOfModel {
+                        deg: deg.round() as u32,
+                    },
+                    &mut out,
+                );
+            }
+            self.watch.steep = steep;
+            self.watch.water_done += water.len();
+            for w in water {
+                if !w.potable {
+                    self.alert(AlertKind::NonPotable { water: w.index }, &mut out);
+                } else if self
+                    .rt
+                    .hydration
+                    .as_ref()
+                    .is_some_and(|h| h.units_to_fill() > 0)
+                {
+                    match self.setup.gestion {
+                        Gestion::Auto => {
+                            if let Ok(stand) = self.rt.refill() {
+                                let e = EventKind::Refill {
+                                    water: Some(w.index),
+                                    stand_s: stand,
+                                    auto: true,
+                                };
+                                self.push(e.clone());
+                                out.actions.push(e);
+                            }
+                        }
+                        Gestion::Ask => {
+                            self.alert(AlertKind::AskRefill { water: w.index }, &mut out)
+                        }
+                    }
+                }
+            }
+            if end && !self.arrived {
+                self.arrived = true;
+                if partial {
+                    self.partial = true;
+                    self.alert(AlertKind::OffDem, &mut out);
+                    out.stopped = true;
+                } else {
+                    self.push(EventKind::Arrival);
+                    out.arrived = true;
+                    if !self.setup.ghost {
+                        // Arrival: the autoplay stops, the run pauses.
+                        self.auto = false;
+                        self.pause();
+                    }
+                }
+            }
+        }
+        // The ghost's longest run.
+        if self.setup.ghost && f64::from(self.clock_s) >= p.fantome.duree_max_s && !out.arrived {
+            self.partial = true;
+            out.stopped = true;
+        }
+        out
+    }
+
+    /// Raises an alert: an event, the list, and in the autoplay a pause
+    /// (the first one of the step wins; the others are listed too).
+    fn alert(&mut self, kind: AlertKind, out: &mut StepOut) {
+        let a = Alert {
+            t_s: self.clock_s,
+            d_m: self.cursor_d,
+            kind,
+        };
+        self.alerts.push(a);
+        self.push(EventKind::Alert(kind));
+        if out.alert.is_none() {
+            out.alert = Some(a);
+        }
+        if !self.setup.ghost && self.auto && self.phase == Phase::Running {
+            self.phase = Phase::Paused;
+            self.rt.paused = true;
+            self.pending = Some(a);
+        }
+    }
+
+    /// Events of the state (both modes) and the critical alerts
+    /// (autoplay).
+    fn watch_state(&mut self, frame: &Frame, out: &mut StepOut) {
+        let p = self.params;
+        let r = frame.readout;
+        // Souffle emptied.
+        let empty = self.rt.state.souffle_empty;
+        if empty && !self.watch.souffle_was_empty {
+            self.push(EventKind::SouffleEmptied);
+            self.watch.souffle_empties.push(self.clock_s);
+            let window = sp(p).souffle_fenetre_s;
+            let n = sp(p).souffle_vidanges as usize;
+            let recent: Vec<u32> = self
+                .watch
+                .souffle_empties
+                .iter()
+                .copied()
+                .filter(|t| f64::from(self.clock_s - t) <= window)
+                .filter(|t| self.watch.souffle_alerted_at.is_none_or(|a| *t > a))
+                .collect();
+            if self.auto && recent.len() >= n {
+                self.watch.souffle_alerted_at = Some(self.clock_s);
+                self.alert(AlertKind::SouffleTwice, out);
+            }
+        }
+        self.watch.souffle_was_empty = empty;
+        // Low reserves (25 % of G₀, US-25).
+        let low = r.glycogen_frac <= p.glycogen.low_reserve_from;
+        if low && !self.watch.low {
+            self.push(EventKind::LowReserves);
+            if self.auto {
+                self.alert(AlertKind::LowReserves, out);
+            }
+        }
+        self.watch.low = low;
+        // Fluid balance and flasks (US-29).
+        let (dehydrated, flasks) =
+            self.rt
+                .hydration
+                .as_ref()
+                .map_or((false, false), |h: &Hydration| {
+                    (
+                        h.deficit() > p.hydratation.seuil_deshydratation,
+                        h.has_containers() && h.all_empty(),
+                    )
+                });
+        if dehydrated && !self.watch.dehydrated {
+            self.push(EventKind::Dehydrated);
+            if self.auto {
+                self.alert(AlertKind::Dehydrated, out);
+            }
+        }
+        self.watch.dehydrated = dehydrated;
+        if flasks && !self.watch.flasks_empty && self.auto {
+            self.alert(AlertKind::FlasksEmpty, out);
+        }
+        self.watch.flasks_empty = flasks;
+        // Cold (US-31).
+        let (cold, hold, none_packed) = self.rt.thermal.as_ref().map_or((false, 0.0, false), |t| {
+            (
+                t.state() == ThermalState::Froid,
+                t.state_s,
+                t.most_insulating_packed().is_none(),
+            )
+        });
+        if cold && !self.watch.cold {
+            self.push(EventKind::Cold);
+            self.watch.cold_alerted = false;
+        }
+        self.watch.cold = cold;
+        if cold
+            && none_packed
+            && hold >= sp(p).couches_maintien_s
+            && !self.watch.cold_alerted
+            && self.auto
+        {
+            self.watch.cold_alerted = true;
+            self.alert(AlertKind::ColdNoLayer, out);
+        }
+        // Sunset: the light freezes 1 h before.
+        if let Some(set) = self.setup.sunset_unix_s {
+            let at = set - sp(p).lumiere_figee_avant_coucher_s;
+            if self.scene_unix_s() >= at && !self.watch.sunset {
+                self.watch.sunset = true;
+                if self.auto {
+                    self.alert(AlertKind::Sunset, out);
+                }
+            }
+        }
+    }
+
+    /// The automatic gestures (« Automatique ») or the questions (« Me
+    /// demander »), autoplay only.
+    fn policies(&mut self, raining: bool, out: &mut StepOut) {
+        let s = sp(self.params);
+        let ask = self.setup.gestion == Gestion::Ask;
+        // Eat: the Sac's plan, or the 45 min reminder without one.
+        let reminder = self.rt.fuel.take_reminder();
+        match self.eat_due() {
+            None => {
+                if reminder && self.setup.plan_g_h.is_none_or(|g| g <= 0.0) {
+                    self.alert(AlertKind::NoPlan, out);
+                }
+            }
+            Some(Err(())) => {
+                if !self.watch.sac_empty {
+                    self.watch.sac_empty = true;
+                    self.alert(AlertKind::SacEmpty, out);
+                }
+            }
+            Some(Ok(item)) => {
+                if ask {
+                    if self.clock_s >= self.watch.ask_eat_after {
+                        self.watch.ask_eat_after = self.clock_s + s.boire_toutes_s as u32;
+                        self.alert(AlertKind::AskEat { item }, out);
+                    }
+                } else {
+                    let before = self.events.len();
+                    self.eat(item, true);
+                    if let Some(e) = self.events.get(before) {
+                        out.actions.push(e.kind.clone());
+                    }
+                }
+            }
+        }
+        // Drink every 15 min.
+        let every = s.boire_toutes_s.max(1.0) as u32;
+        if self.clock_s.is_multiple_of(every) {
+            let loss = self
+                .rt
+                .hydration
+                .as_ref()
+                .map_or(0.0, |h| h.lost_l - self.watch.drink_mark_l);
+            let can = self
+                .rt
+                .hydration
+                .as_ref()
+                .is_some_and(|h| h.has_containers() && !h.all_empty());
+            let gorgee = self.params.hydratation.gorgee_ml / 1_000.0;
+            if can && loss + 1e-12 >= gorgee {
+                if ask {
+                    self.alert(AlertKind::AskDrink, out);
+                } else {
+                    let before = self.events.len();
+                    self.drink_policy(true);
+                    if let Some(e) = self.events.get(before) {
+                        out.actions.push(e.kind.clone());
+                    }
+                }
+            }
+        }
+        // Layers after 5 min in the same state.
+        if let Some((index, worn)) = self.layer_due(raining) {
+            if ask {
+                if self.clock_s >= self.watch.ask_layer_after {
+                    self.watch.ask_layer_after = self.clock_s + s.couches_maintien_s as u32;
+                    self.alert(AlertKind::AskLayer { index, worn }, out);
+                }
+            } else {
+                let before = self.events.len();
+                self.layer(index, true);
+                if let Some(e) = self.events.get(before) {
+                    out.actions.push(e.kind.clone());
+                }
+            }
+        }
+    }
+
+    /// The water points of the route the run passed without using them
+    /// (« à proximité, non utilisés »).
+    pub fn unused_water(&self) -> Vec<usize> {
+        let Some(route) = &self.route else {
+            return Vec::new();
+        };
+        let used: Vec<usize> = self
+            .events
+            .iter()
+            .filter_map(|e| match e.kind {
+                EventKind::Refill { water: Some(w), .. } => Some(w),
+                _ => None,
+            })
+            .collect();
+        route
+            .water
+            .iter()
+            .take(self.watch.water_done)
+            .filter(|w| !used.contains(&w.index))
+            .map(|w| w.index)
+            .collect()
+    }
+
+    /// The route's state for « Partiel ».
+    pub fn partial_reason(&self) -> Option<Partial> {
+        self.route.as_ref().and_then(|r| r.partial)
+    }
+}
+
+/// The run's food, water and layers from the Sac (US-28 / 29 / 31), as the
+/// Réaliste loads them: a snapshot, the Sac itself never changes.
+pub fn equip(
+    rt: &mut Realiste,
+    sweat: crate::physio::hydratation::SweatProfile,
+    mass_kg: f64,
+    sac: &crate::physio::sac::Sac,
+) {
+    rt.fuel.load(sac);
+    let mut hydration = Hydration::new(sweat, mass_kg);
+    hydration.load(&sac.contenants);
+    rt.hydration = Some(hydration);
+    let v = &rt.engine.params.vetements;
+    let mut thermal = crate::physio::thermique::Thermal::new(crate::physio::thermique::du_bois_m2(
+        mass_kg,
+        v.taille_hypothese_m,
+    ));
+    thermal.load(v, &sac.vetements);
+    rt.thermal = Some(thermal);
+}
+
+/// A Réaliste for `profile` carrying `sac` (the app's, and the ghost's).
+pub fn realiste_for(
+    profile: &crate::physio::profile::Profile,
+    sac: &crate::physio::sac::Sac,
+) -> Realiste {
+    use crate::physio::hydratation::SweatProfile;
+    use crate::physio::model::Engine;
+    let params = Params::v1();
+    let engine = Engine::new(profile.athlete(params));
+    let mut rt = Realiste::new(engine);
+    let sweat = SweatProfile::of(params, Some(profile), &engine.zones);
+    equip(&mut rt, sweat, profile.mass_kg, sac);
+    rt
+}

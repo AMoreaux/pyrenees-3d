@@ -877,6 +877,8 @@ async fn signed_out_elsewhere() {
         s.dirty = true;
     });
     storage_remove(LAST_SYNC_KEY);
+    // US-32: the last bilan goes with the session (6.3).
+    crate::sortie::forget_bilan();
     sync::after_sign_out().await;
     if can_fetch_shared() {
         let _ = sync::pull_shared_photos().await;

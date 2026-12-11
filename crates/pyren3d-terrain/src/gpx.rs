@@ -8,6 +8,8 @@
 //! The limits are checked here so the viewer and the tests share them: the
 //! file size before anything is read, and the point count while parsing.
 
+use crate::fantome::detect::{self, Marks};
+
 /// Largest GPX accepted, checked on `File.size` before the file is read.
 pub const MAX_GPX_BYTES: u64 = 20 * 1024 * 1024;
 /// Largest number of `<trkpt>` / `<rtept>` in one file.
@@ -137,6 +139,17 @@ pub fn name_from_file(file_name: &str) -> String {
 
 /// Parses a GPX document. See the module documentation for the rules.
 pub fn parse_gpx(text: &str) -> Result<GpxFile, GpxError> {
+    parse(text, false).map(|(file, _)| file)
+}
+
+/// [`parse_gpx`] plus the ghost markers (US-32) of each kept track, in the
+/// order of [`GpxFile::tracks`]. See [`crate::fantome::detect`].
+pub fn parse_gpx_with_marks(text: &str) -> Result<(GpxFile, Vec<Marks>), GpxError> {
+    parse(text, true)
+}
+
+fn parse(text: &str, with_marks: bool) -> Result<(GpxFile, Vec<Marks>), GpxError> {
+    let original = text;
     check_size(text.len() as u64)?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if text.trim().is_empty() {
@@ -153,9 +166,27 @@ pub fn parse_gpx(text: &str) -> Result<GpxFile, GpxError> {
         return Err(GpxError::NotGpx);
     }
 
+    let name = children(root, "metadata")
+        .next()
+        .and_then(|meta| child_text(meta, "name"))
+        .or_else(|| child_text(root, "name"));
+    let file_marks = if with_marks {
+        detect::file_marks(root.attribute("creator"), name.as_deref(), original)
+    } else {
+        Marks::default()
+    };
+    let marks_of = |node: roxmltree::Node<'_, '_>| {
+        detect::track_marks(
+            file_marks,
+            child_text(node, "name").as_deref(),
+            child_text(node, "type").as_deref(),
+        )
+    };
+
     let mut skipped = 0usize;
     let mut count = 0usize;
     let mut tracks = Vec::new();
+    let mut marks = Vec::new();
     for trk in children(root, "trk") {
         let mut segments = Vec::new();
         for seg in children(trk, "trkseg") {
@@ -170,6 +201,9 @@ pub fn parse_gpx(text: &str) -> Result<GpxFile, GpxError> {
                 segments,
                 from_route: false,
             });
+            if with_marks {
+                marks.push(marks_of(trk));
+            }
         }
     }
     if tracks.is_empty() {
@@ -181,21 +215,23 @@ pub fn parse_gpx(text: &str) -> Result<GpxFile, GpxError> {
                     segments: vec![points],
                     from_route: true,
                 });
+                if with_marks {
+                    marks.push(marks_of(rte));
+                }
             }
         }
     }
     if tracks.is_empty() {
         return Err(GpxError::NoPoints);
     }
-    let name = children(root, "metadata")
-        .next()
-        .and_then(|meta| child_text(meta, "name"))
-        .or_else(|| child_text(root, "name"));
-    Ok(GpxFile {
-        name,
-        tracks,
-        skipped_points: skipped,
-    })
+    Ok((
+        GpxFile {
+            name,
+            tracks,
+            skipped_points: skipped,
+        },
+        marks,
+    ))
 }
 
 fn children<'a, 'input: 'a>(

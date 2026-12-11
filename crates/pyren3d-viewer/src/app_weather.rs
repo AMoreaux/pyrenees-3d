@@ -153,8 +153,12 @@ impl App {
         }
         let w = &mut self.weather;
         w.meteo.offline = w.forced_offline || !page::browser_online();
-        if let Some(c) = w.meteo.poll(now, cell) {
-            page::start_fetch(c);
+        // US-32: no call during the autoplay (the forecast was read once at
+        // its start).
+        if !self.sortie.hold_weather {
+            if let Some(c) = w.meteo.poll(now, cell) {
+                page::start_fetch(c);
+            }
         }
         for (c, result, at) in page::take_results() {
             if w.meteo.on_result(at, c, result) {

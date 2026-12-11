@@ -163,11 +163,14 @@ remplissages : 1 ». A bilan without it (unit tests of US-26) is unchanged.
   `Realiste::step` from `Thermal::g_v`): 1 in Confort and Froid and without
   clothing, up to 1,5 in « Chaud »; the stronger drift flows only through
   this balance. Clothing mass in `Sac::mass_g` and the live carried mass.
-- US-32 « Sortie, autoplay »: the automatic « Boire » (every 15 min, at
-  most the loss since the last gorgée) and « Remplir » (potable, 15 m)
-  policies call `Realiste::drink` / `Realiste::refill`; the bilan's « temps
-  au-delà de −2 % » is `HydrationBilan::beyond_s`; the points « à
-  proximité, non utilisés » come from `points_eau::route_water`.
+- US-32 « Sortie, autoplay » (done, [`sortie.md`](sortie.md)): the
+  automatic « Boire » (every 15 min, whole gorgées of at most the loss since
+  the last drink) and « Remplir » (potable point within 15 m of the route,
+  20 s per container) call `Realiste::drink` / `Realiste::refill` inside the
+  run's 1 s step; a source without potability tag is an alert (« Remplir ? »);
+  the bilan's « temps au-delà de −2 % » is `HydrationBilan::beyond_s`; the
+  points « à proximité, non utilisés » are the route profile's water points
+  (≤ 15 m) passed without a refill.
 
 Nothing of the hydration or the water is ever broadcast by the multiplayer
 (US-24).

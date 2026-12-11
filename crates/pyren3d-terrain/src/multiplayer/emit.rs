@@ -162,6 +162,27 @@ impl Emitter {
         } else {
             self.next_tick_ms + ctx.period_ms
         };
+        // US-32 (PO 32.2): beyond ×1 the autoplay sends one last position
+        // with mode « autoplay », then no position at all until it comes
+        // back to ×1, the hand or the end; the Presence (or, for a visitor,
+        // the liveness packet) keeps it listed.
+        let frozen = s.mode == PlayMode::TrailAutoplay
+            && self.last.is_some_and(|l| l.mode == PlayMode::TrailAutoplay);
+        if frozen {
+            self.forced = false;
+            self.idle = true;
+            if ctx.role == Role::Visitor && now - self.last_any_ms >= VISITOR_ALIVE_MS {
+                self.last_any_ms = now;
+                return Some(Packet {
+                    id: id.to_string(),
+                    body: Body::Alive {
+                        seq: self.next_seq(),
+                        t_ms: now,
+                    },
+                });
+            }
+            return None;
+        }
         if self.forced || self.changed(s) {
             self.forced = false;
             self.idle = false;
@@ -433,5 +454,77 @@ mod tests {
         let leave = e.leave("me", 10.0);
         assert_eq!(leave.seq(), 2);
         assert_eq!(e.sent, 2);
+    }
+
+    /// US-32: beyond ×1, one last position of mode « autoplay », then no
+    /// position while the runner keeps moving; back to ×1 the broadcast
+    /// resumes at the next tick.
+    #[test]
+    fn autoplay_beyond_x1_sends_one_packet_then_nothing() {
+        let mut e = Emitter::new();
+        let trail = |x: f64, mode: PlayMode| LocalSample { mode, ..at(x, 0.0) };
+        let sent = run(
+            &mut e,
+            0.0,
+            1_000.0,
+            |t| trail(t * 0.003, PlayMode::TrailFree),
+            ctx,
+        );
+        assert!(positions(&sent) > 3);
+        // ×20: 50 m/s of simulated running.
+        let auto = run(
+            &mut e,
+            1_000.0,
+            31_000.0,
+            |t| trail(t * 0.05, PlayMode::TrailAutoplay),
+            ctx,
+        );
+        assert_eq!(positions(&auto), 1, "{auto:?}");
+        match &auto[0].1 {
+            Body::Position(p) => assert_eq!(p.mode, PlayMode::TrailAutoplay),
+            b => panic!("{b:?}"),
+        }
+        assert!(e.idle());
+        // A newcomer does not get a position either.
+        e.force();
+        let more = run(
+            &mut e,
+            31_000.0,
+            32_000.0,
+            |t| trail(t * 0.05, PlayMode::TrailAutoplay),
+            ctx,
+        );
+        assert_eq!(positions(&more), 0);
+        // A visitor stays alive without position.
+        let mut v = Emitter::new();
+        run(
+            &mut v,
+            0.0,
+            500.0,
+            |t| trail(t * 0.05, PlayMode::TrailAutoplay),
+            visitor,
+        );
+        let alive = run(
+            &mut v,
+            500.0,
+            45_000.0,
+            |t| trail(t * 0.05, PlayMode::TrailAutoplay),
+            visitor,
+        );
+        assert_eq!(positions(&alive), 0);
+        assert!(alive.iter().any(|(_, b)| matches!(b, Body::Alive { .. })));
+        // Back to ×1 (mode Course libre): a position within 1 s.
+        let back = run(
+            &mut e,
+            32_000.0,
+            33_000.0,
+            |t| trail(t * 0.003, PlayMode::TrailFree),
+            ctx,
+        );
+        let first = back
+            .iter()
+            .find(|(_, b)| matches!(b, Body::Position(_)))
+            .map(|(t, _)| *t);
+        assert!(first.is_some_and(|t| t < 33_000.0), "{back:?}");
     }
 }

@@ -209,9 +209,9 @@ limited to the Souffle (no simple published law).
 - `pyren3dRealisteSet({ advance_s, moving })` ticks the balance with the
   weather at the runner.
 
-## Extension points (US-32, not implemented)
+## US-32 (implemented, [`sortie.md`](sortie.md))
 
-- Autoplay « Vêtements » policy: same state for 5 min simulated
+- Autoplay « Vêtements » policy (`sortie::sim`, « Automatique »): same state for 5 min simulated
   (`Thermal::state`, `Thermal::state_s`) → add the most insulating packed
   layer (`most_insulating_packed`), or the waterproof one under rain
   (`waterproof_packed`, `Balance::wetted`), or remove the outer layer when

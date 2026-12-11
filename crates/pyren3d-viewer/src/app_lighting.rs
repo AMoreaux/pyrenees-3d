@@ -101,6 +101,29 @@ impl App {
         }
     }
 
+    /// US-32: the scene time (US-18), Unix ms: now in « temps réel »; today
+    /// at the slider's hour (Europe/Paris = Europe/Madrid rules) with the
+    /// hour slider or a preset.
+    pub(super) fn scene_unix_ms(&self) -> f64 {
+        let now = js_sys::Date::now();
+        match STATE.with(|s| s.borrow().mode) {
+            mode @ (SunMode::Hour(_) | SunMode::Preset(_)) => {
+                let h = mode.slider_hour(now);
+                let c = pyren3d_terrain::fantome::tz::paris_civil((now / 1_000.0) as i64);
+                let minutes = (f64::from(h) * 60.0).round() as u32;
+                pyren3d_terrain::fantome::tz::paris_to_utc(
+                    c.y,
+                    c.mo,
+                    c.d,
+                    minutes / 60,
+                    minutes % 60,
+                ) as f64
+                    * 1_000.0
+            }
+            _ => now,
+        }
+    }
+
     fn publish_sun_info(&self, mode: SunMode, now: f64) {
         let local = utc_to_madrid(now);
         let light = &self.gpu.lighting;

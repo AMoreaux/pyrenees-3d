@@ -142,6 +142,14 @@ pub struct StoredTrack {
     pub has_gpx_elevation: bool,
     pub duration_s: Option<f64>,
     pub bbox: Wgs84Bounds,
+    /// US-32: a re-imported ghost (« Fantôme »): local only, never synced,
+    /// never compared nor used for a calibration.
+    #[serde(default)]
+    pub ghost: bool,
+    /// US-32: fingerprint of the imported file (« Cette trace est déjà dans
+    /// la liste »); `None` for records written before.
+    #[serde(default)]
+    pub fingerprint: Option<String>,
 }
 
 impl StoredTrack {
@@ -197,6 +205,8 @@ impl StoredTrack {
             has_gpx_elevation: geometry.has_gpx_elevation,
             duration_s: geometry.duration_s,
             bbox,
+            ghost: false,
+            fingerprint: None,
         }
     }
 

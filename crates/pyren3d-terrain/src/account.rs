@@ -704,6 +704,8 @@ impl StoredTrack {
             segment_count: count(row, "segment_count"),
             duration_s: number(row, "duration_s"),
             bbox,
+            ghost: false,
+            fingerprint: None,
         })
     }
 }

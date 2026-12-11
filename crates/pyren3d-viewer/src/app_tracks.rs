@@ -10,9 +10,9 @@ use glam::{Mat4, Vec3};
 use pyren3d_terrain::{
     cursor_label, distance_to_projected, drape_track_with_levels, frame_box, grade_at,
     ground_height_and_level, hex_to_linear_rgba, import_summary, name_from_file, occluded_by_ridge,
-    panel_markup, parse_gpx, prepare_track, profile_at, push_ribbon, track_card_markup,
-    DrapedTrack, GpxError, ProfileScale, RedrapeLine, RibbonVertex, RowMode, StoredTrack,
-    SyncStatus, TrackCardView, TrackRow, TrackStats, PICK_RADIUS_PX, RIBBON_LIFT_M, TRACK_PALETTE,
+    panel_markup, prepare_track, profile_at, push_ribbon, track_card_markup, DrapedTrack, GpxError,
+    ProfileScale, RedrapeLine, RibbonVertex, RowMode, StoredTrack, SyncStatus, TrackCardView,
+    TrackRow, TrackStats, PICK_RADIUS_PX, RIBBON_LIFT_M, TRACK_PALETTE,
 };
 use wasm_bindgen::JsValue;
 
@@ -206,13 +206,16 @@ impl App {
     /// Parses one file and adds its tracks. Returns the new ids.
     fn import(&mut self, import: PendingImport) -> Vec<String> {
         let PendingImport { file_name, text } = import;
-        let file = match parse_gpx(&text) {
+        // US-32: the ghost markers (M1–M4) per track, read from the text.
+        let (file, marks) = match pyren3d_terrain::parse_gpx_with_marks(&text) {
             Ok(file) => file,
             Err(err) => {
                 tracks::toast_gpx_error(&file_name, &err);
                 return Vec::new();
             }
         };
+        let fingerprint = pyren3d_terrain::fantome::tracks::fingerprint(&text);
+        let mut duplicates: Vec<String> = Vec::new();
         let single = file.tracks.len() == 1;
         let fallback = name_from_file(&file_name);
         let mut added = Vec::new();
@@ -251,9 +254,34 @@ impl App {
             );
             // Signed in and online: uploaded right after it is cached.
             stored.sync = account::status_for_new_import();
+            // US-32: a ghost stays local (IndexedDB, « Local »): never in
+            // `tracks`, never offered to the sync (6.6).
+            stored.ghost = marks.get(index).is_some_and(|m| m.any());
+            if stored.ghost {
+                stored.sync = pyren3d_terrain::SyncStatus::Local;
+            }
+            stored.fingerprint = Some(format!("{fingerprint}:{index}"));
             // Statistics come from the draped heights.
             let mut track = self.drape(stored);
             track.stored.stats = track.draped.stats;
+            // US-32: the same file again is refused; a probable duplicate
+            // (start within 2 min, distance within 5 %) only within a class.
+            let existing: Vec<pyren3d_terrain::StoredTrack> = self
+                .track_state
+                .tracks
+                .iter()
+                .map(|t| t.stored.clone())
+                .collect();
+            match pyren3d_terrain::fantome::tracks::duplicate_of(&track.stored, &existing) {
+                Some(pyren3d_terrain::fantome::tracks::Duplicate::SameFile(_)) => {
+                    duplicates.push(pyren3d_terrain::fantome::tracks::SAME_FILE.to_string());
+                    continue;
+                }
+                Some(pyren3d_terrain::fantome::tracks::Duplicate::Probable(name)) => {
+                    duplicates.push(format!("Doublon probable de « {name} »."));
+                }
+                None => {}
+            }
             track.json_len = track.stored.to_json().len();
             distance += track.draped.stats.distance_m;
             clipped |= geometry.clipped;
@@ -262,7 +290,18 @@ impl App {
             self.track_state.tracks.push(track);
         }
         if added.is_empty() {
-            tracks::toast_gpx_error(&file_name, &GpxError::OutsideArea);
+            if duplicates
+                .iter()
+                .any(|d| d == pyren3d_terrain::fantome::tracks::SAME_FILE)
+            {
+                tracks::toast_error(
+                    &file_name,
+                    pyren3d_terrain::fantome::tracks::SAME_FILE,
+                    None,
+                );
+            } else {
+                tracks::toast_gpx_error(&file_name, &GpxError::OutsideArea);
+            }
             return added;
         }
         let mut notes = Vec::new();
@@ -280,6 +319,11 @@ impl App {
                 file.skipped_points
             ));
         }
+        notes.extend(
+            duplicates
+                .into_iter()
+                .filter(|d| d != pyren3d_terrain::fantome::tracks::SAME_FILE),
+        );
         let note = notes.join(" ");
         tracks::toast_ok(
             &file_name,
@@ -379,6 +423,17 @@ impl App {
     }
 
     fn apply_track_action(&mut self, action: TrackAction) {
+        // US-32: hiding the track the run follows asks first.
+        let hides_followed = self
+            .sortie_followed_track()
+            .is_some_and(|id| match &action {
+                TrackAction::ToggleVisible(t) => *t == id,
+                TrackAction::HideAll => true,
+                _ => false,
+            });
+        if hides_followed && self.sortie_guard(super::app_sortie::Deferred::Track(action.clone())) {
+            return;
+        }
         let state = &mut self.track_state;
         state.ui_dirty = true;
         match action {
@@ -644,6 +699,13 @@ impl App {
             .filter(|t| t.stored.sync == SyncStatus::Local)
             .count();
         let local_photos = count(SyncStatus::Local) - local_tracks;
+        // US-32: ghosts are never offered to the sync (6.6).
+        let local_tracks = local_tracks
+            - state
+                .tracks
+                .iter()
+                .filter(|t| t.stored.ghost && t.stored.sync == SyncStatus::Local)
+                .count();
         let account = account::panel(local_photos, local_tracks, count(SyncStatus::SyncError));
         let bytes = state.tracks.iter().map(|t| t.json_len).sum();
         let active = state
@@ -653,7 +715,26 @@ impl App {
         let tabs = self.panel_tabs();
         let html = match tabs.active {
             pyren3d_terrain::PanelTab::Tracks => {
-                panel_markup(&tabs, &rows, active, bytes, &account)
+                // US-32: « Fantôme » after the name of a re-imported ghost.
+                let ghosts: Vec<(String, String)> = state
+                    .tracks
+                    .iter()
+                    .filter(|t| t.stored.ghost)
+                    .map(|t| {
+                        (
+                            t.stored.id.clone(),
+                            pyren3d_terrain::fantome::tracks::tooltip(
+                                &t.stored.name,
+                                t.draped.stats.distance_m,
+                                t.draped.stats.ascent_m,
+                            ),
+                        )
+                    })
+                    .collect();
+                pyren3d_terrain::fantome::tracks::mark_rows(
+                    &panel_markup(&tabs, &rows, active, bytes, &account),
+                    &ghosts,
+                )
             }
             pyren3d_terrain::PanelTab::Photos => self.photos_panel_html(&tabs, &account),
         };
@@ -680,7 +761,20 @@ impl App {
                     profile: &track.draped.profile,
                 };
                 let d_max = ProfileScale::of(&track.draped.profile).d_max;
-                tracks::paint_card(Some((&s.id, &track_card_markup(&view), d_max)));
+                let mut card = track_card_markup(&view);
+                if s.ghost {
+                    // US-32: the badge replaces the altitude-source pill,
+                    // « Durée simulée ».
+                    card = pyren3d_terrain::fantome::tracks::mark_card(
+                        &card,
+                        &pyren3d_terrain::fantome::tracks::tooltip(
+                            &s.name,
+                            track.draped.stats.distance_m,
+                            track.draped.stats.ascent_m,
+                        ),
+                    );
+                }
+                tracks::paint_card(Some((&s.id, &card, d_max)));
             }
             None => tracks::paint_card(None),
         }

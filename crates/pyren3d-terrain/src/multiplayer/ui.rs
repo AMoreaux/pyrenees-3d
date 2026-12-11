@@ -37,7 +37,7 @@ pub fn multiplier_text(step: u8) -> String {
 }
 
 /// State shown for a mode: « Carte », « Vol », « Au sol », « Trail · Course
-/// libre », « Trail · Rejeu ×4 ».
+/// libre », « Trail · Rejeu ×4 », « Trail · Autoplay » (US-32).
 pub fn mode_label(mode: PlayMode, replay_step: u8) -> String {
     match mode {
         PlayMode::Map => "Carte".into(),
@@ -45,6 +45,7 @@ pub fn mode_label(mode: PlayMode, replay_step: u8) -> String {
         PlayMode::Ground => "Au sol".into(),
         PlayMode::TrailFree => "Trail · Course libre".into(),
         PlayMode::TrailReplay => format!("Trail · Rejeu {}", multiplier_text(replay_step)),
+        PlayMode::TrailAutoplay => "Trail · Autoplay".into(),
     }
 }
 

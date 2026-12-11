@@ -66,6 +66,7 @@
     <link data-trunk rel="css" href="discover.css" />
     <link data-trunk rel="css" href="meteo.css" />
     <link data-trunk rel="css" href="sac.css" />
+    <link data-trunk rel="css" href="sortie.css" />
     <link data-trunk rel="copy-file" href="auth.js" />
     <script type="module" src="auth.js"></script>
     <link data-trunk rel="copy-file" href="multiplayer.js" />
@@ -148,6 +149,10 @@
     <div id="trail-pill" hidden lang="fr" role="status" aria-live="polite"></div>
     <div id="realiste-pause" hidden lang="fr" role="status" aria-live="polite"></div>
     <div id="realiste-card" hidden lang="fr"></div>
+    <div id="sortie-bar" hidden lang="fr" role="region" aria-label="Sortie"></div>
+    <div id="sortie-overlay" hidden lang="fr"></div>
+    <div id="sortie-bilan" hidden lang="fr"></div>
+    <div id="fantome-pop" hidden lang="fr"></div>
     <div id="ground-hud" hidden lang="fr" aria-live="off">
       <div class="ground-hint">Glisser : regarder autour · ZQSD : marcher</div>
       <div class="ground-lines">
@@ -247,6 +252,14 @@
           <dt>O · Boire · Remplir</dt><dd>Réaliste : dans le Sac, une gorgée (150 ml) · remplir à 15 m d’un point d’eau (gouttes bleues à moins de 500 m ; 20 s par contenant). Une source sans tag de potabilité : « potabilité non garantie » ; à traiter ou filtrer dans la réalité. Électrolytes et hyponatrémie hors périmètre.</dd>
           <dt>O · Mettre · Retirer</dt><dd>Réaliste : dans le Sac, une couche de vêtement (30 s d’arrêt, une à la fois). Isolation portée comparée à l’IREQ (ISO 11079) au métabolisme du moment : froid, le Souffle se recharge 30 % moins vite (FC et plafond inchangés) et « Vous avez froid » ; trop couvert, plus de sueur. Pluie : une couche non imperméable perd la moitié de son isolation sans veste imperméable portée. clo indicatifs, à confirmer (ISO 9920). Les vêtements ne changent pas la couleur de tenue vue par les autres.</dd>
           <dt>N</dt><dd>Orienter au nord</dd>
+        </dl>
+        <p class="help-mode help-trail help-sub">Trail · Réaliste</p>
+        <dl class="help-list help-trail help-sortie">
+          <dt>Y</dt><dd>Lancer l’autoplay sur l’itinéraire (Découvrir) ou la trace active (T) · reprendre la main</dd>
+          <dt>X</dt><dd>Terminer la sortie (confirmation ; X une seconde fois termine)</dd>
+          <dt>Espace</dt><dd>Pause ou reprise, en manuel comme en autoplay</dd>
+          <dt>J / K</dt><dd>Autoplay : multiplicateur ×1 à ×50 · en manuel : zone de FC</dd>
+          <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Pendant l’autoplay : reprendre la main à ×1</dd>
         </dl>
         <dl class="help-list help-all">
           <dt>G</dt><dd>Mode suivant : Carte → Vol → Au sol → Trail</dd>
