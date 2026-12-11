@@ -33,6 +33,8 @@ pub enum DiscoverAction {
     /// Click on a type or destination chip: flips it.
     Kind(String),
     Destination(String),
+    /// US-29: « Point d'eau sur le parcours » flipped.
+    Water,
     Sort(String),
     /// Row under the pointer (rank in the list).
     Hover(Option<usize>),
@@ -172,6 +174,8 @@ pub fn wire(document: &web_sys::Document) {
             push(DiscoverAction::Kind(k));
         } else if let Some(d) = chip("data-dest") {
             push(DiscoverAction::Destination(d));
+        } else if chip("data-water").is_some() {
+            push(DiscoverAction::Water);
         } else if let Some(row) = closest(ev, "[data-route]") {
             if let Some(i) = rank_of(&row) {
                 push(DiscoverAction::Select(i));
@@ -307,6 +311,8 @@ pub struct Controls<'a> {
     pub technicity: Option<&'a str>,
     pub kinds: [(&'a str, bool); 3],
     pub destinations: [(&'a str, bool); 4],
+    /// US-29: the water switch.
+    pub water: bool,
 }
 
 fn set_input(id: &str, value: u32) {
@@ -369,6 +375,9 @@ pub fn sync_controls(c: &Controls<'_>) {
     press("[data-dest]", "data-dest", &|k| {
         c.destinations.iter().any(|(key, on)| *key == k && *on)
     });
+    if let Some(sw) = element("dc-water") {
+        set_attr(&sw, "aria-checked", if c.water { "true" } else { "false" });
+    }
 }
 
 /// The start marker and the destination label of the route in focus, at

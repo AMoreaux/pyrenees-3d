@@ -320,6 +320,7 @@ pub fn form_markup(v: &FormView<'_>) -> String {
             "540",
         ));
     }
+    left.push_str(&sweat_markup(d, e));
     let foot = foot_markup(v);
     format!(
         r#"<div class="pf-card" role="dialog" aria-modal="true" aria-labelledby="pf-title"><header class="pf-head"><div><h2 id="pf-title" class="pf-title">Profil physiologique</h2><p class="pf-sub">Saisie manuelle · import Coros plus tard</p></div><button type="button" class="pf-close" data-pf="close" aria-label="Fermer le profil">×</button></header>{mig}<form class="pf-body" id="pf-form" novalidate><div class="pf-left">{left}</div><aside class="pf-right" aria-live="polite"><h3 class="pf-rt">Ce que le modèle en déduit</h3><div id="pf-derived">{derived}</div></aside></form>{foot}</div>"#,
@@ -330,6 +331,54 @@ pub fn form_markup(v: &FormView<'_>) -> String {
         },
         derived = derived_markup(d, v.altitude_m),
     )
+}
+
+/// US-29, optional: « Taux de sueur (L/h) », its measurement conditions
+/// and the weighing help. Empty: « 1,0 L/h · à mesurer » (PO 6.10).
+pub fn sweat_markup(d: &Draft, e: &[(Field, &'static str)]) -> String {
+    let mut html = String::new();
+    html.push_str(&field_markup(
+        Field::SweatRate,
+        "Taux de sueur (facultatif)",
+        "L/h",
+        &d.sweat_rate,
+        e,
+        None,
+        None,
+        "1,0 · à mesurer",
+    ));
+    let rate_set = super::profile::parse_number(&d.sweat_rate)
+        .ok()
+        .flatten()
+        .is_some();
+    let status = if rate_set {
+        "Mesuré : sueur = taux × facteurs (température, intensité), égaux à 1 dans ces conditions."
+    } else {
+        "Vide : 1,0\u{202f}L/h · à mesurer (milieu de la plage publiée 0,5–2,0\u{202f}L/h)."
+    };
+    html.push_str(&field_markup(
+        Field::SweatTemp,
+        "Mesuré à (température ressentie)",
+        "°C",
+        &d.sweat_temp,
+        e,
+        None,
+        None,
+        "20",
+    ));
+    let zones: String = (1..=5u8)
+        .map(|z| {
+            format!(
+                r#"<button type="button" class="pf-opt" role="radio" data-pf="szone" data-v="{z}" aria-checked="{}">Z{z}</button>"#,
+                d.sweat_zone == Some(z)
+            )
+        })
+        .collect();
+    html.push_str(&format!(
+        r#"<div class="pf-field"><span class="pf-label" id="pf-szone-title">Intensité de la mesure (zone de FC, Z2 par défaut)</span><div class="pf-seg is-small" role="radiogroup" aria-labelledby="pf-szone-title">{zones}</div><p class="pf-stock" id="pf-sweat-status">{status} <span class="pf-badge is-hyp">Hypothèse</span></p><p class="pf-dnote">{aide}</p></div>"#,
+        aide = esc(super::hydratation_ui::AIDE_PESEE),
+    ));
+    html
 }
 
 fn foot_markup(v: &FormView<'_>) -> String {
@@ -540,6 +589,26 @@ mod tests {
         v.migration = true;
         let html = form_markup(&v);
         assert!(html.contains("Plus tard") && html.contains("garder aussi dans votre compte"));
+    }
+
+    /// US-29: the optional sweat fields, empty by default.
+    #[test]
+    fn sweat_fields_in_the_form() {
+        let d = draft();
+        let html = form_markup(&view(&d, Role::Visitor));
+        assert!(html.contains("Taux de sueur (facultatif)"));
+        assert!(html.contains(r#"id="pf-sweat""#) && html.contains(r#"id="pf-sweat-temp""#));
+        assert!(html.contains(r#"placeholder="1,0 · à mesurer""#));
+        assert!(html.contains("1,0\u{202f}L/h · à mesurer"));
+        assert_eq!(html.matches(r#"data-pf="szone""#).count(), 5);
+        assert!(!html.contains(r#"data-pf="szone" data-v="2" aria-checked="true""#));
+        assert!(html.contains("masse avant − masse après + boisson bue"));
+        let mut d = draft();
+        d.set(Field::SweatRate, "1,4");
+        d.sweat_zone = Some(3);
+        let html = form_markup(&view(&d, Role::Visitor));
+        assert!(html.contains(r#"data-v="3" aria-checked="true""#));
+        assert!(html.contains("Mesuré : sueur = taux × facteurs"));
     }
 
     #[test]

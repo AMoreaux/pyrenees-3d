@@ -12,6 +12,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::physio::compare::{compare, Comparison, RefTrack};
+use pyren3d_terrain::physio::hydratation::{Hydration, SweatProfile};
+use pyren3d_terrain::physio::hydratation_ui::{hud_hydration, hud_water};
 use pyren3d_terrain::physio::model::{m_tech, Conditions, Engine, Surface};
 use pyren3d_terrain::physio::params::Params;
 use pyren3d_terrain::physio::realiste_ui::{
@@ -149,7 +151,14 @@ impl Physio {
         let engine = Engine::new(profile.athlete(Params::v1()));
         let mut rt = Realiste::new(engine);
         // US-28: the run carries the Sac's food (a snapshot of it).
-        rt.fuel.load(&crate::sac::current());
+        let sac = crate::sac::current();
+        rt.fuel.load(&sac);
+        // US-29: the profile's sweat rate (1,0 L/h « à mesurer » without
+        // one) and the Sac's water.
+        let sweat = SweatProfile::of(Params::v1(), Some(profile), &engine.zones);
+        let mut hydration = Hydration::new(sweat, profile.mass_kg);
+        hydration.load(&sac.contenants);
+        rt.hydration = Some(hydration);
         Self {
             version,
             rt,
@@ -705,6 +714,11 @@ impl App {
         self.mode == CameraMode::Trail && self.trail.sub == SubMode::Realistic
     }
 
+    /// U pressed in the Réaliste (everything hidden, the water markers too).
+    pub(super) fn trail_realiste_hidden(&self) -> bool {
+        self.trail.hud_hidden
+    }
+
     /// The Réaliste with its gauges shown (U not pressed): the weather pill.
     pub(super) fn trail_realiste_hud_visible(&self) -> bool {
         self.trail_realiste_active() && !self.trail.hud_hidden
@@ -935,6 +949,10 @@ impl App {
             "elapsedS": rt.state.elapsed_s,
             "movingS": rt.state.moving_s,
             "session": session_json(&rt.session),
+            "carriedKg": rt.mods_now().carried_kg,
+            "fluidDeficit": rt.mods_now().fluid_deficit,
+            "driftScale": rt.mods_now().drift_scale,
+            "refilling": rt.refilling(),
         })
     }
 
@@ -958,9 +976,14 @@ impl App {
         self.trail.drive = None;
         let bilan = physio.rt.finish();
         // US-28: the next session carries the Sac as it is now; the route
-        // duration was this session's.
-        physio.rt.fuel.load(&crate::sac::current());
+        // duration was this session's. US-29: its water too.
+        let sac = crate::sac::current();
+        physio.rt.fuel.load(&sac);
+        if let Some(h) = physio.rt.hydration.as_mut() {
+            h.load(&sac.contenants);
+        }
         self.sac.route_s = None;
+        self.sac.route_water = None;
         if let Some(bilan) = bilan {
             self.trail.bilan = Some(bilan);
             self.trail.comparison = None;
@@ -1091,6 +1114,15 @@ impl App {
                 "glycogenUsedG": b.glycogen_used_g,
                 "avgPaceSPerKm": b.avg_pace_s_per_km,
                 "carbIntakeG": b.carb_intake_g,
+                "waterL": b.water_l,
+                "hydration": b.hydration.map(|h| serde_json::json!({
+                    "drunkL": h.drunk_l,
+                    "lostL": h.lost_l,
+                    "endDeficitPct": h.end_deficit * 100.0,
+                    "maxDeficitPct": h.max_deficit * 100.0,
+                    "refills": h.refills,
+                    "beyondS": h.beyond_s,
+                })),
                 "crumbs": b.crumbs.len(),
             })
         });
@@ -1151,6 +1183,19 @@ impl App {
         if v["boost"].as_bool() == Some(true) {
             self.trail.boost_until = now_s() + v["seconds"].as_f64().unwrap_or(1.0);
         }
+        // US-29, tests only: the runner placed `offset_m` (default 5 m)
+        // south of water point `goto_water` (index in the extract), facing
+        // it, so « Remplir » is in reach.
+        if let Some(i) = v["goto_water"].as_u64() {
+            if let Some(&[x, y]) = self.water.local.get(i as usize) {
+                let off = v["offset_m"].as_f64().unwrap_or(5.0);
+                self.trail.free = FreeRunner::new(x, y - off, 0.0);
+                self.trail_place_free();
+                self.trail.camera.heading = 0.0;
+                self.trail.camera.snap();
+            }
+        }
+        let apparent = self.weather.at(self.trail.feet[1]).map(|c| c.apparent_c);
         let drive = v["drive"].as_object().cloned();
         let Some(physio) = self.trail.physio.as_mut() else {
             return;
@@ -1170,6 +1215,9 @@ impl App {
             let altitude = self.trail.feet[1];
             let pos = [self.trail.free.x, self.trail.free.y, altitude];
             let slope = self.trail.slope.to_radians().tan();
+            if let Some(h) = physio.rt.hydration.as_mut() {
+                h.apparent_c = apparent;
+            }
             for _ in 0..(n.round() as u32).min(86_400) {
                 let at = Conditions {
                     slope,
@@ -1233,7 +1281,13 @@ impl App {
         // The driven run is a session of its own, from the track's point.
         if let Some(physio) = self.trail.physio.as_mut() {
             let target = physio.rt.control.target;
+            // US-29: the driven session keeps the run's water, fresh.
+            let hydration = physio.rt.hydration.take().map(|mut h| {
+                h.reset();
+                h
+            });
             physio.rt = Realiste::new(physio.rt.engine);
+            physio.rt.hydration = hydration;
             physio.rt.control.set(target);
             physio.frame = None;
         }
@@ -2018,6 +2072,10 @@ impl App {
                     pyren3d_terrain::physio::model::Modifiers::default(),
                     weather.as_ref(),
                 );
+                // US-29: the apparent temperature at the runner drives g_T.
+                if let Some(h) = physio.rt.hydration.as_mut() {
+                    h.apparent_c = weather.map(|c| c.apparent_c);
+                }
                 self.weather.realiste = Some(super::app_weather::RealisteWeather {
                     m_tech: tech,
                     m_tech_dry: tech_dry,
@@ -2501,9 +2559,20 @@ impl App {
             ""
         };
         // US-28: the hatched zone of Énergie (carbohydrates being absorbed).
-        // US-29 (Eau, hydratation) will take place in this row.
+        // US-29: « Eau 0,6 L » (with containers) and « Hydratation −0,8 % »
+        // next to Souffle.
+        let has_water = st
+            .physio
+            .as_ref()
+            .and_then(|p| p.rt.hydration.as_ref())
+            .is_some_and(Hydration::has_containers);
+        let water_cell = if has_water {
+            r#"<div class="rg-cell rg-water"><span class="td-k">Eau</span><span class="rg-val" id="rg-water"></span><span class="rg-sub" id="rg-hydra"></span></div>"#
+        } else {
+            r#"<div class="rg-cell rg-water"><span class="td-k">Eau</span><span class="rg-sub" id="rg-hydra"></span></div>"#
+        };
         let structure = format!(
-            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span><span class="rg-hatch" id="rg-enh"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div></div><p class="td-line" id="td-line"></p><div class="rg-actions"><span class="td-hint">J / K : zone · Maj : relance · U : masquer</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
+            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span><span class="rg-hatch" id="rg-enh"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div>{water_cell}</div><p class="td-line" id="td-line"></p><div class="rg-actions"><span class="td-hint">J / K : zone · Maj : relance · U : masquer</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
             dis = if visible { "" } else { " disabled" },
         );
         let Some(p) = st.physio.as_ref() else {
@@ -2519,7 +2588,7 @@ impl App {
                 moving: false,
             };
             Frame {
-                readout: rt.engine.instant(&rt.state, effort, at, &rt.mods),
+                readout: rt.engine.instant(&rt.state, effort, at, &rt.mods_now()),
                 zone,
                 boost_active: false,
             }
@@ -2551,6 +2620,12 @@ impl App {
             "style",
             format!("left:{left:.1}%;width:{width:.1}%"),
         ));
+        if let Some(h) = rt.hydration.as_ref() {
+            if h.has_containers() {
+                fields.push(("rg-water".into(), hud_water(h.water_left_l())));
+            }
+            fields.push(("rg-hydra".into(), hud_hydration(h.deficit())));
+        }
         fields.push(("rg-phead".into(), g.pace_head));
         fields.push(("rg-pace".into(), g.pace));
         let slope = st.slope.to_radians().tan();

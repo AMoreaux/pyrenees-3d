@@ -115,6 +115,54 @@ pub struct Alimentation {
     pub rappel_s: f64,
 }
 
+/// A piecewise-linear shape: `x` increasing, one `forme` value per anchor,
+/// constant beyond the ends.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ShapeT {
+    pub temperatures_c: Vec<f64>,
+    pub forme: Vec<f64>,
+    pub plancher: f64,
+    pub plafond: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ShapeI {
+    pub vo2r: Vec<f64>,
+    pub forme: Vec<f64>,
+    /// Lowest `g_I` (standing: residual sweat).
+    pub plancher_repos: f64,
+    pub plafond: f64,
+}
+
+/// US-29 « Hydratation »: sweat factors, drift interpolation, dehydration
+/// cap, game constants (status and sources in `notes`, `hydratation_*`).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Hydratation {
+    /// Sweat rate without a measured one, L/h (PO 6.10, « à mesurer »).
+    pub taux_defaut_l_h: f64,
+    /// Measurement conditions assumed without typed ones.
+    pub temperature_reference_defaut_c: f64,
+    pub zone_reference_defaut: u8,
+    pub g_t: ShapeT,
+    pub g_i: ShapeI,
+    /// US-31 hook (clothing): 1 in v1.
+    pub g_v: f64,
+    /// Hamilton et al. 1991: drift per 100 min with full replacement…
+    pub d_ref_remplacement: f64,
+    /// …and with nothing drunk.
+    pub d_ref_sans_boisson: f64,
+    /// Body-mass loss beyond which the intensity cap falls (share).
+    pub seuil_deshydratation: f64,
+    /// Cap lost per extra point (1 % of body mass), share of VO2R.
+    pub plafond_par_point_vo2r: f64,
+    pub gorgee_ml: f64,
+    pub remplissage_s_par_contenant: f64,
+    /// Water points shown within this distance in the Réaliste, m.
+    pub visible_m: f64,
+    /// « Remplir » (and the Découvrir filter) within this distance, m.
+    pub remplir_m: f64,
+}
+
 /// The whole file.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Params {
@@ -137,6 +185,7 @@ pub struct Params {
     pub souffle: Souffle,
     pub recovery_s: f64,
     pub alimentation: Alimentation,
+    pub hydratation: Hydratation,
     /// Status and source of each group (published or hypothesis).
     pub notes: BTreeMap<String, String>,
 }
@@ -292,6 +341,49 @@ mod tests {
             assert!(notes[key].contains("Hypothèse"), "{key}");
         }
         assert!(notes["alimentation_epargne"].contains("hépatique"));
+    }
+
+    #[test]
+    fn hydratation_parameters_and_their_sources() {
+        let h = &Params::v1().hydratation;
+        assert_eq!(h.taux_defaut_l_h, 1.0, "PO 6.10");
+        assert_eq!(h.temperature_reference_defaut_c, 20.0);
+        assert_eq!(h.zone_reference_defaut, 2);
+        assert_eq!(h.g_v, 1.0);
+        assert_eq!((h.d_ref_remplacement, h.d_ref_sans_boisson), (0.05, 0.10));
+        assert_eq!(h.seuil_deshydratation, 0.02);
+        assert_eq!(h.plafond_par_point_vo2r, 0.03);
+        assert_eq!(h.gorgee_ml, 150.0);
+        assert_eq!(h.remplissage_s_par_contenant, 20.0);
+        assert_eq!((h.visible_m, h.remplir_m), (500.0, 15.0));
+        assert_eq!(h.g_t.temperatures_c.len(), h.g_t.forme.len());
+        assert_eq!(h.g_i.vo2r.len(), h.g_i.forme.len());
+        assert!(h.g_t.temperatures_c.windows(2).all(|w| w[0] < w[1]));
+        assert!(h.g_t.forme.windows(2).all(|w| w[0] <= w[1]), "monotone");
+        assert!(h.g_i.vo2r.windows(2).all(|w| w[0] < w[1]));
+        assert!(h.g_i.forme.windows(2).all(|w| w[0] <= w[1]), "monotone");
+        let notes = &Params::v1().notes;
+        assert!(notes["hydratation_taux"].contains("Sawka et al. 2007"));
+        assert!(notes["hydratation_taux"].contains("6.10"));
+        assert!(notes["hydratation_taux"].contains("ISO 7933"));
+        assert!(notes["hydratation_derive"].contains("Hamilton et al. 1991"));
+        assert!(notes["hydratation_derive"].contains("Montain et Coyle 1992"));
+        assert!(notes["hydratation_plafond"].contains("Cheuvront et Kenefick 2014"));
+        for key in [
+            "hydratation_reference",
+            "hydratation_g_t",
+            "hydratation_g_i",
+            "hydratation_g_v",
+            "hydratation_bilan",
+            "hydratation_derive",
+            "hydratation_plafond",
+            "hydratation_gorgee",
+            "hydratation_remplissage",
+            "hydratation_points",
+        ] {
+            assert!(notes[key].contains("Hypothèse"), "{key}");
+        }
+        assert!(notes["hydratation_bilan"].contains("hyponatrémie"));
     }
 
     #[test]

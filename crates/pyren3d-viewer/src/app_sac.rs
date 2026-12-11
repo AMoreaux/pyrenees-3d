@@ -3,18 +3,27 @@
 //! gut pool, where « Partir en Réaliste » starts), its actions (« Manger »,
 //! « Partir en Réaliste »), the Sac's changes reaching the run, and the
 //! Réaliste messages (45 min reminder, « Réserves basses (25 %) · Sac : O »).
+//! US-29: « Boire » / « Remplir » (within 15 m of a water point), the run's
+//! water and the sweat line in the Sac, the water pills (« Déshydratation »,
+//! « Point d'eau · Remplir : O », « Flasques vides », « Remplissage »).
 //!
 //! Child module of `app`. The logic is `pyren3d_terrain::physio::{sac,
 //! sac_ui}`; the page side is `crate::sac`. Nothing here is broadcast (US-24).
 
+use pyren3d_terrain::physio::hydratation::SweatProfile;
+use pyren3d_terrain::physio::hydratation_ui::{
+    is_water_pill, sweat_line, water_pill, WaterPill, WaterState,
+};
+use pyren3d_terrain::physio::model::Zones;
 use pyren3d_terrain::physio::params::Params;
+use pyren3d_terrain::physio::points_eau::RouteWater;
 use pyren3d_terrain::physio::sac_ui::{banner_altitude, forecast_banner, fuel_pill, FuelPill};
 use pyren3d_terrain::trail_mode::keys::SubMode;
 use pyren3d_terrain::weather::MeteoParams;
 use pyren3d_terrain::CameraMode;
 
 use super::App;
-use crate::sac::{Ctx, RunSnap, SacAction, Start};
+use crate::sac::{Ctx, RunSnap, SacAction, Start, WaterSnap};
 use crate::trail_mode as ui;
 
 /// The forecast banner is rebuilt this often.
@@ -35,6 +44,10 @@ pub(super) struct SacAppState {
     pub reminder_text: Option<String>,
     /// A low-reserve pill of ours is shown.
     low_shown: bool,
+    /// US-29: the water points of the route of « Partir en Réaliste ».
+    pub route_water: Option<RouteWater>,
+    /// The water pill on screen (ours).
+    water_pill: Option<String>,
 }
 
 /// The pill's clock (`trail_mode::tick_pill` compares with
@@ -61,6 +74,8 @@ impl App {
             match action {
                 SacAction::Eat(i) => self.sac_eat(i),
                 SacAction::Go => self.sac_go(),
+                SacAction::Drink => self.sac_drink(),
+                SacAction::Refill => self.sac_refill(),
             }
         }
     }
@@ -80,6 +95,48 @@ impl App {
         let sac = crate::sac::current();
         if let Some(rt) = self.trail_physio_mut() {
             rt.fuel.follow(&sac);
+            // US-29: the run's water follows while nothing was drunk.
+            if let Some(h) = rt.hydration.as_mut() {
+                h.follow(&sac.contenants);
+            }
+        }
+    }
+
+    /// US-29 « Boire »: one gorgée of the run's water. Not in pause.
+    fn sac_drink(&mut self) {
+        let Some(rt) = self.trail_realiste_mut() else {
+            return;
+        };
+        if rt.paused {
+            return;
+        }
+        if let Err(e) = rt.drink() {
+            ui::show_pill(e, 3.0, false, now_s());
+        }
+    }
+
+    /// US-29 « Remplir »: only within 15 m of a water point (any
+    /// potability: « potabilité non garantie » is said, not refused). Not
+    /// in pause.
+    fn sac_refill(&mut self) {
+        let (_, in_reach) = self.water_near();
+        let Some(rt) = self.trail_realiste_mut() else {
+            return;
+        };
+        if rt.paused {
+            return;
+        }
+        if !in_reach {
+            ui::show_pill(
+                pyren3d_terrain::physio::hydratation::ERR_TOO_FAR,
+                3.0,
+                false,
+                now_s(),
+            );
+            return;
+        }
+        if let Err(e) = rt.refill() {
+            ui::show_pill(e, 3.0, false, now_s());
         }
     }
 
@@ -129,8 +186,13 @@ impl App {
             .trail_realiste_frame()
             .and_then(|(frac, refuel)| refuel.then_some(frac))
             .filter(|_| visible);
+        // US-29: low reserves come before our water pill.
+        if low.is_some() && ui::pill_text().is_some_and(|t| is_water_pill(&t)) {
+            ui::hide_pill();
+        }
         let Some(rt) = self.trail_realiste_mut() else {
             self.sac.low_shown = false;
+            self.sac_water_pill(false);
             return;
         };
         let reminder = (rt.fuel.take_reminder() && visible).then_some(rt.fuel.since_intake_s);
@@ -155,6 +217,42 @@ impl App {
         }
         if low.is_none() {
             self.sac.low_shown = false;
+        }
+        self.sac_water_pill(visible);
+    }
+
+    /// US-29: the water pill (after the food one: low reserves first).
+    fn sac_water_pill(&mut self, visible: bool) {
+        let (near, in_reach) = self.water_near();
+        let p = Params::v1();
+        let state = self
+            .trail_physio_rt()
+            .filter(|_| visible && self.trail_realiste_active())
+            .and_then(|rt| {
+                let h = rt.hydration.as_ref()?;
+                let d = h.deficit();
+                Some(WaterState {
+                    refill_left_s: h.refilling().then_some(h.refill_left_s),
+                    dehydrated: (d > p.hydratation.seuil_deshydratation).then(|| (d, h.cap(p))),
+                    near: near.as_ref().filter(|_| in_reach).map(|n| n.potable),
+                    empty: h.all_empty(),
+                })
+            });
+        let shown = ui::pill_text();
+        match water_pill(&state.unwrap_or_default(), shown.as_deref()) {
+            WaterPill::Keep => {}
+            WaterPill::Show(text) => {
+                let alert = text.starts_with("Déshydratation");
+                ui::show_pill(&text, 1.0, alert, now_s());
+                self.sac.water_pill = Some(text);
+            }
+            WaterPill::Hide => {
+                ui::hide_pill();
+                self.sac.water_pill = None;
+            }
+        }
+        if ui::pill_text().is_none_or(|t| Some(&t) != self.sac.water_pill.as_ref()) {
+            self.sac.water_pill = None;
         }
     }
 
@@ -199,6 +297,48 @@ impl App {
             Start::View
         };
         let route_s = self.sac.route_s.filter(|_| run.is_some());
+        // US-29: the run's water, the nearest point, the sweat line.
+        let (near, can_refill) = self.water_near();
+        let near_index = self
+            .water
+            .nearest
+            .map(|(i, _)| i)
+            .filter(|_| near.is_some());
+        let water = self.trail_realiste_ref().and_then(|rt| {
+            let h = rt.hydration.as_ref()?;
+            let hp = &rt.engine.params.hydratation;
+            Some(WaterSnap {
+                stock: h.stock.clone(),
+                paused: rt.paused,
+                refill_left_s: h.refill_left_s,
+                units_to_fill: h.units_to_fill(),
+                water_left_l: h.water_left_l(),
+                drunk_l: h.drunk_l,
+                lost_l: h.lost_l,
+                deficit: h.deficit(),
+                max_deficit: h.max_deficit,
+                replacement: h.replacement(),
+                fluid_factor: h.fluid_factor(hp),
+                cap: h.cap(rt.engine.params),
+                factors: h.factors,
+                carried_kg: rt.mods_now().carried_kg,
+                refills: h.refills,
+                near: near.clone(),
+                near_index,
+                can_refill,
+            })
+        });
+        let p = Params::v1();
+        let profile = crate::profil::active_profile();
+        let zones = Zones::new(p, profile.as_ref().and_then(|x| x.threshold_fcr(p)));
+        let sweat = SweatProfile::of(p, profile.as_ref(), &zones);
+        let apparent = self.weather.at(z).map(|c| c.apparent_c);
+        let line = sweat_line(&p.hydratation, &sweat, apparent);
+        let route_water = if run.is_some() {
+            self.sac.route_water
+        } else {
+            self.discover_focus_water()
+        };
         Ctx {
             banner,
             banner_altitude_m: alt,
@@ -208,6 +348,10 @@ impl App {
             start,
             reminders_shown: self.sac.reminders_shown,
             reminder_text: self.sac.reminder_text.clone(),
+            water,
+            sweat_line: line,
+            route_water,
+            water_pill: self.sac.water_pill.clone(),
         }
     }
 

@@ -506,3 +506,49 @@
   font: 400 11px/16px Inter, "Segoe UI", sans-serif;
   white-space: nowrap;
 }
+
+/* US-29: « Point d'eau sur le parcours » (switch) and the row's count. */
+.dc-water {
+  margin-top: 4px;
+}
+
+.dc-switch {
+  position: relative;
+  width: 30px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+}
+
+.dc-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #b7c0cc;
+  transition: left 0.15s;
+}
+
+.dc-switch[aria-checked="true"] {
+  background: #ff7a3d;
+}
+
+.dc-switch[aria-checked="true"] .dc-knob {
+  left: 16px;
+  background: #f3f5f7;
+}
+
+.dc-water-n {
+  height: 14px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: rgba(95, 212, 230, 0.14);
+  color: #5fd4e6;
+  font-size: 9px;
+  line-height: 14px;
+}

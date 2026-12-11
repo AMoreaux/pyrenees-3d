@@ -441,3 +441,40 @@
     transparent 3px 6px
   );
 }
+
+/* US-29 « Hydratation »: the Eau column (fill bars, Boire / Remplir, the
+   sweat line, the route's water points). */
+.sac-fill {
+  display: block;
+  width: 100%;
+  max-width: 140px;
+  height: 8px;
+  margin: 5px 0 0;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.sac-fill > span {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: #5fd4e6;
+}
+
+.sac-wbtns {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+
+.sac-wsweat,
+.sac-wroute {
+  margin: 8px 0 0;
+  color: #b7c0cc;
+  font-size: 11px;
+}
+
+.sac-warn {
+  color: #f0b44c;
+}

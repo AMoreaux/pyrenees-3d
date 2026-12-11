@@ -153,6 +153,16 @@ Live weather from Open-Meteo (CC BY 4.0, free non-commercial tier), or one of fi
 - Réaliste: « Manger » takes one portion of the run's stock; after 15 min it is absorbed at most at 60 g/h (90 g/h for glucose + fructose after 2,5 h) and spares the glycogen 1 for 1, never above the use of the moment; hatched zone in Énergie for the grams being absorbed; reminder after 45 min without carbohydrates (can be turned off); « Réserves basses (25 %) · Sac : O »; « Glucides pris » in the bilan. Découvrir's « Ravitaillement nécessaire » counts the packed carbohydrates (times unchanged).
 - Dev hooks: `window.pyren3dSacInfo()`, `window.pyren3dSacOpen(bool)`, `window.pyren3dSacSet({ articles, rappel, duree_h, clear })`, `window.pyren3dSacEat(index)`, `window.pyren3dRealisteSet({ advance_s, moving })`; `?sac=dev-compte` / `?sac=dev-sans-table` (dev only) emulate an account with an in-memory or a missing table.
 
+## Hydratation (US-29)
+
+No new key: the Eau column of the Sac (**O**) lists the containers typed by the user (« Flasque × 2 · 0,5 L chacun · pleins au départ », capacity, quantity, optional empty mass); water (1 kg/L) and empty containers count in « Masse du sac » and, in the Réaliste, the live carried mass (food left + water left + containers) feeds the Minetti load. Details in [`docs/hydratation.md`](docs/hydratation.md).
+
+- Sweat `taux × g_T × g_I × g_V`: the profile's optional rate (0,3–3,0 L/h, its apparent temperature and zone; empty: 1,0 L/h « à mesurer », PO 6.10), factors equal to 1 in the measured conditions, piecewise linear and recalibrable in `modele-physio.v1.json`; `g_V = 1` until US-31.
+- Fluid balance in the Réaliste (pauses excluded): drift ×1 (all replaced) to ×2 (nothing drunk), Hamilton et al. 1991, on top of the weather's factor; beyond −2 % of body mass the intensity cap loses 3 % of VO2R per point (hypothesis). HUD « Eau 0,6 L » and « Hydratation −0,8 % »; pills « Déshydratation … », « Point d'eau · Remplir : O », « Flasques vides »; « Eau bue » and the sweat loss in the bilan.
+- Water points (`assets/water-points.geojson`, `tools/extract_water_points.py`, © OpenStreetMap ODbL): springs, taps, refuges with `drinking_water=yes`; shown only in the Trail Réaliste within 500 m; « Remplir » at 15 m (20 s per container); a spring without the tag is « potabilité non garantie ». Découvrir: « Point d'eau sur le parcours » (15 m).
+- Account: `public.sac.contenants` and `public.profil_physio.sweat_*` (`supabase/migrations/20261211200000_hydratation.sql`); the app keeps working without them.
+- Dev hooks: `pyren3dSacSet({ contenants })`, `pyren3dSacDrink()`, `pyren3dSacRefill()`, `pyren3dWaterInfo()`, `pyren3dRealisteSet({ goto_water, offset_m })`, `pyren3dDecouvrirSet({ filters: { water } })`, `pyren3dProfilSet({ fields: { sweat_rate, sweat_temp, sweat_zone } })`; `pyren3dSacInfo()` reports the run's water.
+
 ## Run the viewer
 
 Install [Trunk 0.22](https://trunkrs.dev/) (the CI workflow uses 0.22.2) and put it on `PATH`. From the viewer crate:

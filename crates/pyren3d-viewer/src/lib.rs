@@ -63,6 +63,8 @@ mod vegetation;
 #[cfg(target_arch = "wasm32")]
 mod vegetation_gpu;
 #[cfg(target_arch = "wasm32")]
+mod water;
+#[cfg(target_arch = "wasm32")]
 mod weather;
 
 #[cfg(target_arch = "wasm32")]
