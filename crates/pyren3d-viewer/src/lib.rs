@@ -33,6 +33,8 @@ mod photo_store;
 #[cfg(target_arch = "wasm32")]
 mod photos;
 #[cfg(target_arch = "wasm32")]
+mod precip_gpu;
+#[cfg(target_arch = "wasm32")]
 mod profil;
 #[cfg(target_arch = "wasm32")]
 mod refuges;
@@ -58,6 +60,8 @@ mod trails_gpu;
 mod vegetation;
 #[cfg(target_arch = "wasm32")]
 mod vegetation_gpu;
+#[cfg(target_arch = "wasm32")]
+mod weather;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]

@@ -14,6 +14,7 @@ use wgpu::util::DeviceExt;
 
 use crate::ortho_gpu::{self, OrthoFrame, OrthoGpu};
 use crate::others_gpu::{Impostor, ImpostorGpu};
+use crate::precip_gpu::PrecipGpu;
 use crate::runner_gpu::{RunnerGpu, RunnerUniform, RunnerVertex};
 use crate::shadow::{self, ShadowMap, ShadowQuality};
 use crate::trails_gpu::TrailsGpu;
@@ -66,6 +67,11 @@ struct FrameUniforms {
     /// Understory under the 3D trees (US-21): x strength (tree opacity),
     /// y tree range (m), z its fade width, w unused.
     veg: [f32; 4],
+    /// Weather (US-30): x added to 1 in the fog density, y particle kind
+    /// (0 none, 1 rain, 2 snow), z particle count, w particle fade.
+    weather: [f32; 4],
+    /// x, y wind toward east and north (m/s), z fall speed (m/s), w unused.
+    wind: [f32; 4],
 }
 
 pub struct GpuMesh {
@@ -116,6 +122,11 @@ pub struct Gpu {
     pub runner: RunnerGpu,
     /// Other players far away: impostors (US-24).
     pub others: ImpostorGpu,
+    /// Rain or snow around the camera (US-30).
+    pub precip: PrecipGpu,
+    /// `weather` and `wind` of the frame uniforms (US-30), neutral zeros.
+    pub weather: [f32; 4],
+    pub wind: [f32; 4],
 }
 
 pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
@@ -390,6 +401,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
     let vegetation = VegetationGpu::new(&device, &bind_layout, view_format, &terrain_wgsl);
     let runner = RunnerGpu::new(&device, &bind_layout, view_format, &terrain_wgsl);
     let others = ImpostorGpu::new(&device, &bind_layout, view_format, &terrain_wgsl);
+    let precip = PrecipGpu::new(&device, &bind_layout, view_format, &terrain_wgsl);
     let (azimuth, elevation) = SunPreset::ApresMidi.sun();
     let lighting = light_for(azimuth, elevation, SunPreset::ApresMidi.palette());
     Ok(Gpu {
@@ -418,6 +430,9 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         understory: [0.0; 4],
         runner,
         others,
+        precip,
+        weather: [0.0; 4],
+        wind: [0.0; 4],
     })
 }
 
@@ -699,6 +714,8 @@ impl Gpu {
             shadow,
             light_view_proj,
             veg: self.understory,
+            weather: self.weather,
+            wind: self.wind,
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniforms));
@@ -753,6 +770,8 @@ impl Gpu {
                 pass.set_vertex_buffer(0, ribbons.slice(..));
                 pass.draw(0..self.ribbon_count, 0..1);
             }
+            // Transparent, last: rain or snow (US-30).
+            self.precip.draw(&mut pass);
         }
         self.queue.submit(std::iter::once(encoder.finish()));
         self.queue.present(frame);

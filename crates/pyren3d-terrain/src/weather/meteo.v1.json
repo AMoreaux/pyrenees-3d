@@ -1,0 +1,29 @@
+{
+  "name": "meteo",
+  "version": 1,
+  "description": "Paramètres météo de Pyrénées 3D (US-30) lus par le moteur physiologique (US-25) : gradient d'altitude, refroidissement éolien, adhérence, thermorégulation. Fichier frère de modele-physio.v1.json ; les constantes publiées sont citées, le reste est une hypothèse nommée, recalibrable sans livrer de code.",
+  "lapse_rate_c_per_km": 6.5,
+  "wind_chill": {
+    "max_t_c": 10.0,
+    "min_wind_kmh": 4.8
+  },
+  "grip": {
+    "wet_extra": 0.05,
+    "wet_surfaces": ["rock", "scree"],
+    "recent_hours": 3,
+    "wet_min_mm": 0.2
+  },
+  "thermo": {
+    "neutral_max_apparent_c": 15.0,
+    "reference_apparent_c": 30.0,
+    "drift_scale_at_reference": 2.0,
+    "max_drift_scale": 3.0
+  },
+  "notes": {
+    "lapse_rate": "Publiée : atmosphère type OACI (Doc 7488) / ISO 2533, −6,5 °C par 1 000 m dans la troposphère. T(z) = T_cellule − 6,5 × (z − z_cellule) / 1 000. Hypothèse designer : les inversions de vallée ne sont pas modélisées ; l'humidité relative et le vent de la cellule valent à toute altitude (vent à 10 m, sans correction d'altitude).",
+    "wind_chill": "Publiée : indice de refroidissement éolien JAG/TI 2001 (Environnement Canada, NWS) : 13,12 + 0,6215 T − 11,37 V^0,16 + 0,3965 T V^0,16, T en °C, V en km/h à 10 m. Domaine de la formule : T ≤ 10 °C et V ≥ 4,8 km/h. Indicateur seulement (« ressenti ») : n'entre pas dans le modèle (le bilan thermique US-31 a ses propres entrées).",
+    "grip": "Hypothèse designer (page US-30) : sol mouillé, +0,05 sur rock et scree ; neige fraîche au-dessus de l'isotherme 0 °C traitée en snow (malus de la table de technicité ; un glacier reste glacier). Hypothèse ajoutée : « mouillé » ou « neige fraîche » quand les précipitations des 3 dernières heures, heure en cours comprise, atteignent 0,2 mm ; la phase est la neige si T(z) ≤ 0 °C, ou si la cellule annonce des chutes de neige et que z est au moins à l'altitude de la cellule.",
+    "apparent_temperature": "Publiée : température apparente de Steadman 1994 (Aust. Met. Mag. 43, 1–16), version sans rayonnement du Bureau of Meteorology australien : AT = Ta + 0,33 e − 0,70 v − 4,00, e = HR/100 × 6,105 × exp(17,27 Ta / (237,7 + Ta)) hPa, v vent à 10 m en m/s. Le vent abaisse AT (refroidissement convectif) ; c'est la seule entrée du vent dans le modèle, sans effet aérodynamique sur le coût (Pugh 1971 hors périmètre en v1).",
+    "thermo": "Hypothèse designer, à recalibrer : la dérive cardiaque de référence (US-25, +5 % / 100 min) est multipliée par drift_scale, 1 tant que la température apparente ≤ 15 °C, puis linéaire jusqu'à × 2 à 30 °C, plafonnée à × 3. Sens appuyé par la littérature, pentes non extraites : González-Alonso et al. 1999 (J Appl Physiol 86, 1032–1039 : la FC monte avec la température interne à la chaleur), Galloway et Maughan 1997 (Med Sci Sports Exerc 29, 1240–1249 : endurance maximale vers 11 °C, réduite à 21 °C, nettement à 31 °C), Ely et al. 2007 (Med Sci Sports Exerc 39, 487–493 : performance au marathon dégradée quand la WBGT dépasse 5–10 °C). La dérive n'agit que sur la FC affichée : en pilotage par zone de FC, le coureur ralentit. Ḗ inchangée. Le froid n'a pas d'effet ici (US-31 : Souffle, « Vous avez froid »)."
+  }
+}

@@ -68,6 +68,9 @@ mod app_trail;
 mod app_trails;
 #[path = "app_vegetation.rs"]
 mod app_vegetation;
+// « Météo » (US-30): live weather or scenario, in the scene and the model.
+#[path = "app_weather.rs"]
+mod app_weather;
 use app_discover::DiscoverState;
 use app_map::MapState;
 use app_multiplayer::MpState;
@@ -79,6 +82,7 @@ use app_tracks::TrackState;
 use app_trail::TrailModeState;
 use app_trails::TrailState;
 use app_vegetation::VegetationState;
+use app_weather::WeatherState;
 
 const PEAKS_GEOJSON: &str = include_str!("../../../data/peaks.geojson");
 
@@ -161,6 +165,8 @@ struct App {
     mp: MpState,
     /// « Découvrir »: routes from a start, filters, sort (US-27).
     discover: DiscoverState,
+    /// « Météo »: live weather or a scenario (US-30).
+    weather: WeatherState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -244,6 +250,7 @@ async fn boot() -> Result<(), String> {
         "Maladeta · {:.0}–{:.0} m · glisser : déplacer · clic droit ou Maj : tourner · molette : zoomer · ? : commandes",
         index.elevation_min_m, index.elevation_max_m
     ));
+    let mut meteo_choice = pyren3d_terrain::weather::Choice::Live;
     if let Some(document) = web_sys::window().and_then(|window| window.document()) {
         overlay::wire(&document);
         overlay::wire_search(&document, &peaks);
@@ -257,6 +264,7 @@ async fn boot() -> Result<(), String> {
         trails::wire(&document);
         refuges::wire(&document);
         crate::vegetation::wire(&document);
+        meteo_choice = crate::weather::wire(&document);
         crate::trail_mode::wire(&document);
         crate::multiplayer::wire(&document);
         crate::discover::wire(&document);
@@ -314,6 +322,7 @@ async fn boot() -> Result<(), String> {
         trail: TrailModeState::new(),
         mp: MpState::new(),
         discover: DiscoverState::new(),
+        weather: WeatherState::new(meteo_choice),
     };
     start_loop(app);
     app_map::show_help_first_visit();
@@ -909,6 +918,7 @@ impl App {
         let ring = self.selection_ring();
         self.ortho_frame(&selected, view_proj, dt);
         self.lighting_frame(frame_ms);
+        self.weather_frame();
         self.vegetation_frame(&selected, view_proj, frame_ms, dt);
         let meshes: Vec<(TileId, &GpuMesh)> = selected
             .iter()

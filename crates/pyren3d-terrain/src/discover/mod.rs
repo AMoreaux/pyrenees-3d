@@ -30,7 +30,7 @@ pub use places::{
     places_from_refuges, Place, PlaceKind, DISCOVER_PLACES_URL,
 };
 pub use routes::{
-    estimate_all, generate, route_segments, route_time, select, tobler_seconds, tobler_speed_kmh,
-    Destination, Filters, Limits, Route, RouteKind, RouteTime, SortKey, TimeSource,
-    DESTINATION_KINDS,
+    estimate_all, estimate_all_with, generate, route_segments, route_segments_with, route_time,
+    select, tobler_seconds, tobler_speed_kmh, Destination, Filters, Limits, Route, RouteKind,
+    RouteTime, SortKey, TimeSource, DESTINATION_KINDS,
 };

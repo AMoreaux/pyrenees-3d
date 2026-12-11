@@ -1089,14 +1089,21 @@ impl App {
         self.gpu.set_vegetation_instances(&flat);
     }
 
+    /// The regulator's degradation tier (US-30 turns the wind off from 2).
+    pub(super) fn vegetation_tier(&self) -> u8 {
+        self.vegetation.regulator.step()
+    }
+
     /// Per-frame uniforms of the draws, and the understory of the terrain.
     fn vegetation_draws(&mut self, lod: &LodDistances, height: f32, density: f32) {
         let mode = self.mode;
         let vis = |g| height_visibility(g, mode, height);
+        // US-30: the wind widens the sway (1 when calm, and from the
+        // regulator's tier 2 on).
         let sway = if self.vegetation.reduced_motion {
             0.0
         } else {
-            1.0
+            self.weather_sway(self.vegetation.regulator.step())
         };
         let mut draws = Vec::with_capacity(SLOTS);
         for (slot, s) in self.vegetation.slots.iter().enumerate() {

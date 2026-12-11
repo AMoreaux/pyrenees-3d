@@ -13,7 +13,8 @@
 
 struct VegDraw {
     // x kind (0 tree, 1 snag, 2 block, 3 clast, 4 névé, 5 impostor),
-    // y band, z threshold count, w crown sway on.
+    // y band, z threshold count, w crown sway gain (0 off, 1 calm, more
+    // in the wind, US-30).
     info: vec4<f32>,
     thresholds: vec4<f32>,
     // x height visibility, y shadow range, z flatten distance, w small-block range.
@@ -142,10 +143,11 @@ fn vs_veg(in: VegIn) -> VegOut {
             p = vec3<f32>(p.x * size, y, p.z * size);
         } else {
             p = p * size;
-            // Gentle sway of the crowns, off with prefers-reduced-motion.
+            // Gentle sway of the crowns, off with prefers-reduced-motion,
+            // wider in the wind (US-30: gain `veg.info.w`, 1 when calm).
             if (kind == 0 && veg.info.w > 0.5 && in.part > 0.5) {
                 let phase = base.x * 0.13 + base.z * 0.17;
-                let amp = 0.012 * size * in.position.y * in.position.y;
+                let amp = 0.012 * size * in.position.y * in.position.y * veg.info.w;
                 p.x = p.x + sin(frame.params.x * 1.1 + phase) * amp;
                 p.z = p.z + cos(frame.params.x * 0.9 + phase * 1.3) * amp * 0.6;
             }
@@ -153,6 +155,13 @@ fn vs_veg(in: VegIn) -> VegOut {
         let c = cos(in.inst_a.y);
         let s = sin(in.inst_a.y);
         var off = vec3<f32>(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
+        // US-30: in the wind the crowns lean downwind, with gusts.
+        if (kind == 0 && veg.info.w > 1.0 && in.part > 0.5 && length(frame.wind.xy) > 0.01) {
+            let dir = normalize(frame.wind.xy);
+            let gust = 0.75 + 0.25 * sin(frame.params.x * 1.7 + base.x * 0.05 + base.z * 0.04);
+            let bend = 0.02 * (veg.info.w - 1.0) * size * in.position.y * in.position.y * gust;
+            off = off + vec3<f32>(dir.x, 0.0, dir.y) * bend;
+        }
         n = vec3<f32>(c * n.x - s * n.z, n.y, s * n.x + c * n.z);
         if (kind >= 2) {
             // Stones and slabs follow the slope.
