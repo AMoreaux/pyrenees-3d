@@ -64,6 +64,9 @@ mod app_relief;
 mod app_tracks;
 #[path = "app_trail.rs"]
 mod app_trail;
+// « Sac et alimentation » (US-28): the Sac panel (O), food in the Réaliste.
+#[path = "app_sac.rs"]
+mod app_sac;
 #[path = "app_trails.rs"]
 mod app_trails;
 #[path = "app_vegetation.rs"]
@@ -78,6 +81,7 @@ use app_photos::PhotoState;
 use app_redrape::RedrapeCounters;
 use app_refuges::RefugeState;
 use app_relief::ReliefState;
+use app_sac::SacAppState;
 use app_tracks::TrackState;
 use app_trail::TrailModeState;
 use app_trails::TrailState;
@@ -167,6 +171,7 @@ struct App {
     discover: DiscoverState,
     /// « Météo »: live weather or a scenario (US-30).
     weather: WeatherState,
+    sac: SacAppState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -270,6 +275,7 @@ async fn boot() -> Result<(), String> {
         crate::discover::wire(&document);
         account::wire(&document);
         crate::profil::wire(&document);
+        crate::sac::wire(&document);
         if let Err(err) = storage {
             tracks::toast_error(
                 "Stockage local",
@@ -323,6 +329,7 @@ async fn boot() -> Result<(), String> {
         mp: MpState::new(),
         discover: DiscoverState::new(),
         weather: WeatherState::new(meteo_choice),
+        sac: SacAppState::default(),
     };
     start_loop(app);
     app_map::show_help_first_visit();
@@ -456,6 +463,27 @@ fn listen(state: &Rc<RefCell<App>>) {
             if !event.repeat() && plain {
                 event.prevent_default();
                 crate::multiplayer::push(crate::multiplayer::MpAction::TogglePanel);
+            }
+            return;
+        }
+        // US-28: O opens or closes the Sac, in every mode (Trail too); the
+        // « Commandes » overlay gives way.
+        if code == "KeyO" {
+            let in_text = overlay::keyboard_in_text_field(&event);
+            let (ctrl, meta, alt) = (event.ctrl_key(), event.meta_key(), event.alt_key());
+            if pyren3d_terrain::physio::sac::key_toggles_sac(
+                &code,
+                event.repeat(),
+                ctrl,
+                meta,
+                alt,
+                in_text,
+            ) {
+                event.prevent_default();
+                if app_map::help_open() {
+                    app_map::close_help();
+                }
+                crate::sac::toggle();
             }
             return;
         }
@@ -856,7 +884,10 @@ impl App {
         if let Some(mode) = overlay::take_mode_request() {
             self.switch_mode(mode);
         }
+        // US-28: the Sac's changes reach the run before anything ticks it.
+        self.sac_follow_changes();
         self.trail_actions();
+        self.sac_actions();
         if let Some(id) = overlay::take_fly() {
             self.start_summit_flight(id);
         }
@@ -919,6 +950,7 @@ impl App {
         self.ortho_frame(&selected, view_proj, dt);
         self.lighting_frame(frame_ms);
         self.weather_frame();
+        self.sac_frame();
         self.vegetation_frame(&selected, view_proj, frame_ms, dt);
         let meshes: Vec<(TileId, &GpuMesh)> = selected
             .iter()

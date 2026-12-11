@@ -145,6 +145,14 @@ Live weather from Open-Meteo (CC BY 4.0, free non-commercial tier), or one of fi
 - Model: temperature at altitude by 6.5 °C/km; wet rock and scree +0.05 on the technicity, fresh snow above the 0 °C isotherm counted as snow (Réaliste and Découvrir); heat raises the cardiac drift (displayed HR only, Ḗ unchanged); wind chill « ressenti » is an indicator. Constants: `crates/pyren3d-terrain/src/weather/meteo.v1.json`.
 - Credit « Données météo : Open-Meteo.com (CC BY 4.0) » wherever a value shows. Dev hooks: `window.pyren3dMeteoInfo()`, `window.pyren3dMeteoSet({ mode, scenario, offline, inject, clearCache })`.
 
+## Sac et alimentation (US-28)
+
+**O** (`KeyO`, every mode; ignored in a field and with Ctrl, Alt or Meta) opens or closes the Sac: forecast banner at the reference altitude with the Open-Meteo credit, then Vêtements (US-31, empty) / Alimentation / Eau (US-29, empty), « Masse du sac », « Apport prévu » against the published landmark (30–60 g/h, up to 90 g/h with glucose + fructose beyond 2 h 30) and « Partir en Réaliste ». Details in [`docs/sac.md`](docs/sac.md).
+
+- Articles typed by the user from the packaging (name, carbohydrates per portion, glucose or glucose + fructose, mass, quantity); no catalogue, no default value. Visitor: `localStorage` `pyren3d.sac.v1`, never sent; account: also the `public.sac` row (owner-only RLS, `supabase/migrations/20261211170000_sac.sql`); the local copy keeps working when the table or the network is missing.
+- Réaliste: « Manger » takes one portion of the run's stock; after 15 min it is absorbed at most at 60 g/h (90 g/h for glucose + fructose after 2,5 h) and spares the glycogen 1 for 1, never above the use of the moment; hatched zone in Énergie for the grams being absorbed; reminder after 45 min without carbohydrates (can be turned off); « Réserves basses (25 %) · Sac : O »; « Glucides pris » in the bilan. Découvrir's « Ravitaillement nécessaire » counts the packed carbohydrates (times unchanged).
+- Dev hooks: `window.pyren3dSacInfo()`, `window.pyren3dSacOpen(bool)`, `window.pyren3dSacSet({ articles, rappel, duree_h, clear })`, `window.pyren3dSacEat(index)`, `window.pyren3dRealisteSet({ advance_s, moving })`; `?sac=dev-compte` / `?sac=dev-sans-table` (dev only) emulate an account with an in-memory or a missing table.
+
 ## Run the viewer
 
 Install [Trunk 0.22](https://trunkrs.dev/) (the CI workflow uses 0.22.2) and put it on `PATH`. From the viewer crate:

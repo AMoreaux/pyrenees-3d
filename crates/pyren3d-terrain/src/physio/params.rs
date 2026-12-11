@@ -98,6 +98,23 @@ pub struct Souffle {
     pub refill_s: f64,
 }
 
+/// US-28 « Alimentation »: the gut pool, its availability caps and the
+/// reminder (sources and status in `notes`, `alimentation_*`).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Alimentation {
+    /// A portion becomes available this long after it is eaten, s.
+    pub delai_absorption_s: f64,
+    /// Availability cap, g/h (glucose, or any portion before the threshold).
+    pub plafond_glucose_g_h: f64,
+    /// Cap with glucose + fructose once the session lasted `seuil_multi_h`.
+    pub plafond_multi_g_h: f64,
+    pub seuil_multi_h: f64,
+    /// Published landmark shown in the Sac, g/h `[min, max]`.
+    pub repere_g_h: [f64; 2],
+    /// Reminder after this much session time without carbohydrates, s.
+    pub rappel_s: f64,
+}
+
 /// The whole file.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Params {
@@ -119,6 +136,7 @@ pub struct Params {
     pub drift: Drift,
     pub souffle: Souffle,
     pub recovery_s: f64,
+    pub alimentation: Alimentation,
     /// Status and source of each group (published or hypothesis).
     pub notes: BTreeMap<String, String>,
 }
@@ -249,6 +267,31 @@ mod tests {
         assert!(notes["crossover"].contains("à confirmer"));
         assert!(notes["crossover"].contains("Brooks et Mercier 1994"));
         assert!(notes["crossover"].contains("Romijn et al. 1993"));
+    }
+
+    #[test]
+    fn alimentation_parameters_and_their_sources() {
+        let a = &Params::v1().alimentation;
+        assert_eq!(a.delai_absorption_s, 900.0);
+        assert_eq!(a.plafond_glucose_g_h, 60.0);
+        assert_eq!(a.plafond_multi_g_h, 90.0);
+        assert_eq!(a.seuil_multi_h, 2.5);
+        assert_eq!(a.repere_g_h, [30.0, 60.0]);
+        assert_eq!(a.rappel_s, 2_700.0);
+        let notes = &Params::v1().notes;
+        let reperes = &notes["alimentation_reperes"];
+        assert!(reperes.contains("Publiée"));
+        assert!(reperes.contains("Jeukendrup 2014"));
+        assert!(reperes.contains("Thomas, Erdman et Burke 2016"));
+        for key in [
+            "alimentation_plafonds",
+            "alimentation_delai",
+            "alimentation_epargne",
+            "alimentation_rappel",
+        ] {
+            assert!(notes[key].contains("Hypothèse"), "{key}");
+        }
+        assert!(notes["alimentation_epargne"].contains("hépatique"));
     }
 
     #[test]

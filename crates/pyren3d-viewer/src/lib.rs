@@ -43,6 +43,8 @@ mod relief;
 #[cfg(target_arch = "wasm32")]
 mod runner_gpu;
 #[cfg(target_arch = "wasm32")]
+mod sac;
+#[cfg(target_arch = "wasm32")]
 mod shadow;
 #[cfg(target_arch = "wasm32")]
 mod store;

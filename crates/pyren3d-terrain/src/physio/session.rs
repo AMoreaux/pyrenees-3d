@@ -24,6 +24,7 @@
 //! recovery clock, no Souffle change, no movement, no session time.
 
 use super::model::{drift, Conditions, Effort, Engine, Modifiers, PhysioState, Readout};
+use super::sac::Fuel;
 use crate::track::ELEVATION_THRESHOLD_M;
 
 /// Zone at entry.
@@ -353,11 +354,15 @@ pub struct Frame {
 pub struct Realiste {
     pub engine: Engine,
     pub state: PhysioState,
-    /// US-28 to US-31 extension points, neutral in US-26.
+    /// US-28 to US-31 extension points, neutral in US-26. Each unpaused
+    /// step sets `carb_intake_g_per_h` from [`Realiste::fuel`] (0 without
+    /// food: the US-25 step, bit for bit).
     pub mods: Modifiers,
     pub control: ZoneControl,
     pub paused: bool,
     pub session: Session,
+    /// US-28: the run's food, gut pool and reminder (ticks with the session).
+    pub fuel: Fuel,
 }
 
 impl Realiste {
@@ -370,6 +375,7 @@ impl Realiste {
             mods: Modifiers::default(),
             control: ZoneControl::default(),
             paused: false,
+            fuel: Fuel::default(),
         }
     }
 
@@ -403,6 +409,9 @@ impl Realiste {
                 boost_active: false,
             };
         }
+        // US-28: what the gut absorbs this frame, spared 1 for 1 (capped at
+        // the use of the moment by the engine, so the glycogen never rises).
+        self.mods.carb_intake_g_per_h = self.fuel.tick(&self.engine.params.alimentation, input.dt);
         let readout = self
             .engine
             .step(&mut self.state, effort, input.at, &self.mods, input.dt);
@@ -432,7 +441,17 @@ impl Realiste {
         let session = std::mem::replace(&mut self.session, Session::new(fresh.glycogen_g));
         self.state = fresh;
         self.paused = false;
-        session.finish()
+        // US-28: « Glucides pris » when food was packed or eaten.
+        let eaten = self.fuel.eaten_g;
+        let packed = !self.fuel.stock.is_empty();
+        self.fuel.reset();
+        self.mods.carb_intake_g_per_h = 0.0;
+        session.finish().map(|mut b| {
+            if packed || eaten > 0.0 {
+                b.carb_intake_g = Some(eaten);
+            }
+            b
+        })
     }
 }
 
@@ -754,6 +773,103 @@ mod tests {
         assert!(s.crumbs.len() > MAX_CRUMBS / 4);
         assert!(s.crumbs.windows(2).all(|w| w[1].d > w[0].d));
         assert_eq!(s.crumbs[0].d, 10.0);
+    }
+
+    fn z2_run(r: &mut Realiste, seconds: u32, moving: bool) {
+        for _ in 0..seconds {
+            r.step(input(moving, false, 1.0));
+        }
+    }
+
+    /// US-28: without food, the glycogen curve is the US-26 one bit for
+    /// bit (same state as a Realiste whose fuel never existed).
+    #[test]
+    fn empty_sac_is_bit_for_bit_neutral() {
+        let mut fed = Realiste::new(Engine::new(athlete()));
+        fed.fuel.load(&super::super::sac::Sac::default());
+        let e = Engine::new(athlete());
+        let mut state = e.start();
+        let mods = Modifiers::default();
+        for k in 0..7_200 {
+            let f = fed.step(input(k % 600 < 500, false, 1.0));
+            let effort = effort_for_zone(&e, 2, state.moving_s, &mods);
+            let r = e.step(&mut state, effort, flat(k % 600 < 500), &mods, 1.0);
+            assert_eq!(f.readout, r, "{k}");
+        }
+        assert_eq!(fed.state, state);
+        assert_eq!(fed.mods.carb_intake_g_per_h, 0.0);
+    }
+
+    #[test]
+    fn food_keeps_more_glycogen_never_above_g0_never_rising() {
+        use super::super::sac::{CarbKind, Sac};
+        let mut plain = Realiste::new(Engine::new(athlete()));
+        let mut fed = Realiste::new(Engine::new(athlete()));
+        fed.fuel.load(&Sac::default());
+        let a = &fed.engine.params.alimentation;
+        for _ in 0..5 {
+            fed.fuel.eat_grams(a, 25.0, CarbKind::GlucoseFructose);
+        }
+        // Rising check: never above the previous value, never above G₀.
+        let mut last = fed.state.glycogen_g;
+        for _ in 0..7_200 {
+            plain.step(input(true, false, 1.0));
+            fed.step(input(true, false, 1.0));
+            assert!(fed.state.glycogen_g <= last + 1e-12);
+            assert!(fed.state.glycogen_g <= 540.0);
+            last = fed.state.glycogen_g;
+        }
+        let gain = fed.state.glycogen_g - plain.state.glycogen_g;
+        assert!(gain > 100.0, "2 h at Z2 with 125 g eaten: {gain}");
+        assert!(
+            gain <= fed.fuel.absorbed_g + 1e-6,
+            "spared at most absorbed"
+        );
+        // Standing with food still in the pool: no climb.
+        let mut stand = Realiste::new(Engine::new(athlete()));
+        z2_run(&mut stand, 600, true);
+        let a = &stand.engine.params.alimentation;
+        for _ in 0..4 {
+            stand.fuel.eat_grams(a, 40.0, CarbKind::Glucose);
+        }
+        let g = stand.state.glycogen_g;
+        z2_run(&mut stand, 3_600, false);
+        assert!(stand.fuel.absorbed_g > 30.0);
+        assert!(stand.state.glycogen_g <= g);
+    }
+
+    #[test]
+    fn bilan_reports_carbs_taken() {
+        use super::super::sac::{Article, CarbKind, Sac};
+        let mut r = Realiste::new(Engine::new(athlete()));
+        r.fuel.load(&Sac {
+            articles: vec![Article {
+                nom: "Gel".into(),
+                glucides_g_par_portion: 25.0,
+                kind: CarbKind::GlucoseFructose,
+                masse_g_par_portion: 32.0,
+                quantite: 4,
+            }],
+            ..Sac::default()
+        });
+        let a = r.engine.params.alimentation.clone();
+        for _ in 0..3 {
+            r.fuel.eat(&a, 0).unwrap();
+        }
+        z2_run(&mut r, 1_200, true);
+        // Paused: the pool does not move.
+        r.toggle_pause();
+        let pending = r.fuel.pending_g();
+        z2_run(&mut r, 600, true);
+        assert_eq!(r.fuel.pending_g(), pending);
+        r.toggle_pause();
+        let b = r.finish().unwrap();
+        assert_eq!(b.carb_intake_g, Some(75.0));
+        // The next session: full stock, nothing taken yet.
+        assert_eq!(r.fuel.stock[0].left, 4);
+        assert_eq!(r.fuel.eaten_g, 0.0);
+        z2_run(&mut r, 60, true);
+        assert_eq!(r.finish().unwrap().carb_intake_g, Some(0.0));
     }
 
     /// The per-frame step stays well under 0,1 ms and does not allocate
