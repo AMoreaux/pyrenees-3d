@@ -6,9 +6,10 @@
 
 use super::graph::{Anchor, Graph, WayInput};
 use super::places::{Place, PlaceKind};
-use super::routes::{estimate_all, generate, Destination, Limits, Route};
+use super::routes::{estimate_all_with, generate, Destination, Limits, Route};
 use crate::physio::model::{Engine, Surface};
 use crate::physio::params::Params;
+use crate::weather::openmeteo::CellValues;
 
 /// How far the current position may be from a trail, metres.
 pub const POSITION_RADIUS_M: f64 = 500.0;
@@ -136,8 +137,19 @@ impl Network {
 
     /// Every route from `start` with its time (profile or Tobler).
     pub fn routes(&self, start: usize, engine: Option<&Engine>, limits: &Limits) -> Vec<Route> {
+        self.routes_with(start, engine, limits, None)
+    }
+
+    /// The same under the weather's grip (US-30).
+    pub fn routes_with(
+        &self,
+        start: usize,
+        engine: Option<&Engine>,
+        limits: &Limits,
+        weather: Option<&CellValues>,
+    ) -> Vec<Route> {
         let mut routes = generate(&self.graph, start, &self.destinations, limits);
-        estimate_all(&self.graph, &mut routes, engine);
+        estimate_all_with(&self.graph, &mut routes, engine, weather);
         routes
     }
 }

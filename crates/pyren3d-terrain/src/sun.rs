@@ -568,6 +568,13 @@ fn raw_light(azimuth_deg: f32, elevation_deg: f32, palette: Palette) -> Lighting
     }
 }
 
+/// Recomputes the orthophoto gain of a light changed after [`light_for`]
+/// (US-30: cloud cover), against the same late-afternoon reference.
+pub fn refresh_photo_gain(light: &mut Lighting) {
+    let reference = raw_light(265.0, 25.0, SunPreset::ApresMidi.palette());
+    light.photo_gain = photo_gain(light, &reference);
+}
+
 /// Light on flat ground, the same wrap formula as the shader.
 pub fn flat_light(light: &Lighting) -> [f32; 3] {
     let wrap = ((light.direction[1] + 0.3) / 1.3).clamp(0.0, 1.0);

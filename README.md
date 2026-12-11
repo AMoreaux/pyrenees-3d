@@ -136,6 +136,15 @@ A runner on the relief, in third person. **R** (`KeyR`) enters from Carte, Vol o
 - **Réaliste** (US-25, third position of **B**: Rejeu → Course libre → Réaliste): same keys as the Course libre, but the speed comes from the physiological model of the runner's profile at a fixed effort (middle of zone 2), with the slope, the altitude and the technicity; one-line readout in the dock (allure, FC, zone, glycogène, altitude, pente, VO2 decline, technicity). Without a profile the « Mon profil » form opens (also in the account row of the Traces panel). Model, sources and every hypothesis: `crates/pyren3d-terrain/src/physio/` and `modele-physio.v1.json`; storage and consent: [`docs/supabase-auth.md`](docs/supabase-auth.md), section 9. Dev hooks: `window.pyren3dProfilInfo()`, `window.pyren3dProfilOpen()`, `window.pyren3dProfilSet({...})`, `window.pyren3dTrailSubmode(sub?)`; `?profil=dev-compte` (dev only) emulates an account with an in-memory server.
 - Runner: « Universal Animation Library » by Quaternius (CC0 1.0), trimmed to `assets/runner.glb` (7 136 triangles, 25 joints, 4 clips, 427 KB) by `tools/build_runner_glb.mjs`, which also adds a cap and bakes the trail outfit's colours (authored in the script; still CC0, no other asset). Credits in [`crates/pyren3d-viewer/assets/CREDITS.md`](crates/pyren3d-viewer/assets/CREDITS.md).
 
+## Météo (US-30)
+
+Live weather from Open-Meteo (CC BY 4.0, free non-commercial tier), or one of five scenarios taken from real hours (« Beau froid », « Chaud », « Vent fort », « Pluie », « Neige »), chosen in the « Météo » block of Habillage (`localStorage` `pyren3d.meteo.choix.v1`; « Du jour » by default). Details in [`docs/meteo.md`](docs/meteo.md).
+
+- The browser asks `api.open-meteo.com` directly (no key, CORS), one request per 0.1° cell, cached 1 h in `localStorage` (`pyren3d.meteo.cache.v1`), throttled; offline: last cache with its age, else « Beau froid » and a message.
+- Scene: cloud cover dims and greys the US-18 light (the sun stays where the hour puts it), denser haze, rain or snow around the camera, wind in the trees (off at the vegetation regulator's tier 2).
+- Model: temperature at altitude by 6.5 °C/km; wet rock and scree +0.05 on the technicity, fresh snow above the 0 °C isotherm counted as snow (Réaliste and Découvrir); heat raises the cardiac drift (displayed HR only, Ḗ unchanged); wind chill « ressenti » is an indicator. Constants: `crates/pyren3d-terrain/src/weather/meteo.v1.json`.
+- Credit « Données météo : Open-Meteo.com (CC BY 4.0) » wherever a value shows. Dev hooks: `window.pyren3dMeteoInfo()`, `window.pyren3dMeteoSet({ mode, scenario, offline, inject, clearCache })`.
+
 ## Run the viewer
 
 Install [Trunk 0.22](https://trunkrs.dev/) (the CI workflow uses 0.22.2) and put it on `PATH`. From the viewer crate:

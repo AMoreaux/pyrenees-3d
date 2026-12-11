@@ -696,6 +696,16 @@ impl App {
         self.trail.feet
     }
 
+    /// In the Réaliste (US-30: the weather pill and the hook's readout).
+    pub(super) fn trail_realiste_active(&self) -> bool {
+        self.mode == CameraMode::Trail && self.trail.sub == SubMode::Realistic
+    }
+
+    /// The Réaliste with its gauges shown (U not pressed): the weather pill.
+    pub(super) fn trail_realiste_hud_visible(&self) -> bool {
+        self.trail_realiste_active() && !self.trail.hud_hidden
+    }
+
     /// The mode the Trail returns to.
     pub(super) fn trail_previous(&self) -> CameraMode {
         self.trail.previous
@@ -1913,8 +1923,30 @@ impl App {
                     _ => None,
                 };
                 physio.grade = difficulty.map(|d| d.grade().unwrap_or("non coté"));
-                let tech = m_tech(Params::v1(), difficulty, physio.surface);
                 let altitude = self.trail.feet[1];
+                // US-30: the weather at the runner's altitude — grip on the
+                // technicity (wet rock and scree, fresh snow), heat on the
+                // drift (displayed HR only; Ḗ unchanged).
+                let weather = self.weather.at(altitude);
+                let grip = weather.map(|c| c.grip()).unwrap_or_default();
+                let tech_dry = m_tech(Params::v1(), difficulty, physio.surface);
+                let tech = pyren3d_terrain::weather::m_tech_with_grip(
+                    Params::v1(),
+                    pyren3d_terrain::weather::MeteoParams::v1(),
+                    difficulty,
+                    physio.surface,
+                    grip,
+                );
+                physio.rt.mods = pyren3d_terrain::weather::physio_modifiers(
+                    pyren3d_terrain::physio::model::Modifiers::default(),
+                    weather.as_ref(),
+                );
+                self.weather.realiste = Some(super::app_weather::RealisteWeather {
+                    m_tech: tech,
+                    m_tech_dry: tech_dry,
+                    grip,
+                    drift_scale: physio.rt.mods.drift_scale,
+                });
                 let boost = keys.run;
                 let step = if physio.rt.paused {
                     free.speed = 0.0;

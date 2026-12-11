@@ -58,6 +58,8 @@ pub struct Edge {
     pub heights: Vec<f64>,
     /// `m_tech` of each piece (n values).
     pub tech: Vec<f64>,
+    /// Ground under each piece (n values): the US-30 grip rule needs it.
+    pub surface: Vec<Surface>,
     pub step_m: f64,
 }
 
@@ -323,9 +325,13 @@ impl Graph {
                         heights.push(h);
                     }
                     let mids: Vec<f64> = (0..n).map(|k| (k as f64 + 0.5) * step).collect();
-                    let tech = points_at(&piece, &mids)
+                    let surfaces: Vec<Surface> = points_at(&piece, &mids)
                         .iter()
-                        .map(|q| m_tech(params, Some(w.difficulty), surface(q[0], q[1])))
+                        .map(|q| surface(q[0], q[1]))
+                        .collect();
+                    let tech = surfaces
+                        .iter()
+                        .map(|&s| m_tech(params, Some(w.difficulty), s))
                         .collect();
                     graph.push_edge(Edge {
                         a,
@@ -336,6 +342,7 @@ impl Graph {
                         length_m: length,
                         heights,
                         tech,
+                        surface: surfaces,
                         step_m: step,
                     });
                 }
@@ -500,6 +507,7 @@ impl Graph {
             h.length_m = s;
             h.heights.truncate(k + 1);
             h.tech.truncate(k);
+            h.surface.truncate(k);
         }
         self.push_edge(Edge {
             a: node,
@@ -510,6 +518,7 @@ impl Graph {
             length_m: edge.length_m - s,
             heights: edge.heights[k..].to_vec(),
             tech: edge.tech[k..].to_vec(),
+            surface: edge.surface[k..].to_vec(),
             step_m: edge.step_m,
         });
         node

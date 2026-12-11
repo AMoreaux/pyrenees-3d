@@ -78,10 +78,14 @@ impl App {
             self.gpu.set_shadow_quality(lower);
         }
         if changed {
-            self.gpu.lighting = match trail_sun {
+            let base = match trail_sun {
                 Some(at) => lighting(SunMode::RealTime, at, lat, lon),
                 None => lighting(mode, now, lat, lon),
             };
+            // US-30: the weather dims and greys it; the hour stays master.
+            self.weather.base_light = Some(base);
+            self.gpu.lighting =
+                pyren3d_terrain::weather::apply_to_lighting(&base, &self.weather.render);
             let local = utc_to_madrid(now);
             let hour = mode.slider_hour(now);
             ui::paint(

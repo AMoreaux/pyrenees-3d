@@ -30,6 +30,11 @@ struct Frame {
     // Understory under the 3D trees (US-21): x strength, y tree range (m),
     // z its fade width.
     veg: vec4<f32>,
+    // Weather (US-30): x added to 1 in the fog density, y particle kind
+    // (0 none, 1 rain, 2 snow), z particle count, w particle fade.
+    weather: vec4<f32>,
+    // x, y wind toward east and north (m/s), z fall speed (m/s).
+    wind: vec4<f32>,
 }
 
 @group(0) @binding(0)
@@ -54,9 +59,10 @@ fn haze_color(dir: vec3<f32>) -> vec3<f32> {
     return mix(sky_gradient(dir), frame.disc.rgb, toward_sun);
 }
 
-// Height fog: σ0 = 4.5e-5 m⁻¹, scale height 1600 m, base 1500 m.
+// Height fog: σ0 = 4.5e-5 m⁻¹, scale height 1600 m, base 1500 m; denser
+// under cloud, rain, snow or fog (US-30, `frame.weather.x`, 0 when clear).
 fn fog_amount(world: vec3<f32>) -> f32 {
-    let sigma = 4.5e-5 * exp(-(world.y - 1500.0) / 1600.0);
+    let sigma = 4.5e-5 * exp(-(world.y - 1500.0) / 1600.0) * (1.0 + frame.weather.x);
     return clamp(1.0 - exp(-distance(world, frame.camera_pos.xyz) * sigma), 0.0, 0.92);
 }
 

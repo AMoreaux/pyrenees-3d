@@ -55,8 +55,9 @@ pub(super) struct DiscoverState {
     wanted: Option<String>,
     start_node: Option<usize>,
     routes: Vec<Route>,
-    /// Start, profile version and whether a profile was there.
-    routes_key: Option<(Start, u64, bool)>,
+    /// Start, profile version, whether a profile was there, and the
+    /// weather's grip signature (US-30; 0 when dry).
+    routes_key: Option<(Start, u64, bool, u64)>,
     source: TimeSource,
     filters: Filters,
     sort: SortKey,
@@ -469,10 +470,18 @@ impl App {
             return;
         }
         let profile = crate::profil::active_profile();
+        // US-30: the same grip as the Réaliste (wet rock and scree, fresh
+        // snow above the isotherm), per segment from its altitude.
+        let weather = self.weather.resolved.map(|r| r.values);
+        let grip_sig = pyren3d_terrain::weather::grip_signature(
+            pyren3d_terrain::weather::MeteoParams::v1(),
+            weather.as_ref(),
+        );
         let key = (
             self.discover.start.clone(),
             crate::profil::version(),
             profile.is_some(),
+            grip_sig,
         );
         if self.discover.routes_key.as_ref() == Some(&key) {
             return;
@@ -497,7 +506,10 @@ impl App {
         };
         d.start_node = node;
         d.routes = node
-            .map(|n| net.routes(n, engine.as_ref(), &Limits::default()))
+            .map(|n| {
+                let w = weather.as_ref().filter(|_| grip_sig != 0);
+                net.routes_with(n, engine.as_ref(), &Limits::default(), w)
+            })
             .unwrap_or_default();
         d.routes_key = Some(key);
         d.hover = None;

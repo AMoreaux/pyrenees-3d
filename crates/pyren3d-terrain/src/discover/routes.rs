@@ -10,8 +10,11 @@ use super::graph::{Graph, Leg};
 use super::places::PlaceKind;
 use crate::physio::estimate::{estimate, Segment};
 use crate::physio::model::{Engine, Modifiers};
+use crate::physio::params::Params;
 use crate::search::fold_name;
 use crate::trails::Difficulty;
+use crate::weather::openmeteo::CellValues;
+use crate::weather::{grip_at, m_tech_with_grip, Grip, MeteoParams};
 
 /// Shape of a route.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -177,6 +180,20 @@ pub struct Route {
 
 /// Segments of the legs, one per profile piece (≤ 25 m), for the estimate.
 pub fn route_segments(graph: &Graph, legs: &[Leg]) -> Vec<Segment> {
+    route_segments_with(graph, legs, None)
+}
+
+/// The same with the weather's grip (US-30) at each piece's altitude: wet
+/// rock and scree +0,05, fresh snow above the 0 °C isotherm counted as
+/// snow (`weather::m_tech_with_grip`, technicity table of
+/// `modele-physio.v1.json`). `None`, or a dry piece: the graph's `m_tech`,
+/// exactly as [`route_segments`].
+pub fn route_segments_with(
+    graph: &Graph,
+    legs: &[Leg],
+    weather: Option<&CellValues>,
+) -> Vec<Segment> {
+    let meteo = MeteoParams::v1();
     let mut out = Vec::new();
     for leg in legs {
         let e = &graph.edges[leg.edge];
@@ -188,11 +205,19 @@ pub fn route_segments(graph: &Graph, legs: &[Leg]) -> Vec<Segment> {
             } else {
                 (e.heights[k + 1], e.heights[k])
             };
+            let altitude_m = 0.5 * (h0 + h1);
+            let grip = weather.map_or(Grip::default(), |v| grip_at(meteo, v, altitude_m));
+            let m_tech = match e.surface.get(k) {
+                Some(&surface) if !grip.neutral() => {
+                    m_tech_with_grip(Params::v1(), meteo, Some(e.difficulty), surface, grip)
+                }
+                _ => e.tech[k],
+            };
             out.push(Segment {
                 length_m: e.step_m,
                 slope: (h1 - h0) / e.step_m,
-                altitude_m: 0.5 * (h0 + h1),
-                m_tech: e.tech[k],
+                altitude_m,
+                m_tech,
             });
         }
     }
@@ -405,8 +430,18 @@ pub fn generate(graph: &Graph, start: usize, dests: &[Destination], limits: &Lim
 
 /// Fills in the time of every route.
 pub fn estimate_all(graph: &Graph, routes: &mut [Route], engine: Option<&Engine>) {
+    estimate_all_with(graph, routes, engine, None);
+}
+
+/// The same under the weather's grip (US-30, [`route_segments_with`]).
+pub fn estimate_all_with(
+    graph: &Graph,
+    routes: &mut [Route],
+    engine: Option<&Engine>,
+    weather: Option<&CellValues>,
+) {
     for r in routes {
-        let segments = route_segments(graph, &r.legs);
+        let segments = route_segments_with(graph, &r.legs, weather);
         r.time = route_time(engine, &segments);
     }
 }
@@ -1070,5 +1105,149 @@ mod tests {
         );
         assert!(est > 4.0 * 3_600.0);
         assert!(gap > 0.05 && gap < 0.10, "gap {:.2} %", gap * 100.0);
+    }
+
+    /// The US-30 run of the Réaliste: like [`realiste_run_s`], with the
+    /// weather's modifiers (heat drift) at each segment's altitude.
+    fn realiste_run_weather_s(
+        engine: Engine,
+        segments: &[Segment],
+        weather: &crate::weather::openmeteo::CellValues,
+    ) -> f64 {
+        use crate::weather::{conditions_at, physio_modifiers, Source};
+        let mut rt = Realiste::new(engine);
+        let dt = 0.1;
+        let mut t = 0.0;
+        for s in segments {
+            let c = conditions_at(MeteoParams::v1(), weather, Source::Fallback, s.altitude_m);
+            rt.mods = physio_modifiers(Modifiers::default(), Some(&c));
+            let mut left = s.length_m;
+            while left > 1e-9 {
+                let at = Conditions {
+                    slope: s.slope,
+                    altitude_m: s.altitude_m,
+                    m_tech: s.m_tech,
+                    moving: true,
+                };
+                let (effort, _, _) = rt.effort(false);
+                let v = rt.speed(effort, at).max(1e-3);
+                let step_dt = if v * dt > left { left / v } else { dt };
+                rt.step(StepInput {
+                    at,
+                    boost: false,
+                    pos: [0.0; 3],
+                    moved_m: v * step_dt,
+                    dt: step_dt,
+                });
+                left -= v * step_dt;
+                t += step_dt;
+            }
+        }
+        t
+    }
+
+    /// The synthetic aller-retour of [`synthetic_route`], on bare rock.
+    fn rocky_route() -> (Graph, Vec<Leg>) {
+        let pts = vec![[0.0, 0.0], [0.0, 3_000.0], [2_000.0, 3_000.0]];
+        let input = [WayInput {
+            way: 0,
+            points: &pts,
+            difficulty: Difficulty::T3,
+        }];
+        let g = Graph::build(
+            &input,
+            |x, y| Some(1_600.0 + 0.12 * y.min(3_000.0) + 0.02 * x),
+            |_, _| Surface::Rock,
+            Params::v1(),
+        );
+        let mut legs = vec![Leg {
+            edge: 0,
+            forward: true,
+        }];
+        legs.extend(reversed(&legs));
+        (g, legs)
+    }
+
+    /// US-30: without weather, or under dry weather, the segments are
+    /// exactly the US-27 ones (same `m_tech`, bit for bit).
+    #[test]
+    fn dry_weather_leaves_the_segments_unchanged() {
+        use crate::weather::ScenarioId;
+        let (g, legs) = rocky_route();
+        let reference = route_segments(&g, &legs);
+        assert_eq!(route_segments_with(&g, &legs, None), reference);
+        for id in [
+            ScenarioId::BeauFroid,
+            ScenarioId::Chaud,
+            ScenarioId::VentFort,
+        ] {
+            let v = id.scenario().values;
+            assert_eq!(
+                route_segments_with(&g, &legs, Some(&v)),
+                reference,
+                "{id:?}"
+            );
+        }
+        let (g, legs) = synthetic_route();
+        let v = ScenarioId::Pluie.scenario().values;
+        // Pluie on a T3 path without rock or scree: unchanged too.
+        assert_eq!(
+            route_segments_with(&g, &legs, Some(&v)),
+            route_segments(&g, &legs)
+        );
+    }
+
+    /// US-30 grip in the US-27 estimate: wet rock is slower (+0,05 on
+    /// m_tech: 1,15 → 1,20), fresh snow slower still above the isotherm.
+    #[test]
+    fn wet_rock_and_fresh_snow_slow_the_estimate() {
+        use crate::weather::ScenarioId;
+        let engine = Engine::new(athlete());
+        let (g, legs) = rocky_route();
+        let dry = route_segments(&g, &legs);
+        let wet = route_segments_with(&g, &legs, Some(&ScenarioId::Pluie.scenario().values));
+        assert!(dry.iter().all(|s| (s.m_tech - 1.15).abs() < 1e-12));
+        assert!(wet.iter().all(|s| (s.m_tech - 1.20).abs() < 1e-12));
+        let t_dry = route_time(Some(&engine), &dry).seconds;
+        let t_wet = route_time(Some(&engine), &wet).seconds;
+        assert!(t_wet > t_dry * 1.02, "{t_dry:.0} s → {t_wet:.0} s");
+        // Neige: isotherm ≈ 1 900 m; the route runs 1 600 → 2 000 m: the
+        // high pieces count as snow (1,10 + 0,15), the low ones are wet.
+        let snow = route_segments_with(&g, &legs, Some(&ScenarioId::Neige.scenario().values));
+        assert!(snow.iter().all(|s| if s.altitude_m > 1_903.0 {
+            (s.m_tech - 1.25).abs() < 1e-12
+        } else if s.altitude_m < 1_901.0 {
+            (s.m_tech - 1.20).abs() < 1e-12
+        } else {
+            true
+        }));
+        assert!(route_time(Some(&engine), &snow).seconds > t_wet);
+    }
+
+    /// The US-27 rule « < 5 % » still holds under the same wet conditions,
+    /// on the same range of routes as without weather (≈ 1 h 10 and its
+    /// double), the Réaliste run getting the same grip and its heat drift.
+    #[test]
+    fn estimate_matches_the_realiste_within_5_percent_in_the_rain() {
+        use crate::weather::ScenarioId;
+        let engine = Engine::new(athlete());
+        let (g, legs) = rocky_route();
+        let v = ScenarioId::Pluie.scenario().values;
+        let segments = route_segments_with(&g, &legs, Some(&v));
+        let gap = |segs: &[Segment]| {
+            let est = route_time(Some(&engine), segs).seconds;
+            let run = realiste_run_weather_s(engine, segs, &v);
+            println!(
+                "Pluie, rock: estimate {:.1} min, Réaliste Z2 {:.1} min, gap {:+.2} %",
+                est / 60.0,
+                run / 60.0,
+                (run - est) / est * 100.0
+            );
+            (run - est) / est
+        };
+        assert!(gap(&segments[..20]).abs() < 0.005);
+        assert!(gap(&segments).abs() < 0.05);
+        let twice: Vec<Segment> = segments.iter().chain(&segments).copied().collect();
+        assert!(gap(&twice).abs() < 0.05);
     }
 }

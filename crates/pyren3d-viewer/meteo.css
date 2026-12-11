@@ -1,0 +1,135 @@
+/* « Météo » (US-30): the « Du jour / Scénario » block at the foot of
+   Habillage, and the Réaliste pill under the sun pill (MockJauges: top
+   right, values over the Open-Meteo credit). Same glass and type. */
+
+.hb-meteo {
+  margin: 10px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.hb-meteo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  margin: 7px 0 0;
+  padding: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.hb-meteo-grid .hb-opt {
+  height: 24px;
+  font-size: 11px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.hb-meteo-line,
+.hb-meteo-note,
+.hb-meteo-credit {
+  margin: 6px 0 0;
+  font: 500 10px/14px Inter, "Segoe UI", sans-serif;
+}
+
+.hb-meteo-line {
+  color: #f3f5f7;
+  font-size: 11px;
+}
+
+.hb-meteo-line:empty {
+  display: none;
+}
+
+.hb-meteo-note {
+  margin-top: 2px;
+  color: #8592a3;
+}
+
+.hb-meteo-note[data-warn="true"] {
+  color: #ffc46b;
+}
+
+.hb-meteo-credit {
+  margin-top: 2px;
+}
+
+.hb-meteo-credit a,
+#meteo-pill .mp-credit {
+  color: #8592a3;
+  text-decoration: none;
+}
+
+.hb-meteo-credit a:hover,
+#meteo-pill .mp-credit:hover {
+  text-decoration: underline;
+}
+
+#meteo-pill {
+  position: fixed;
+  /* Under the sun pill (top 24 px, 32 px high), right-aligned with it. */
+  top: 64px;
+  right: 72px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  max-width: 300px;
+  padding: 7px 12px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: rgba(12, 16, 22, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f3f5f7;
+  font: 500 12px/16px Inter, "Segoe UI", sans-serif;
+  transition: right 160ms ease;
+}
+
+#meteo-pill[hidden] {
+  display: none;
+}
+
+/* Out of the way of a card on the right, like the sun pill. */
+body:has(#fiche:not([hidden])) #meteo-pill,
+body:has(#track-card:not([hidden])) #meteo-pill,
+body:has(#trail-card:not([hidden])) #meteo-pill {
+  right: 440px;
+}
+
+body:has(#photo-card:not([hidden])) #meteo-pill {
+  right: 468px;
+}
+
+#meteo-pill .mp-line {
+  white-space: nowrap;
+}
+
+#meteo-pill .mp-note {
+  color: #ffc46b;
+  font-size: 11px;
+  line-height: 14px;
+}
+
+#meteo-pill .mp-stale {
+  color: #b7c0cc;
+}
+
+#meteo-pill .mp-credit {
+  font-size: 9px;
+  line-height: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #meteo-pill {
+    transition: none;
+  }
+}
+
+/* The credits block ignores the pointer; its Open-Meteo link does not. */
+#credit-meteo a {
+  color: inherit;
+  pointer-events: auto;
+}
