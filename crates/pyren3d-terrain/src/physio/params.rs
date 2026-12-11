@@ -164,6 +164,31 @@ pub struct Hydratation {
 }
 
 /// The whole file.
+/// US-31 « Vêtements »: the clothing defaults and the thermal-balance
+/// hypotheses (see `physio::thermique`). The ISO 11079 constants of the IREQ
+/// heat balance are published and live in the code.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Vetements {
+    /// Default clo per layer type key (hypothesis, ASHRAE values, to check
+    /// against ISO 9920).
+    pub clo_defaut: BTreeMap<String, f64>,
+    pub taille_hypothese_m: f64,
+    pub vent_hauteur_corps: f64,
+    pub v_ar_min_mps: f64,
+    pub v_ar_max_mps: f64,
+    pub marche_max_mps: f64,
+    pub domaine_t_max_c: f64,
+    pub mouillage_perte: f64,
+    pub mouillage_seuil_mm_h: f64,
+    pub souffle_recharge_froid: f64,
+    pub chaud_plancher_neutre_clo: f64,
+    pub g_v_pente_par_clo: f64,
+    pub g_v_max: f64,
+    pub maintien_s: f64,
+    pub changement_s: f64,
+    pub rappel_froid_s: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Params {
     pub name: String,
@@ -186,6 +211,8 @@ pub struct Params {
     pub recovery_s: f64,
     pub alimentation: Alimentation,
     pub hydratation: Hydratation,
+    /// US-31: clothing and thermal balance.
+    pub vetements: Vetements,
     /// Status and source of each group (published or hypothesis).
     pub notes: BTreeMap<String, String>,
 }
@@ -384,6 +411,53 @@ mod tests {
             assert!(notes[key].contains("Hypothèse"), "{key}");
         }
         assert!(notes["hydratation_bilan"].contains("hyponatrémie"));
+    }
+
+    /// US-31: the clothing parameters, each a named hypothesis with its
+    /// source.
+    #[test]
+    fn vetements_parameters_and_their_sources() {
+        let v = &Params::v1().vetements;
+        let clo = |k: &str| v.clo_defaut[k];
+        assert_eq!(
+            [
+                clo("maillot_court"),
+                clo("maillot_long"),
+                clo("short"),
+                clo("collant"),
+                clo("pantalon"),
+                clo("polaire"),
+                clo("veste"),
+                clo("veste_isolante"),
+            ],
+            [0.08, 0.20, 0.06, 0.15, 0.15, 0.25, 0.36, 0.44]
+        );
+        assert_eq!(v.souffle_recharge_froid, 0.30, "page US-31: 30 % slower");
+        assert_eq!(v.changement_s, 30.0, "page US-31: 30 s");
+        assert_eq!(v.domaine_t_max_c, 10.0, "ISO 11079 domain");
+        assert_eq!(v.taille_hypothese_m, 1.75);
+        assert_eq!(v.vent_hauteur_corps, 0.67);
+        assert_eq!((v.v_ar_min_mps, v.v_ar_max_mps), (0.4, 10.0));
+        assert_eq!(v.mouillage_perte, 0.5);
+        assert_eq!((v.g_v_pente_par_clo, v.g_v_max), (0.5, 1.5));
+        assert_eq!((v.maintien_s, v.rappel_froid_s), (30.0, 600.0));
+        let notes = &Params::v1().notes;
+        assert!(notes["vetements_clo"].contains("ASHRAE"));
+        assert!(notes["vetements_clo"].contains("à vérifier contre l'ISO 9920"));
+        assert!(notes["vetements_ireq"].contains("ISO 11079"));
+        assert!(notes["vetements_surface"].contains("Du Bois"));
+        for key in [
+            "vetements_clo",
+            "vetements_somme",
+            "vetements_surface",
+            "vetements_vent",
+            "vetements_mouillage",
+            "vetements_etat",
+            "vetements_effets",
+            "vetements_changement",
+        ] {
+            assert!(notes[key].contains("Hypothèse"), "{key}");
+        }
     }
 
     #[test]

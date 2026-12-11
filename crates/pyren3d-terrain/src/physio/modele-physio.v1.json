@@ -84,6 +84,33 @@
     "visible_m": 500.0,
     "remplir_m": 15.0
   },
+  "vetements": {
+    "clo_defaut": {
+      "maillot_court": 0.08,
+      "maillot_long": 0.20,
+      "short": 0.06,
+      "collant": 0.15,
+      "pantalon": 0.15,
+      "polaire": 0.25,
+      "veste": 0.36,
+      "veste_isolante": 0.44
+    },
+    "taille_hypothese_m": 1.75,
+    "vent_hauteur_corps": 0.67,
+    "v_ar_min_mps": 0.4,
+    "v_ar_max_mps": 10.0,
+    "marche_max_mps": 1.2,
+    "domaine_t_max_c": 10.0,
+    "mouillage_perte": 0.5,
+    "mouillage_seuil_mm_h": 0.1,
+    "souffle_recharge_froid": 0.30,
+    "chaud_plancher_neutre_clo": 0.2,
+    "g_v_pente_par_clo": 0.5,
+    "g_v_max": 1.5,
+    "maintien_s": 30.0,
+    "changement_s": 30.0,
+    "rappel_froid_s": 600.0
+  },
   "notes": {
     "minetti": "Publiée : Minetti et al. 2002 (J Appl Physiol), polynômes d'ordre 5 recopiés tels quels, C en J·kg⁻¹·m⁻¹, i pente en fraction. Cr(0) = 3,6 contre 3,40 mesuré : écart documenté, le polynôme est gardé partout pour la continuité.",
     "minetti_out_of_domain": "Hypothèse designer : au-dessus de +0,45, extrapolation linéaire (tangente au bord) ; au-dessous de −0,45, C(−0,45). HUD : « Pente hors domaine du modèle ».",
@@ -119,6 +146,15 @@
     "hydratation_plafond": "Publiée (seuil) : une déshydratation au-delà de 2 % de la masse dégrade la performance aérobie, surtout à la chaleur (Sawka et al. 2007 ; Cheuvront et Kenefick 2014). Hypothèse designer, sans prétention de mesure : au-delà de −2 %, plafond d'intensité réduit de 3 % de VO2R par point supplémentaire (linéaire) ; avant −2 %, aucun effet.",
     "hydratation_gorgee": "Hypothèse de jeu : un clic sur « Boire » = une gorgée de 150 ml (`gorgee_ml`), prise dans le premier contenant non vide.",
     "hydratation_remplissage": "Hypothèse de jeu (page, tableau US-32) : « Remplir » remplit tous les contenants et immobilise 20 s par contenant à remplir (`remplissage_s_par_contenant`).",
-    "hydratation_points": "Hypothèse designer : points d'eau visibles en Réaliste à moins de 500 m du coureur (`visible_m`), action Remplir à 15 m (`remplir_m`), même distance pour le filtre « Point d'eau sur le parcours » de Découvrir. Sources OSM natural=spring, amenity=drinking_water, refuges US-20 avec drinking_water=yes ; une source sans ce tag porte « potabilité non garantie »."
+    "hydratation_points": "Hypothèse designer : points d'eau visibles en Réaliste à moins de 500 m du coureur (`visible_m`), action Remplir à 15 m (`remplir_m`), même distance pour le filtre « Point d'eau sur le parcours » de Découvrir. Sources OSM natural=spring, amenity=drinking_water, refuges US-20 avec drinking_water=yes ; une source sans ce tag porte « potabilité non garantie ».",
+    "vetements_clo": "Hypothèse designer, à vérifier contre l'ISO 9920 (texte non consulté) : clo par défaut de chaque type de couche, repris des valeurs de vêtements individuels publiées par l'ASHRAE (ANSI/ASHRAE 55, tableau d'isolation des vêtements, et ASHRAE Handbook Fundamentals, chap. 9, d'après McCullough et Jones) : maillot manches courtes = T-shirt 0,08 ; maillot manches longues = haut de sous-vêtement long 0,20 ; short = short court 0,06 ; collant = bas de sous-vêtement long 0,15 ; pantalon = pantalon droit fin 0,15 ; polaire = pull fin manches longues 0,25 ; veste coupe-vent ou imperméable = veste fine 0,36 ; veste isolante = veste épaisse 0,44. « Autre » n'a pas de défaut. L'utilisateur peut saisir son clo ; l'interface dit « clo indicatif · à confirmer (ISO 9920) ».",
+    "vetements_somme": "Hypothèse designer : isolation de base de la tenue = somme simple des clo des couches portées (I_cl = Σ I_clu, règle de sommation de l'ASHRAE Handbook Fundamentals) ; la régression de l'ISO 9920 (0,835 Σ + 0,161) n'est pas utilisée faute d'accès au texte. Sans aucune couche saisie, le bilan thermique est inactif (comportement de l'US-29 à l'identique).",
+    "vetements_surface": "Publiée : surface corporelle de Du Bois et Du Bois 1916, A = 0,202 × m^0,425 × h^0,725. Hypothèse designer : le profil ne porte pas de taille, h = 1,75 m (`taille_hypothese_m`).",
+    "vetements_vent": "Hypothèse designer : vent à hauteur du corps = vent à 10 m × 2/3 (`vent_hauteur_corps`, facteur de l'indice de refroidissement éolien JAG/TI 2001) ; vitesse relative de l'air v_ar = √(v_vent² + v_coureur²) (direction du vent moyenne), bornée à [0,4 ; 10] m/s ; vitesse de marche de l'ISO bornée à 1,2 m/s. Corrections de l'isolation résultante (vent et mouvement) : programme PHS de l'ISO 7933:2004 (Malchaire et al. 2001), à vérifier.",
+    "vetements_ireq": "Publiée (cadre) : IREQ minimal et neutre de l'ISO 11079:2007 (programme de Holmér, Lund), domaine t_a ≤ +10 °C (`domaine_t_max_c`). Équations reprises du programme publié, à vérifier contre le texte de la norme. Hors domaine : la plage est affichée « hors domaine IREQ (> 10 °C) », l'état Froid est impossible et l'état Chaud suit la même règle (IREQ neutre extrapolé, plancher ci-dessous).",
+    "vetements_mouillage": "Hypothèse designer : sous la pluie ou la neige (au moins 0,1 mm/h, `mouillage_seuil_mm_h`), chaque couche portée non imperméable perd 50 % de son clo (`mouillage_perte`), sauf si une couche imperméable est portée (supposée par-dessus, elle protège celles du dessous). Pas d'accumulation ni de séchage ; le mouillage par la sueur est hors périmètre.",
+    "vetements_etat": "Hypothèse designer : Froid si l'isolation effective est sous l'IREQ minimal ; Chaud si elle dépasse max(IREQ neutre, 0,2 clo) (`chaud_plancher_neutre_clo`, une tenue de course légère ne compte jamais comme trop chaude) ; Confort entre les deux. Un changement d'état doit durer 30 s (`maintien_s`) pour être retenu (pas de clignotement). « Vous avez froid » à l'entrée dans l'état Froid, rappelé toutes les 10 min (`rappel_froid_s`).",
+    "vetements_effets": "Hypothèse de la page US-31 (volontairement douce) : en Froid, FC et plafond inchangés, le Souffle se recharge 30 % moins vite (`souffle_recharge_froid`). En Chaud, g_V = 1 + 0,5 × excès (clo) au-dessus de max(IREQ neutre, plancher), plafonné à 1,5 (`g_v_pente_par_clo`, `g_v_max`) ; g_V = 1 en Confort et en Froid. La dérive plus forte passe par le bilan hydrique de l'US-29, sans second chemin.",
+    "vetements_changement": "Hypothèse de la page US-31 : mettre ou retirer une couche en course immobilise 30 s (`changement_s`), une seule à la fois, impossible en pause. Masse portée : toutes les couches, portées ou dans le sac, comptent dans la masse transportée (coût de Minetti par kg de masse corporelle + charge, approximation)."
   }
 }

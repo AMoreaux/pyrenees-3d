@@ -34,10 +34,21 @@
 //! `drift_scale`). Empty Sac and no hydration: exactly `mods`, the US-26
 //! step bit for bit. « Remplir » stands the runner still
 //! ([`Realiste::speed`] is 0 until the refill time has passed).
+//!
+//! **US-31 « Vêtements ».** [`Realiste::thermal`] (`None` in the US-26 tests,
+//! always set in the app) carries the run's layers and the thermal balance
+//! ([`super::thermique`]). `mods_now` adds every layer's mass (worn or
+//! packed) to `carried_kg` and, in « Froid », `souffle_refill_scale = 0,70`
+//! (HR and cap unchanged); each step ticks the balance at the step's
+//! metabolic power and speed, then hands its `g_V` to the sweat before the
+//! hydration tick (« Chaud » → more sweat → the US-29 drift). « Mettre /
+//! Retirer » ([`Realiste::toggle_layer`]) stands the runner 30 s, like
+//! « Remplir ». No layer: the US-29 step bit for bit.
 
 use super::hydratation::{combined_drift_scale, Hydration, HydrationBilan};
 use super::model::{drift, Conditions, Effort, Engine, Modifiers, PhysioState, Readout};
 use super::sac::Fuel;
+use super::thermique::{Thermal, ThermalBilan};
 use crate::track::ELEVATION_THRESHOLD_M;
 
 /// Zone at entry.
@@ -313,6 +324,7 @@ impl Session {
             carb_intake_g: None,
             water_l: None,
             hydration: None,
+            thermal: None,
             crumbs: self.crumbs,
         })
     }
@@ -339,6 +351,9 @@ pub struct Bilan {
     pub water_l: Option<f64>,
     /// US-29: sweat loss, balance (end and worst), refills.
     pub hydration: Option<HydrationBilan>,
+    /// US-31: time in Froid / Confort / Chaud, layer changes (`None`
+    /// without clothing or weather).
+    pub thermal: Option<ThermalBilan>,
     pub crumbs: Vec<Crumb>,
 }
 
@@ -382,6 +397,9 @@ pub struct Realiste {
     /// US-29: sweat, water carried, fluid balance (`None`: no hydration,
     /// the US-26 / 28 behaviour).
     pub hydration: Option<Hydration>,
+    /// US-31: the run's layers and thermal balance (`None`: no clothing
+    /// model, the US-29 behaviour).
+    pub thermal: Option<Thermal>,
 }
 
 impl Realiste {
@@ -396,6 +414,7 @@ impl Realiste {
             paused: false,
             fuel: Fuel::default(),
             hydration: None,
+            thermal: None,
         }
     }
 
@@ -404,8 +423,9 @@ impl Realiste {
     /// and the fluid drift factor. Neutral inputs give `mods` unchanged.
     pub fn mods_now(&self) -> Modifiers {
         let mut m = self.mods;
-        let carried_g =
-            self.fuel.carried_g() + self.hydration.as_ref().map_or(0.0, Hydration::carried_g);
+        let carried_g = self.fuel.carried_g()
+            + self.hydration.as_ref().map_or(0.0, Hydration::carried_g)
+            + self.thermal.as_ref().map_or(0.0, Thermal::carried_g);
         if carried_g > 0.0 {
             m.carried_kg += carried_g / 1_000.0;
         }
@@ -415,6 +435,14 @@ impl Realiste {
                 m.drift_scale,
                 h.fluid_factor(&self.engine.params.hydratation),
             );
+        }
+        // US-31: the Souffle recharges 30 % slower in « Froid ».
+        if let Some(k) = self
+            .thermal
+            .as_ref()
+            .and_then(|t| t.souffle_refill_scale(&self.engine.params.vetements))
+        {
+            m.souffle_refill_scale = Some(k);
         }
         m
     }
@@ -431,10 +459,20 @@ impl Realiste {
         self.hydration.as_ref().is_some_and(Hydration::refilling)
     }
 
+    /// US-31: a layer change under way (the runner stands).
+    pub fn changing_layer(&self) -> bool {
+        self.thermal.as_ref().is_some_and(Thermal::changing)
+    }
+
+    /// The runner stands for « Remplir » or a layer change.
+    pub fn standing_still(&self) -> bool {
+        self.refilling() || self.changing_layer()
+    }
+
     /// Speed of the model for a slope (the movement probe of the frame);
-    /// 0 while refilling.
+    /// 0 while refilling or changing a layer.
     pub fn speed(&self, effort: Effort, at: Conditions) -> f64 {
-        if self.refilling() {
+        if self.standing_still() {
             return 0.0;
         }
         self.engine
@@ -468,6 +506,23 @@ impl Realiste {
             .refill(h)
     }
 
+    /// US-31 « Mettre / Retirer » (a Sac button): layer `i` worn or not,
+    /// the runner stands 30 s. Not in pause, one change at a time, not
+    /// while refilling. Returns the standing time, s.
+    pub fn toggle_layer(&mut self, i: usize) -> Result<f64, &'static str> {
+        if self.paused {
+            return Err(super::hydratation::ERR_PAUSED);
+        }
+        if self.refilling() {
+            return Err(super::thermique::ERR_BUSY);
+        }
+        let v = &self.engine.params.vetements;
+        self.thermal
+            .as_mut()
+            .ok_or(super::thermique::ERR_NO_LAYER)?
+            .toggle(v, i)
+    }
+
     /// One frame. Paused: the instant only, nothing advances.
     pub fn step(&mut self, input: StepInput) -> Frame {
         let (effort, zone, boost_active) = self.effort(input.boost);
@@ -488,16 +543,25 @@ impl Realiste {
         // the use of the moment by the engine, so the glycogen never rises).
         self.mods.carb_intake_g_per_h = self.fuel.tick(&self.engine.params.alimentation, input.dt);
         let mut at = input.at;
-        if self.refilling() {
+        if self.standing_still() {
             at.moving = false;
         }
         let mods = self.mods_now();
         let readout = self
             .engine
             .step(&mut self.state, effort, at, &mods, input.dt);
+        // US-31: the thermal balance at the step's metabolic power and
+        // speed; its g_V reaches the sweat of the same step.
+        let vp = &self.engine.params.vetements;
+        let mut g_v = 1.0;
+        if let Some(t) = self.thermal.as_mut() {
+            t.tick(vp, readout.power_w, readout.speed_mps, input.dt);
+            g_v = t.g_v(vp);
+        }
         // US-29: sweat at the intensity of the step (pauses excluded).
         let hp = &self.engine.params.hydratation;
         if let Some(h) = self.hydration.as_mut() {
+            h.g_v_clothing = g_v;
             h.tick(hp, readout.vo2r, input.dt);
         }
         self.session.record(
@@ -536,7 +600,13 @@ impl Realiste {
         if let Some(h) = self.hydration.as_mut() {
             h.reset();
         }
+        // US-31: the thermal figures, then layers back to their start.
+        let thermal = self.thermal.as_ref().and_then(Thermal::bilan);
+        if let Some(t) = self.thermal.as_mut() {
+            t.reset();
+        }
         session.finish().map(|mut b| {
+            b.thermal = thermal;
             if packed || eaten > 0.0 {
                 b.carb_intake_g = Some(eaten);
             }
@@ -1126,5 +1196,250 @@ mod tests {
         }
         let per = start.elapsed().as_secs_f64() / f64::from(n);
         assert!(per < 1e-4, "{per} s per step");
+    }
+
+    // --- US-31 -------------------------------------------------------------
+
+    use super::super::thermique::tests::{maillot, polaire, veste};
+    use super::super::thermique::{Couche, ThermalState, ThermalWeather};
+
+    fn dressed(r: &mut Realiste, layers: &[Couche], w: Option<ThermalWeather>) {
+        let mut t = Thermal::new(1.85);
+        t.load(&r.engine.params.vetements, layers);
+        t.weather = w;
+        r.thermal = Some(t);
+    }
+
+    fn weather(t_c: f64, precip: f64) -> Option<ThermalWeather> {
+        Some(ThermalWeather {
+            t_c,
+            rh_pct: 70.0,
+            wind_mps: 6.0,
+            precip_mm_h: precip,
+        })
+    }
+
+    /// No layer (or no weather): the US-29 step bit for bit.
+    #[test]
+    fn empty_clothing_is_bit_for_bit() {
+        let mut a = Realiste::new(Engine::new(athlete()));
+        let mut b = Realiste::new(Engine::new(athlete()));
+        hydrated(&mut a);
+        hydrated(&mut b);
+        dressed(&mut a, &[], weather(-15.0, 3.0));
+        let mut c = Realiste::new(Engine::new(athlete()));
+        hydrated(&mut c);
+        dressed(&mut c, &[maillot()], None);
+        assert_eq!(a.mods_now(), b.mods_now());
+        for k in 0..3_600 {
+            let moving = k % 600 < 500;
+            let fa = a.step(input(moving, false, 1.0));
+            let fb = b.step(input(moving, false, 1.0));
+            assert_eq!(fa, fb, "{k}");
+            // No weather: only the layer's mass differs.
+            c.step(input(moving, false, 1.0));
+        }
+        assert_eq!(a.state, b.state);
+        assert_eq!(a.hydration, b.hydration);
+        assert_eq!(c.mods_now().souffle_refill_scale, None);
+        assert_eq!(c.hydration.as_ref().unwrap().factors.g_v, 1.0);
+        assert!(a.finish().unwrap().thermal.is_none());
+        assert!(c.finish().unwrap().thermal.is_none());
+    }
+
+    #[test]
+    fn layers_join_the_carried_mass_worn_or_packed() {
+        let mut r = Realiste::new(Engine::new(athlete()));
+        hydrated(&mut r);
+        dressed(&mut r, &[veste(), maillot()], None);
+        assert!((r.mods_now().carried_kg - 0.48).abs() < 1e-12);
+        let flat_at = flat(true);
+        let free = {
+            let mut f = Realiste::new(Engine::new(athlete()));
+            hydrated(&mut f);
+            f.speed(f.effort(false).0, flat_at)
+        };
+        assert!(
+            r.speed(r.effort(false).0, flat_at) < free,
+            "heavier, slower"
+        );
+    }
+
+    /// Froid: the Souffle recharges at 0,70 ×, HR and cap unchanged.
+    #[test]
+    fn cold_slows_the_souffle_only() {
+        let mut cold = Realiste::new(Engine::new(athlete()));
+        let mut ok = Realiste::new(Engine::new(athlete()));
+        dressed(
+            &mut cold,
+            &[Couche {
+                portee_au_depart: true,
+                ..maillot()
+            }],
+            weather(-15.0, 0.0),
+        );
+        // Same mass, warm enough: no cold.
+        dressed(
+            &mut ok,
+            &[Couche {
+                portee_au_depart: true,
+                ..maillot()
+            }],
+            weather(25.0, 0.0),
+        );
+        // Standing still: the metabolism falls, the cold settles (30 s).
+        z2_run(&mut cold, 120, false);
+        z2_run(&mut ok, 120, false);
+        assert_eq!(cold.thermal.as_ref().unwrap().state(), ThermalState::Froid);
+        assert_ne!(ok.thermal.as_ref().unwrap().state(), ThermalState::Froid);
+        assert_eq!(cold.mods_now().souffle_refill_scale, Some(0.7));
+        assert_eq!(ok.mods_now().souffle_refill_scale, None);
+        // Empty the Souffle in both, then compare the recharge.
+        for r in [&mut cold, &mut ok] {
+            r.state.souffle = 0.2;
+            r.state.souffle_empty = false;
+        }
+        z2_run(&mut cold, 30, false);
+        z2_run(&mut ok, 30, false);
+        let refill = |r: &Realiste| r.state.souffle - 0.2;
+        assert!((refill(&cold) / refill(&ok) - 0.7).abs() < 1e-9);
+        // HR and cap: the same instant in both.
+        let at = flat(true);
+        let (e1, _, _) = cold.effort(false);
+        let (e2, _, _) = ok.effort(false);
+        assert_eq!(e1, e2);
+        let r1 = cold.engine.instant(&cold.state, e1, at, &cold.mods_now());
+        let r2 = ok.engine.instant(&cold.state, e2, at, &ok.mods_now());
+        assert_eq!((r1.hr, r1.vo2r, r1.limit), (r2.hr, r2.vo2r, r2.limit));
+    }
+
+    /// Chaud: g_V > 1 feeds the sweat, the deficit and the drift; g_V = 1
+    /// in Confort.
+    #[test]
+    fn heat_raises_g_v_sweat_and_drift() {
+        let heavy = [
+            Couche {
+                portee_au_depart: true,
+                ..veste()
+            },
+            Couche {
+                portee_au_depart: true,
+                ..polaire()
+            },
+            maillot(),
+        ];
+        let mut hot = Realiste::new(Engine::new(athlete()));
+        let mut light = Realiste::new(Engine::new(athlete()));
+        for (r, layers) in [(&mut hot, &heavy[..]), (&mut light, &[maillot()][..])] {
+            hydrated(r);
+            dressed(r, layers, weather(8.0, 0.0));
+            r.control.set(4);
+        }
+        z2_run(&mut hot, 1_800, true);
+        z2_run(&mut light, 1_800, true);
+        assert_eq!(hot.thermal.as_ref().unwrap().state(), ThermalState::Chaud);
+        let gv = hot.hydration.as_ref().unwrap().factors.g_v;
+        assert!(gv > 1.0 && gv <= 1.5, "{gv}");
+        assert_ne!(light.thermal.as_ref().unwrap().state(), ThermalState::Chaud);
+        assert_eq!(light.hydration.as_ref().unwrap().factors.g_v, 1.0);
+        let (lh, ll) = (
+            hot.hydration.as_ref().unwrap().lost_l,
+            light.hydration.as_ref().unwrap().lost_l,
+        );
+        assert!(lh > ll, "more sweat");
+        // The same water drunk by both: a lower replaced share, a larger
+        // deficit and a stronger drift for the over-dressed runner.
+        for r in [&mut hot, &mut light] {
+            r.hydration.as_mut().unwrap().drunk_l = 0.3;
+        }
+        assert!(
+            hot.hydration.as_ref().unwrap().deficit() > light.hydration.as_ref().unwrap().deficit()
+        );
+        assert!(
+            hot.mods_now().drift_scale.unwrap_or(1.0) > light.mods_now().drift_scale.unwrap_or(1.0),
+            "stronger drift through the water balance"
+        );
+    }
+
+    /// Wetting under rain: a waterproof layer protects (state-level check).
+    #[test]
+    fn rain_wets_unless_a_waterproof_layer_is_worn() {
+        let fleece = Couche {
+            portee_au_depart: true,
+            ..polaire()
+        };
+        let mut wet = Realiste::new(Engine::new(athlete()));
+        let mut shell = Realiste::new(Engine::new(athlete()));
+        dressed(&mut wet, std::slice::from_ref(&fleece), weather(3.0, 2.0));
+        dressed(
+            &mut shell,
+            &[
+                fleece,
+                Couche {
+                    portee_au_depart: true,
+                    ..veste()
+                },
+            ],
+            weather(3.0, 2.0),
+        );
+        z2_run(&mut wet, 5, true);
+        z2_run(&mut shell, 5, true);
+        assert!(wet.thermal.as_ref().unwrap().last.unwrap().wetted);
+        assert!(!shell.thermal.as_ref().unwrap().last.unwrap().wetted);
+    }
+
+    /// « Mettre / Retirer »: 30 s standing, not in pause, one at a time;
+    /// the bilan counts the changes and the time per state.
+    #[test]
+    fn layer_change_stands_30_s_and_reaches_the_bilan() {
+        let mut r = Realiste::new(Engine::new(athlete()));
+        hydrated(&mut r);
+        dressed(&mut r, &[veste(), maillot()], weather(0.0, 0.0));
+        z2_run(&mut r, 60, true);
+        r.toggle_pause();
+        assert_eq!(
+            r.toggle_layer(0),
+            Err(super::super::hydratation::ERR_PAUSED)
+        );
+        r.toggle_pause();
+        assert_eq!(r.toggle_layer(0), Ok(30.0));
+        assert_eq!(
+            r.toggle_layer(1),
+            Err(super::super::thermique::ERR_CHANGING)
+        );
+        let at = flat(true);
+        assert_eq!(r.speed(r.effort(false).0, at), 0.0);
+        let d0 = r.session.distance_m;
+        for _ in 0..29 {
+            let f = r.step(input(true, false, 1.0));
+            assert_eq!(f.readout.speed_mps, 0.0);
+        }
+        assert!(r.changing_layer());
+        r.step(input(true, false, 1.0));
+        assert!(!r.changing_layer());
+        assert!(r.speed(r.effort(false).0, at) > 0.0);
+        assert_eq!(r.session.distance_m, d0);
+        assert!(r.thermal.as_ref().unwrap().layers[0].worn);
+        // Not during a refill either.
+        let mut busy = Realiste::new(Engine::new(athlete()));
+        hydrated(&mut busy);
+        busy.hydration.as_mut().unwrap().refill_left_s = 10.0;
+        dressed(&mut busy, &[veste()], weather(0.0, 0.0));
+        assert_eq!(busy.toggle_layer(0), Err(super::super::thermique::ERR_BUSY));
+        let mut bare = Realiste::new(Engine::new(athlete()));
+        assert_eq!(
+            bare.toggle_layer(0),
+            Err(super::super::thermique::ERR_NO_LAYER)
+        );
+        // The bilan.
+        let b = r.finish().unwrap();
+        let t = b.thermal.unwrap();
+        assert_eq!(t.changes, 1);
+        assert!((t.froid_s + t.confort_s + t.chaud_s - 90.0).abs() < 1e-9);
+        let html = super::super::realiste_ui::bilan_markup(&b, "Sortie terminée", &[]);
+        assert!(html.contains("Thermique") && html.contains("changements de couche\u{a0}: 1"));
+        // The next session: layers back to their start.
+        assert!(!r.thermal.as_ref().unwrap().layers[0].worn);
+        assert_eq!(r.thermal.as_ref().unwrap().changes, 0);
     }
 }

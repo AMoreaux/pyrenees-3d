@@ -22,7 +22,12 @@
 //!   fluid balance, drift factor, Boire / Remplir;
 //! * [`points_eau`]: US-29, the water-point extract, distances, the
 //!   Découvrir filter;
-//! * [`hydratation_ui`]: US-29, the Eau column, HUD, pills, bilan rows.
+//! * [`hydratation_ui`]: US-29, the Eau column, HUD, pills, bilan rows;
+//! * [`thermique`]: US-31, clothing layers, IREQ (ISO 11079), effective
+//!   insulation, thermal state, `g_V`, the Souffle in the cold, « Mettre /
+//!   Retirer »;
+//! * [`thermique_ui`]: US-31, the Vêtements column, the isolation bar, the
+//!   HUD, « Vous avez froid », bilan rows.
 //!
 //! Nothing here is ever broadcast by the multiplayer (US-24).
 
@@ -39,4 +44,6 @@ pub mod sac;
 pub mod sac_ui;
 pub mod session;
 pub mod storage;
+pub mod thermique;
+pub mod thermique_ui;
 pub mod ui;

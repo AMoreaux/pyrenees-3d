@@ -332,6 +332,11 @@ pub struct Modifiers {
     pub wind_mps: Option<f64>,
     /// US-29 / US-30: multiplies the drift term (none = × 1).
     pub drift_scale: Option<f64>,
+    /// US-31: multiplies the Souffle's recharge rate (none = × 1). Set to
+    /// `1 − souffle_recharge_froid` (0,70) in the thermal state « Froid »
+    /// by [`super::session::Realiste::mods_now`]; HR and the intensity cap
+    /// are untouched (page US-31).
+    pub souffle_refill_scale: Option<f64>,
 }
 
 /// Where the runner is, this frame.
@@ -610,7 +615,11 @@ impl Engine {
             let excess = (r.vo2r - s.drain_above_vo2r) / (1.0 - s.drain_above_vo2r);
             state.souffle -= excess * dt / souffle_duration_s(p, at.altitude_m);
         } else {
-            state.souffle += dt / s.refill_s;
+            match mods.souffle_refill_scale {
+                None => state.souffle += dt / s.refill_s,
+                // US-31 « Vous avez froid »: recharging slower.
+                Some(k) => state.souffle += dt / s.refill_s * k.max(0.0),
+            }
         }
         state.souffle = state.souffle.clamp(0.0, 1.0);
         if state.souffle <= 0.0 {

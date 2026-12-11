@@ -43,7 +43,8 @@ pub fn apparent_temperature(t_c: f64, rh_pct: f64, wind_mps: f64) -> f64 {
 
 /// Multiplier of the US-25 drift (hypothesis): exactly 1 up to the neutral
 /// apparent temperature, then linear to the reference anchor, capped.
-/// Cold leaves it at 1 (US-31 hook).
+/// Cold leaves it at 1 (US-31 handles the cold through the clothing
+/// balance, `physio::thermique`).
 pub fn heat_drift_scale(p: &MeteoParams, apparent_c: f64) -> f64 {
     let t = &p.thermo;
     if apparent_c.is_nan() || apparent_c <= t.neutral_max_apparent_c {

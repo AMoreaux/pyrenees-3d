@@ -20,6 +20,14 @@
 //! O toggles it from `app.rs`. Food items are not health data: no consent.
 //! Nothing here is broadcast (US-24).
 //!
+//! US-31 adds the Vêtements column (layers, the worn switch, « Mettre /
+//! Retirer » in the Réaliste, 30 s standing), the isolation bar, the hooks
+//! `pyren3dSacSet({ vetements })` and `pyren3dSacLayer(index)`; an account
+//! whose table has no `vetements` column yet (migration
+//! `20261211220000_vetements.sql`) keeps the layers on this device, with one
+//! discreet message (no retry loop). Clothing never changes the outfit
+//! colour and is never broadcast (PO 6.11).
+//!
 //! DEV ONLY: `?sac=dev-compte` (or `?profil=dev-compte`) emulates a signed-in
 //! account whose row lives in memory in `sac.js`; `?sac=dev-sans-table`
 //! emulates an account whose table is missing. Off by default.
@@ -39,12 +47,20 @@ use pyren3d_terrain::physio::sac::{
     StockItem, LOCAL_KEY,
 };
 use pyren3d_terrain::physio::sac_ui::{
-    dynamic_texts, panel_markup_with, planned, Banner, DurationView, FormView, PanelView, RunView,
+    dynamic_texts, panel_markup_full, planned, Banner, DurationView, FormView, PanelView, RunView,
     StartFrom,
+};
+use pyren3d_terrain::physio::thermique::{
+    Balance, Couche, CoucheDraft, CoucheField, RunLayer, ThermalState, TypeCouche, TYPE_SELECT_ID,
+};
+use pyren3d_terrain::physio::thermique_ui::{
+    clothing_dynamic_texts, BarView, ClothingPanel, ClothingRunView, CoucheFormView,
 };
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
-use web_sys::{Element, Event, HtmlElement, HtmlInputElement, KeyboardEvent, MouseEvent};
+use web_sys::{
+    Element, Event, HtmlElement, HtmlInputElement, HtmlSelectElement, KeyboardEvent, MouseEvent,
+};
 
 use crate::backend::{parsed, BackendResult};
 
@@ -71,6 +87,25 @@ pub enum SacAction {
     Drink,
     /// US-29 « Remplir » (within 15 m of a water point).
     Refill,
+    /// US-31 « Mettre / Retirer » layer `i` of the run (30 s standing).
+    Layer(usize),
+}
+
+/// US-31: the run's layers and thermal balance seen from the Sac.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClothingSnap {
+    pub layers: Vec<RunLayer>,
+    pub paused: bool,
+    pub change_left_s: f64,
+    pub refilling: bool,
+    pub state: ThermalState,
+    pub active: bool,
+    pub g_v: f64,
+    pub last: Option<Balance>,
+    pub changes: u32,
+    pub froid_s: f64,
+    pub confort_s: f64,
+    pub chaud_s: f64,
 }
 
 /// US-29: the run's water seen from the Sac (copied each frame of the
@@ -143,6 +178,11 @@ pub struct Ctx {
     pub sweat_line: String,
     pub route_water: Option<RouteWater>,
     pub water_pill: Option<String>,
+    /// US-31: the run's layers, the isolation bar, « Vous avez froid »
+    /// shown.
+    pub clothing: Option<ClothingSnap>,
+    pub bar: BarView,
+    pub cold_shown: u32,
 }
 
 impl Default for Ctx {
@@ -164,6 +204,9 @@ impl Default for Ctx {
             sweat_line: String::new(),
             route_water: None,
             water_pill: None,
+            clothing: None,
+            bar: BarView::Loading,
+            cold_shown: 0,
         }
     }
 }
@@ -201,6 +244,11 @@ struct State {
     werrors: Vec<(ContenantField, &'static str)>,
     /// The account's table has no `contenants` column yet.
     water_column_missing: bool,
+    /// US-31: the layer form `(editing, draft)` and its errors.
+    vform: Option<(Option<usize>, CoucheDraft)>,
+    verrors: Vec<(CoucheField, &'static str)>,
+    /// The account's table has no `vetements` column yet.
+    clothing_column_missing: bool,
 }
 
 impl Default for State {
@@ -227,6 +275,9 @@ impl Default for State {
             wform: None,
             werrors: Vec::new(),
             water_column_missing: false,
+            vform: None,
+            verrors: Vec::new(),
+            clothing_column_missing: false,
         }
     }
 }
@@ -304,6 +355,8 @@ pub fn open() {
         s.errors.clear();
         s.wform = None;
         s.werrors.clear();
+        s.vform = None;
+        s.verrors.clear();
         s.duree_text = s
             .sac
             .duree_prevue_h
@@ -346,6 +399,7 @@ pub fn frame(ctx: Ctx) {
             s.uid = uid.clone();
             s.server = Server::Unknown;
             s.water_column_missing = false;
+            s.clothing_column_missing = false;
             s.last_error = None;
             s.message = None;
         }
@@ -408,6 +462,8 @@ async fn load_server(uid: String) {
             let local = st(|s| s.sac.clone());
             // US-29: a table without `contenants` yet: the local water stays.
             let no_column = !value.is_null() && value.get(core::WATER_COLUMN).is_none();
+            // US-31: a table without `vetements` yet: the local layers stay.
+            let no_clothing = !value.is_null() && value.get(core::CLOTHING_COLUMN).is_none();
             let row = if value.is_null() {
                 None
             } else {
@@ -415,11 +471,17 @@ async fn load_server(uid: String) {
                     if no_column {
                         sac.contenants = local.contenants.clone();
                     }
+                    if no_clothing {
+                        sac.vetements = local.vetements.clone();
+                    }
                     sac
                 })
             };
             if no_column {
                 st(|s| s.water_column_missing = true);
+            }
+            if no_clothing {
+                st(|s| s.clothing_column_missing = true);
             }
             st(|s| s.server = Server::Loaded);
             match core::on_sign_in(row.is_some(), &local) {
@@ -476,17 +538,27 @@ fn save_server() {
     }
     st(|s| s.saving = true);
     wasm_bindgen_futures::spawn_local(async move {
-        let (row, with_water) = st(|s| (SacRow::new(&uid, &s.sac), !s.water_column_missing));
-        let text = row.to_json(with_water).to_string();
+        let (row, with_water, with_clothing) = st(|s| {
+            (
+                SacRow::new(&uid, &s.sac),
+                !s.water_column_missing,
+                !s.water_column_missing && !s.clothing_column_missing,
+            )
+        });
+        let text = row.to_json_with(with_water, with_clothing).to_string();
         let reply = parsed(js_save(&text).await);
         let again = st(|s| {
             s.saving = false;
             match &reply {
                 Ok(_) => {
                     s.last_error = None;
-                    s.message = s
-                        .water_column_missing
-                        .then(|| WATER_COLUMN_MESSAGE.to_string());
+                    s.message = if s.water_column_missing {
+                        Some(WATER_COLUMN_MESSAGE.to_string())
+                    } else if s.clothing_column_missing {
+                        Some(CLOTHING_COLUMN_MESSAGE.to_string())
+                    } else {
+                        None
+                    };
                 }
                 // US-29: the column is missing: once more without it (the
                 // flag stops any loop), the water kept on this device.
@@ -502,6 +574,20 @@ fn save_server() {
                     s.resave = true;
                     s.message = Some(WATER_COLUMN_MESSAGE.to_string());
                 }
+                // US-31: same for the clothing column (the flag stops any
+                // loop), the layers kept on this device.
+                Err(f)
+                    if with_clothing
+                        && core::missing_column(
+                            f.code.as_deref(),
+                            &f.message,
+                            core::CLOTHING_COLUMN,
+                        ) =>
+                {
+                    s.clothing_column_missing = true;
+                    s.resave = true;
+                    s.message = Some(CLOTHING_COLUMN_MESSAGE.to_string());
+                }
                 Err(f) => {
                     let t = failure_text(f);
                     s.message = Some(format!(
@@ -511,7 +597,9 @@ fn save_server() {
                 }
             }
             s.painted.clear();
-            let missing_retry = with_water && s.water_column_missing && reply.is_err();
+            let missing_retry = reply.is_err()
+                && ((with_water && s.water_column_missing)
+                    || (with_clothing && s.clothing_column_missing));
             std::mem::take(&mut s.resave) && (reply.is_ok() || missing_retry)
         });
         if again {
@@ -519,6 +607,10 @@ fn save_server() {
         }
     });
 }
+
+/// US-31: the account's table predates the clothing column.
+const CLOTHING_COLUMN_MESSAGE: &str =
+    "Compte : les vêtements du sac sont gardés sur cet appareil (base du compte à mettre à jour).";
 
 /// US-29: the account's table predates the water column.
 const WATER_COLUMN_MESSAGE: &str =
@@ -535,7 +627,30 @@ fn storage_line(s: &State) -> &'static str {
     }
 }
 
-fn with_view<R>(s: &State, blank: bool, f: impl FnOnce(&PanelView<'_>, &WaterPanel<'_>) -> R) -> R {
+fn with_view<R>(
+    s: &State,
+    blank: bool,
+    f: impl FnOnce(&PanelView<'_>, &WaterPanel<'_>, &ClothingPanel<'_>) -> R,
+) -> R {
+    let crun = s.ctx.clothing.as_ref().map(|c| ClothingRunView {
+        layers: &c.layers,
+        paused: c.paused,
+        change_left_s: c.change_left_s,
+        refilling: c.refilling,
+        state: c.state,
+        active: c.active,
+    });
+    let clothing = ClothingPanel {
+        couches: &s.sac.vetements,
+        form: s.vform.as_ref().map(|(editing, draft)| CoucheFormView {
+            editing: *editing,
+            draft,
+            errors: &s.verrors,
+        }),
+        run: crun,
+        bar: &s.ctx.bar,
+        blank_dynamic: blank,
+    };
     let wrun = s.ctx.water.as_ref().map(|w| WaterRunView {
         stock: &w.stock,
         paused: w.paused,
@@ -598,7 +713,7 @@ fn with_view<R>(s: &State, blank: bool, f: impl FnOnce(&PanelView<'_>, &WaterPan
         start,
         blank_dynamic: blank,
     };
-    f(&view, &water)
+    f(&view, &water, &clothing)
 }
 
 fn host() -> Option<Element> {
@@ -613,11 +728,11 @@ fn paint() {
         if !s.open {
             return None;
         }
-        s.painted = with_view(s, true, |v, w| {
-            panel_markup_with(alimentation(), v, Some(w))
+        s.painted = with_view(s, true, |v, w, c| {
+            panel_markup_full(alimentation(), v, Some(w), Some(c))
         });
-        Some(with_view(s, false, |v, w| {
-            panel_markup_with(alimentation(), v, Some(w))
+        Some(with_view(s, false, |v, w, c| {
+            panel_markup_full(alimentation(), v, Some(w), Some(c))
         }))
     });
     match html {
@@ -636,8 +751,8 @@ fn paint() {
 /// focus and caret); the per-frame texts are written by id.
 fn paint_if_changed() {
     let changed = st(|s| {
-        with_view(s, true, |v, w| {
-            panel_markup_with(alimentation(), v, Some(w))
+        with_view(s, true, |v, w, c| {
+            panel_markup_full(alimentation(), v, Some(w), Some(c))
         }) != s.painted
     });
     if changed {
@@ -645,9 +760,10 @@ fn paint_if_changed() {
         return;
     }
     let texts = st(|s| {
-        with_view(s, false, |v, w| {
+        with_view(s, false, |v, w, c| {
             let mut t = dynamic_texts(alimentation(), v);
             t.extend(water_dynamic_texts(w));
+            t.extend(clothing_dynamic_texts(c));
             t
         })
     });
@@ -748,6 +864,64 @@ fn save_wform() {
             }
             Err(errors) => {
                 s.werrors = errors;
+                false
+            }
+        })
+    });
+    match result {
+        Some(true) => persist(),
+        Some(false) => st(|s| s.painted.clear()),
+        None => {}
+    }
+    paint();
+}
+
+/// US-31: the layer form's inputs (and its type select) into its draft.
+fn read_vform() {
+    for f in CoucheField::ALL {
+        if let Some(input) = element(f.id()).and_then(|e| e.dyn_into::<HtmlInputElement>().ok()) {
+            let value = input.value();
+            st(|s| {
+                if let Some((_, d)) = s.vform.as_mut() {
+                    d.set(f, &value);
+                }
+            });
+        }
+    }
+    if let Some(sel) = element(TYPE_SELECT_ID).and_then(|e| e.dyn_into::<HtmlSelectElement>().ok())
+    {
+        if let Some(t) = TypeCouche::parse(&sel.value()) {
+            st(|s| {
+                if let Some((_, d)) = s.vform.as_mut() {
+                    d.type_couche = t;
+                }
+            });
+        }
+    }
+}
+
+fn save_vform() {
+    read_vform();
+    let result = st(|s| -> Option<bool> {
+        let (editing, draft) = s.vform.clone()?;
+        Some(match draft.validate() {
+            Ok(c) => {
+                match editing {
+                    Some(i) if i < s.sac.vetements.len() => s.sac.vetements[i] = c,
+                    Some(_) => {}
+                    None => {
+                        if let Err(e) = s.sac.add_couche(c) {
+                            s.message = Some(e.to_string());
+                            return Some(false);
+                        }
+                    }
+                }
+                s.vform = None;
+                s.verrors.clear();
+                true
+            }
+            Err(errors) => {
+                s.verrors = errors;
                 false
             }
         })
@@ -905,6 +1079,81 @@ fn action(name: &str, index: Option<usize>, value: Option<String>) {
             paint();
         }
         "wsave" => save_wform(),
+        // US-31: the Vêtements column.
+        "vtoggle" => {
+            if let Some(i) = index {
+                st(|s| s.actions.push(SacAction::Layer(i)));
+            }
+        }
+        "vadd" => {
+            st(|s| {
+                s.vform = Some((None, CoucheDraft::default()));
+                s.verrors.clear();
+                s.message = None;
+            });
+            paint();
+            focus(CoucheField::Nom.id());
+        }
+        "vedit" => {
+            if let Some(i) = index {
+                st(|s| {
+                    if let Some(c) = s.sac.vetements.get(i) {
+                        s.vform = Some((Some(i), CoucheDraft::from_couche(c)));
+                        s.verrors.clear();
+                    }
+                });
+                paint();
+                focus(CoucheField::Nom.id());
+            }
+        }
+        "vdel" => {
+            let removed = st(|s| match index.filter(|i| *i < s.sac.vetements.len()) {
+                Some(i) => {
+                    s.sac.vetements.remove(i);
+                    s.vform = None;
+                    true
+                }
+                None => false,
+            });
+            if removed {
+                persist();
+                paint();
+            }
+        }
+        "vcancel" => {
+            st(|s| {
+                s.vform = None;
+                s.verrors.clear();
+            });
+            paint();
+        }
+        "vsave" => save_vform(),
+        "vimp" | "vporte" => {
+            read_vform();
+            st(|s| {
+                if let Some((_, d)) = s.vform.as_mut() {
+                    if name == "vimp" {
+                        d.impermeable = !d.impermeable;
+                    } else {
+                        d.portee = !d.portee;
+                    }
+                }
+            });
+            paint();
+        }
+        "vworn" => {
+            let changed = st(|s| match index.and_then(|i| s.sac.vetements.get_mut(i)) {
+                Some(c) => {
+                    c.portee_au_depart = !c.portee_au_depart;
+                    true
+                }
+                None => false,
+            });
+            if changed {
+                persist();
+                paint();
+            }
+        }
         "wplein" => {
             read_wform();
             st(|s| {
@@ -948,7 +1197,7 @@ pub fn wire(document: &web_sys::Document) {
                 return;
             };
             let name = button.get_attribute("data-sac").unwrap_or_default();
-            if name == "save" || name == "wsave" {
+            if name == "save" || name == "wsave" || name == "vsave" {
                 // The form's submit event does it.
                 return;
             }
@@ -963,14 +1212,15 @@ pub fn wire(document: &web_sys::Document) {
         });
         listen(&host, "submit", |event: Event| {
             event.prevent_default();
-            let water = event
+            let id = event
                 .target()
                 .and_then(|t| t.dyn_into::<Element>().ok())
-                .is_some_and(|f| f.id() == "sac-wform");
-            if water {
-                save_wform();
-            } else {
-                save_form();
+                .map(|f| f.id())
+                .unwrap_or_default();
+            match id.as_str() {
+                "sac-wform" => save_wform(),
+                "sac-vform" => save_vform(),
+                _ => save_form(),
             }
         });
         listen(&host, "input", |event: Event| {
@@ -983,6 +1233,16 @@ pub fn wire(document: &web_sys::Document) {
             }
         });
         listen(&host, "change", |event: Event| {
+            // US-31: the type select changes the clo placeholder.
+            if event
+                .target()
+                .and_then(|t| t.dyn_into::<Element>().ok())
+                .is_some_and(|e| e.id() == TYPE_SELECT_ID)
+            {
+                read_vform();
+                paint();
+                return;
+            }
             if let Some(input) = event
                 .target()
                 .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
@@ -1006,6 +1266,8 @@ pub fn wire(document: &web_sys::Document) {
                 action("cancel", None, None);
             } else if st(|s| s.wform.is_some()) {
                 action("wcancel", None, None);
+            } else if st(|s| s.vform.is_some()) {
+                action("vcancel", None, None);
             } else {
                 close();
             }
@@ -1075,9 +1337,52 @@ fn info_json() -> String {
                 "boireAvailable": !w.paused && w.water_left_l > 1e-9,
             })
         });
+        let clothing = s.ctx.clothing.as_ref().map(|c| {
+            serde_json::json!({
+                "layers": c.layers.iter().map(|l| serde_json::json!({
+                    "nom": l.nom, "clo": l.clo, "masseG": l.masse_g,
+                    "impermeable": l.impermeable, "worn": l.worn,
+                })).collect::<Vec<_>>(),
+                "paused": c.paused,
+                "changeLeftS": c.change_left_s,
+                "state": c.state.key(),
+                "active": c.active,
+                "gV": c.g_v,
+                "effectiveClo": c.last.map(|b| b.effective_clo),
+                "ireqMinClo": c.last.map(|b| b.ireq_min_clo),
+                "ireqNeutralClo": c.last.map(|b| b.ireq_neutral_clo),
+                "changes": c.changes,
+                "froidS": c.froid_s,
+                "confortS": c.confort_s,
+                "chaudS": c.chaud_s,
+                "toggleAvailable": !c.paused && c.change_left_s <= 0.0 && !c.refilling,
+            })
+        });
+        let bar = match &s.ctx.bar {
+            BarView::NoProfile => serde_json::json!({ "kind": "no-profile" }),
+            BarView::Loading => serde_json::json!({ "kind": "loading" }),
+            BarView::Ready(b) => serde_json::json!({
+                "kind": "ready",
+                "ireqMinClo": b.ireq_min_clo,
+                "ireqNeutralClo": b.ireq_neutral_clo,
+                "inDomain": b.in_domain,
+                "effectiveClo": b.effective_clo,
+                "wornClo": b.worn_clo,
+                "wetted": b.wetted,
+                "context": b.context,
+            }),
+        };
         serde_json::json!({
             "open": s.open,
             "articles": s.sac.articles,
+            "vetements": s.sac.vetements,
+            "clothingMassG": s.sac.clothing_mass_g(),
+            "clothing": clothing,
+            "isolationBar": bar,
+            "coldShown": s.ctx.cold_shown,
+            "clothingColumnMissing": s.clothing_column_missing,
+            "vform": s.vform.as_ref().map(|(e, _)| serde_json::json!({ "editing": e })),
+            "verrors": s.verrors.iter().map(|(f, e)| serde_json::json!({"field": f.id(), "message": e})).collect::<Vec<_>>(),
             "contenants": s.sac.contenants,
             "waterStartL": s.sac.water_start_l(),
             "water": water,
@@ -1142,6 +1447,7 @@ fn debug_set(options: JsValue) -> String {
     let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
     let mut refused = Vec::new();
     let mut refused_water = Vec::new();
+    let mut refused_clothing = Vec::new();
     st(|s| {
         if v["clear"].as_bool() == Some(true) {
             s.sac.articles.clear();
@@ -1177,6 +1483,22 @@ fn debug_set(options: JsValue) -> String {
             }
             s.wform = None;
         }
+        // US-31: `vetements` replaces the layers (invalid ones refused,
+        // listed as `refusedVetements`).
+        if let Some(items) = v["vetements"].as_array() {
+            s.sac.vetements.clear();
+            for (k, item) in items.iter().enumerate() {
+                match serde_json::from_value::<Couche>(item.clone()) {
+                    Ok(c) if c.is_valid() => {
+                        if s.sac.add_couche(c).is_err() {
+                            refused_clothing.push(k);
+                        }
+                    }
+                    _ => refused_clothing.push(k),
+                }
+            }
+            s.vform = None;
+        }
         if v.get("duree_h").is_some() {
             s.sac.duree_prevue_h = v["duree_h"]
                 .as_f64()
@@ -1193,7 +1515,12 @@ fn debug_set(options: JsValue) -> String {
     if is_open() {
         paint();
     }
-    serde_json::json!({ "refused": refused, "refusedContenants": refused_water }).to_string()
+    serde_json::json!({
+        "refused": refused,
+        "refusedContenants": refused_water,
+        "refusedVetements": refused_clothing,
+    })
+    .to_string()
 }
 
 fn expose_hooks(window: &web_sys::Window) {
@@ -1226,4 +1553,12 @@ fn expose_hooks(window: &web_sys::Window) {
     let refill = Closure::<dyn FnMut()>::new(|| st(|s| s.actions.push(SacAction::Refill)));
     let _ = js_sys::Reflect::set(window, &"pyren3dSacRefill".into(), refill.as_ref());
     refill.forget();
+    // US-31: the Sac's « Mettre / Retirer » button of layer `index`.
+    let layer = Closure::<dyn FnMut(JsValue)>::new(|v: JsValue| {
+        if let Some(i) = v.as_f64().filter(|i| *i >= 0.0) {
+            st(|s| s.actions.push(SacAction::Layer(i as usize)));
+        }
+    });
+    let _ = js_sys::Reflect::set(window, &"pyren3dSacLayer".into(), layer.as_ref());
+    layer.forget();
 }

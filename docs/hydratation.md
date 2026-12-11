@@ -158,9 +158,11 @@ remplissages : 1 ». A bilan without it (unit tests of US-26) is unchanged.
 
 ## Extension points
 
-- US-31 « Vêtements »: `g_V` from the clothing (`sweat_factors` reads the
-  parameter today); clothing mass in `Sac::mass_g` and the live carried
-  mass.
+- US-31 « Vêtements » (done, [`vetements.md`](vetements.md)): `g_V` from the
+  clothing (`sweat_factors_with`, `Hydration::g_v_clothing` set by
+  `Realiste::step` from `Thermal::g_v`): 1 in Confort and Froid and without
+  clothing, up to 1,5 in « Chaud »; the stronger drift flows only through
+  this balance. Clothing mass in `Sac::mass_g` and the live carried mass.
 - US-32 « Sortie, autoplay »: the automatic « Boire » (every 15 min, at
   most the loss since the last gorgée) and « Remplir » (potable, 15 m)
   policies call `Realiste::drink` / `Realiste::refill`; the bilan's « temps

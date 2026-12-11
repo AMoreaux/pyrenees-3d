@@ -33,9 +33,13 @@
 //! feeds `Modifiers::carried_kg` (`Realiste::mods_now`); an empty Sac gives
 //! 0 and the US-25 step bit for bit.
 //!
-//! Extension point (not implemented here):
-//! * US-31 « Vêtements »: layers join the Sac, their mass adds in
-//!   [`Sac::mass_g`] and in the live carried mass.
+//! US-31 « Vêtements »: the clothing layers join the Sac ([`Sac::vetements`],
+//! [`super::thermique::Couche`]); every layer, worn or packed, is carried: its
+//! mass adds in [`Sac::mass_g`] and in the live carried mass
+//! (`Realiste::mods_now`). The account row has its own column
+//! ([`CLOTHING_COLUMN`], migration `20261211220000_vetements.sql`); a table
+//! without it keeps the layers on this device only. No layer: the US-29 Sac
+//! bit for bit.
 //!
 //! Food items are not health data: no consent step (unlike the US-25
 //! profile). Nothing of the Sac or the intake is ever broadcast (US-24).
@@ -45,6 +49,7 @@ use serde::{Deserialize, Serialize};
 use super::hydratation::{sanitise_contenants, Contenant};
 use super::params::Alimentation;
 use super::profile::parse_number;
+use super::thermique::{sanitise_couches, Couche};
 
 /// Visitor's copy (and the account's local copy), `localStorage`.
 pub const LOCAL_KEY: &str = "pyren3d.sac.v1";
@@ -282,6 +287,9 @@ pub struct Sac {
     /// US-29: the Eau column (empty in Sacs saved before).
     #[serde(default)]
     pub contenants: Vec<Contenant>,
+    /// US-31: the Vêtements column (empty in Sacs saved before).
+    #[serde(default)]
+    pub vetements: Vec<Couche>,
 }
 
 impl Default for Sac {
@@ -291,6 +299,7 @@ impl Default for Sac {
             rappel_actif: true,
             duree_prevue_h: None,
             contenants: Vec::new(),
+            vetements: Vec::new(),
         }
     }
 }
@@ -331,8 +340,8 @@ impl Sac {
     }
 
     /// Mass of the Sac at the start, g: food, and (US-29) the water at the
-    /// start (1 kg/L) with the empty containers. US-31 (clothing) adds
-    /// here.
+    /// start (1 kg/L) with the empty containers, and (US-31) every clothing
+    /// layer, worn or packed.
     pub fn mass_g(&self) -> f64 {
         self.articles.iter().map(Article::mass_g).sum::<f64>()
             + self
@@ -340,6 +349,24 @@ impl Sac {
                 .iter()
                 .map(Contenant::mass_start_g)
                 .sum::<f64>()
+            + self.clothing_mass_g()
+    }
+
+    /// US-31: the clothing layers, worn or packed, g.
+    pub fn clothing_mass_g(&self) -> f64 {
+        self.vetements.iter().map(|c| c.masse_g).sum()
+    }
+
+    /// US-31: adds a layer (validated); `Err` when full or invalid.
+    pub fn add_couche(&mut self, c: Couche) -> Result<(), &'static str> {
+        if self.vetements.len() >= super::thermique::MAX_COUCHES {
+            return Err(super::thermique::ERR_FULL);
+        }
+        if !c.is_valid() {
+            return Err(super::thermique::ERR_NAME);
+        }
+        self.vetements.push(c);
+        Ok(())
     }
 
     /// US-29: water carried at the start, L.
@@ -383,6 +410,7 @@ impl Sac {
             "rappel_actif": self.rappel_actif,
             "duree_prevue_h": valid_duration(self.duree_prevue_h),
             "contenants": self.contenants,
+            "vetements": self.vetements,
         })
         .to_string()
     }
@@ -406,6 +434,7 @@ impl Sac {
                 .unwrap_or(true),
             duree_prevue_h: valid_duration(v.get("duree_prevue_h").and_then(|x| x.as_f64())),
             contenants: sanitise_contenants(v.get("contenants")),
+            vetements: sanitise_couches(v.get("vetements")),
         }
     }
 }
@@ -422,11 +451,18 @@ pub struct SacRow {
     /// US-29 (`20261211200000_hydratation.sql`).
     #[serde(default)]
     pub contenants: Vec<Contenant>,
+    /// US-31 (`20261211220000_vetements.sql`, nullable).
+    #[serde(default)]
+    pub vetements: Vec<Couche>,
 }
 
 /// The US-29 column of the row: left out of the request when the account's
 /// table does not have it yet (the food is still saved).
 pub const WATER_COLUMN: &str = "contenants";
+
+/// The US-31 column of the row: left out of the request when the account's
+/// table does not have it yet (food and water are still saved).
+pub const CLOTHING_COLUMN: &str = "vetements";
 
 /// The failure says a column of the request is missing from the table
 /// (PostgREST `PGRST204`, « Could not find the 'x' column of 't' in the
@@ -443,15 +479,25 @@ impl SacRow {
             rappel_actif: sac.rappel_actif,
             duree_prevue_h: valid_duration(sac.duree_prevue_h),
             contenants: sac.contenants.clone(),
+            vetements: sac.vetements.clone(),
         }
     }
 
-    /// The row as JSON; `with_water: false` leaves `contenants` out.
+    /// The row as JSON; `with_water: false` leaves `contenants` out (and
+    /// `vetements`, which comes in a later migration).
     pub fn to_json(&self, with_water: bool) -> serde_json::Value {
+        self.to_json_with(with_water, with_water)
+    }
+
+    /// The row as JSON, each later column only when the table has it.
+    pub fn to_json_with(&self, with_water: bool, with_clothing: bool) -> serde_json::Value {
         let mut v = serde_json::to_value(self).unwrap_or_default();
-        if !with_water {
-            if let Some(o) = v.as_object_mut() {
+        if let Some(o) = v.as_object_mut() {
+            if !with_water {
                 o.remove(WATER_COLUMN);
+            }
+            if !with_clothing {
+                o.remove(CLOTHING_COLUMN);
             }
         }
         v
@@ -863,6 +909,7 @@ mod tests {
             rappel_actif: false,
             duree_prevue_h: Some(4.0),
             contenants: Vec::new(),
+            vetements: Vec::new(),
         };
         assert_eq!(Sac::from_local_json(&s.to_local_json()), Some(s));
         let dirty = r#"{"version":1,"articles":[
@@ -909,13 +956,16 @@ mod tests {
             rappel_actif: true,
             duree_prevue_h: Some(4.0),
             contenants: Vec::new(),
+            vetements: Vec::new(),
         };
         let row = SacRow::new("u1", &s);
         let value = serde_json::to_value(&row).unwrap();
-        // US-29: `contenants` lives in the later migration.
+        // US-29: `contenants` lives in the later migration; US-31:
+        // `vetements` in the one after.
         let migration = concat!(
             include_str!("../../../../supabase/migrations/20261211170000_sac.sql"),
-            include_str!("../../../../supabase/migrations/20261211200000_hydratation.sql")
+            include_str!("../../../../supabase/migrations/20261211200000_hydratation.sql"),
+            include_str!("../../../../supabase/migrations/20261211220000_vetements.sql")
         );
         for key in value.as_object().unwrap().keys() {
             assert!(
@@ -1080,6 +1130,7 @@ mod tests {
             rappel_actif: false,
             duree_prevue_h: None,
             contenants: Vec::new(),
+            vetements: Vec::new(),
         };
         let mut f = Fuel::default();
         f.load(&sac);
@@ -1104,12 +1155,14 @@ mod tests {
             rappel_actif: true,
             duree_prevue_h: None,
             contenants: Vec::new(),
+            vetements: Vec::new(),
         };
         let empty = Sac {
             articles: Vec::new(),
             rappel_actif: false,
             duree_prevue_h: None,
             contenants: Vec::new(),
+            vetements: Vec::new(),
         };
         // A finished session, then the Sac emptied and the reminder off
         // before the next one ticks: no reminder, no stock.
@@ -1190,6 +1243,63 @@ mod tests {
             WATER_COLUMN
         ));
         assert!(!missing_column(Some("PGRST204"), "other", WATER_COLUMN));
+    }
+
+    /// US-31: layers in the Sac, their mass, their copies, the column.
+    #[test]
+    fn layers_in_the_sac_mass_and_persistence() {
+        use super::super::thermique::tests::{maillot, veste};
+        use super::super::thermique::{ERR_FULL as VFULL, MAX_COUCHES};
+        let mut s = Sac {
+            articles: vec![gel()],
+            ..Sac::default()
+        };
+        let before = s.mass_g();
+        s.add_couche(veste()).unwrap();
+        s.add_couche(maillot()).unwrap();
+        // Worn (maillot) and packed (veste) both count.
+        assert_eq!(s.clothing_mass_g(), 480.0);
+        assert_eq!(s.mass_g(), before + 480.0);
+        assert!(!s.is_default());
+        assert_eq!(Sac::from_local_json(&s.to_local_json()), Some(s.clone()));
+        // A Sac saved by US-28 / US-29 (no `vetements`) loads with none.
+        let old = r#"{"version":1,"articles":[],"rappel_actif":true,"duree_prevue_h":null,"contenants":[]}"#;
+        assert!(Sac::from_local_json(old).unwrap().vetements.is_empty());
+        let null = r#"{"version":1,"vetements":null}"#;
+        assert!(Sac::from_local_json(null).unwrap().vetements.is_empty());
+        let dirty = r#"{"version":1,"vetements":[{"nom":"","type":"veste","masse_g":300},{"nom":"Veste","type":"veste","masse_g":300}]}"#;
+        assert_eq!(Sac::from_local_json(dirty).unwrap().vetements.len(), 1);
+        let mut full = Sac::default();
+        for _ in 0..MAX_COUCHES {
+            full.add_couche(veste()).unwrap();
+        }
+        assert_eq!(full.add_couche(veste()), Err(VFULL));
+        // The row: with the column, or without it for an older table; a
+        // null column reads as no layer.
+        let row = SacRow::new("u1", &s);
+        assert_eq!(
+            row.to_json_with(true, true)["vetements"][0]["type"],
+            "veste"
+        );
+        assert!(row.to_json_with(true, false).get("vetements").is_none());
+        assert!(row.to_json_with(true, false).get("contenants").is_some());
+        assert!(row.to_json(false).get("vetements").is_none());
+        assert_eq!(SacRow::sac_from_json(&row.to_json(true)), Some(s.clone()));
+        let mut nulled = row.to_json(true);
+        nulled["vetements"] = serde_json::Value::Null;
+        assert!(SacRow::sac_from_json(&nulled).unwrap().vetements.is_empty());
+        let migration =
+            include_str!("../../../../supabase/migrations/20261211220000_vetements.sql");
+        assert!(migration.contains(&format!("  {CLOTHING_COLUMN} jsonb")));
+        assert!(migration.contains("add column if not exists"));
+        assert!(migration.contains("drop constraint if exists sac_vetements_check"));
+        assert!(migration.contains("vetements is null or"));
+        assert!(!migration.contains("to anon"));
+        assert!(missing_column(
+            Some("PGRST204"),
+            "Could not find the 'vetements' column of 'sac' in the schema cache",
+            CLOTHING_COLUMN
+        ));
     }
 
     #[test]

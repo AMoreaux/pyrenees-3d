@@ -147,7 +147,7 @@ Live weather from Open-Meteo (CC BY 4.0, free non-commercial tier), or one of fi
 
 ## Sac et alimentation (US-28)
 
-**O** (`KeyO`, every mode; ignored in a field and with Ctrl, Alt or Meta) opens or closes the Sac: forecast banner at the reference altitude with the Open-Meteo credit, then Vêtements (US-31, empty) / Alimentation / Eau (US-29, empty), « Masse du sac », « Apport prévu » against the published landmark (30–60 g/h, up to 90 g/h with glucose + fructose beyond 2 h 30) and « Partir en Réaliste ». Details in [`docs/sac.md`](docs/sac.md).
+**O** (`KeyO`, every mode; ignored in a field and with Ctrl, Alt or Meta) opens or closes the Sac: forecast banner at the reference altitude with the Open-Meteo credit, then Vêtements (US-31) / Alimentation / Eau (US-29), « Masse du sac », « Apport prévu » against the published landmark (30–60 g/h, up to 90 g/h with glucose + fructose beyond 2 h 30) and « Partir en Réaliste ». Details in [`docs/sac.md`](docs/sac.md).
 
 - Articles typed by the user from the packaging (name, carbohydrates per portion, glucose or glucose + fructose, mass, quantity); no catalogue, no default value. Visitor: `localStorage` `pyren3d.sac.v1`, never sent; account: also the `public.sac` row (owner-only RLS, `supabase/migrations/20261211170000_sac.sql`); the local copy keeps working when the table or the network is missing.
 - Réaliste: « Manger » takes one portion of the run's stock; after 15 min it is absorbed at most at 60 g/h (90 g/h for glucose + fructose after 2,5 h) and spares the glycogen 1 for 1, never above the use of the moment; hatched zone in Énergie for the grams being absorbed; reminder after 45 min without carbohydrates (can be turned off); « Réserves basses (25 %) · Sac : O »; « Glucides pris » in the bilan. Découvrir's « Ravitaillement nécessaire » counts the packed carbohydrates (times unchanged).
@@ -157,11 +157,21 @@ Live weather from Open-Meteo (CC BY 4.0, free non-commercial tier), or one of fi
 
 No new key: the Eau column of the Sac (**O**) lists the containers typed by the user (« Flasque × 2 · 0,5 L chacun · pleins au départ », capacity, quantity, optional empty mass); water (1 kg/L) and empty containers count in « Masse du sac » and, in the Réaliste, the live carried mass (food left + water left + containers) feeds the Minetti load. Details in [`docs/hydratation.md`](docs/hydratation.md).
 
-- Sweat `taux × g_T × g_I × g_V`: the profile's optional rate (0,3–3,0 L/h, its apparent temperature and zone; empty: 1,0 L/h « à mesurer », PO 6.10), factors equal to 1 in the measured conditions, piecewise linear and recalibrable in `modele-physio.v1.json`; `g_V = 1` until US-31.
+- Sweat `taux × g_T × g_I × g_V`: the profile's optional rate (0,3–3,0 L/h, its apparent temperature and zone; empty: 1,0 L/h « à mesurer », PO 6.10), factors equal to 1 in the measured conditions, piecewise linear and recalibrable in `modele-physio.v1.json`; `g_V` from the clothing (US-31: above 1 only when over-dressed).
 - Fluid balance in the Réaliste (pauses excluded): drift ×1 (all replaced) to ×2 (nothing drunk), Hamilton et al. 1991, on top of the weather's factor; beyond −2 % of body mass the intensity cap loses 3 % of VO2R per point (hypothesis). HUD « Eau 0,6 L » and « Hydratation −0,8 % »; pills « Déshydratation … », « Point d'eau · Remplir : O », « Flasques vides »; « Eau bue » and the sweat loss in the bilan.
 - Water points (`assets/water-points.geojson`, `tools/extract_water_points.py`, © OpenStreetMap ODbL): springs, taps, refuges with `drinking_water=yes`; shown only in the Trail Réaliste within 500 m; « Remplir » at 15 m (20 s per container); a spring without the tag is « potabilité non garantie ». Découvrir: « Point d'eau sur le parcours » (15 m).
 - Account: `public.sac.contenants` and `public.profil_physio.sweat_*` (`supabase/migrations/20261211200000_hydratation.sql`); the app keeps working without them.
 - Dev hooks: `pyren3dSacSet({ contenants })`, `pyren3dSacDrink()`, `pyren3dSacRefill()`, `pyren3dWaterInfo()`, `pyren3dRealisteSet({ goto_water, offset_m })`, `pyren3dDecouvrirSet({ filters: { water } })`, `pyren3dProfilSet({ fields: { sweat_rate, sweat_temp, sweat_zone } })`; `pyren3dSacInfo()` reports the run's water.
+
+## Vêtements et bilan thermique (US-31)
+
+No new key: the Vêtements column of the Sac (**O**) lists the layers typed by the user (name, type, mass, « Imperméable », optional clo, worn at the start via a switch); « clo indicatif · à confirmer (ISO 9920) » — the defaults per type are ASHRAE garment values, named hypotheses in `modele-physio.v1.json`. Every layer, worn or packed, counts in « Masse du sac » and in the live carried mass of the Réaliste. Details in [`docs/vetements.md`](docs/vetements.md).
+
+- Thermal balance (simplified v1, hypothesis): effective insulation of the worn layers (plain sum, wetted by rain unless a waterproof layer is worn, corrected for wind and speed, ISO 7933 / 9920 program) against IREQ_min / IREQ_neutral of ISO 11079 (Holmér's program) at the US-25 metabolism and the US-30 weather; domain ≤ +10 °C. States Froid / Confort / Chaud with a 30 s dwell.
+- Effects (page, « volontairement doux »): Froid → Souffle recharging 30 % slower, « Vous avez froid » (HR and cap unchanged); Chaud → `g_V` up to 1,5 on the US-29 sweat (stronger drift through the water balance only).
+- Réaliste: « Thermique : confort / froid / chaud » next to Eau; « Mettre / Retirer » in the Sac stands the runner 30 s (one at a time, not in pause); the bilan adds time in Froid / Confort / Chaud and the layer changes. Sac bar « Isolation portée vs requise (ISO 11079) · à l'effort prévu » (zone 2, the forecast's most demanding hour) or « hors domaine IREQ (> 10 °C) ». Clothing never changes the US-24 outfit colour and is never broadcast (PO 6.11).
+- Account: `public.sac.vetements` (`supabase/migrations/20261211220000_vetements.sql`, nullable); the app keeps working without it.
+- Dev hooks: `pyren3dSacSet({ vetements })`, `pyren3dSacLayer(index)`; `pyren3dSacInfo()` reports `vetements`, `clothing` and `isolationBar`; `pyren3dRealisteInfo().physio.thermal`.
 
 ## Run the viewer
 
