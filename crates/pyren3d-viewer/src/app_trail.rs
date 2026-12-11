@@ -22,6 +22,8 @@ use pyren3d_terrain::physio::realiste_ui::{
 };
 use pyren3d_terrain::physio::sac_ui::{absorption_text, hatch};
 use pyren3d_terrain::physio::session::{Bilan, Frame, Realiste, StepInput};
+use pyren3d_terrain::physio::thermique::{du_bois_m2, Thermal, ThermalWeather};
+use pyren3d_terrain::physio::thermique_ui::hud_thermal;
 use pyren3d_terrain::trail_mode::anim::{
     animated_track_speed, cadence_factor, clip_rate, descent_posture, ik_enabled, target_weights,
     AnimWeights, WeightBlender,
@@ -159,6 +161,12 @@ impl Physio {
         let mut hydration = Hydration::new(sweat, profile.mass_kg);
         hydration.load(&sac.contenants);
         rt.hydration = Some(hydration);
+        // US-31: the Sac's layers and the thermal balance (Du Bois area of
+        // the profile's mass, 1,75 m hypothesis: no height in the profile).
+        let v = &Params::v1().vetements;
+        let mut thermal = Thermal::new(du_bois_m2(profile.mass_kg, v.taille_hypothese_m));
+        thermal.load(v, &sac.vetements);
+        rt.thermal = Some(thermal);
         Self {
             version,
             rt,
@@ -918,6 +926,40 @@ impl App {
             });
         };
         let r = f.readout;
+        // US-31: the thermal balance (never broadcast).
+        let thermal = rt.thermal.as_ref().map(|t| {
+            let v = &rt.engine.params.vetements;
+            serde_json::json!({
+                "active": t.active(),
+                "state": t.state().key(),
+                "stateS": t.state_s,
+                "layers": t.layers.iter().map(|l| serde_json::json!({
+                    "nom": l.nom, "clo": l.clo, "masseG": l.masse_g,
+                    "impermeable": l.impermeable, "worn": l.worn,
+                })).collect::<Vec<_>>(),
+                "mWm2": t.last.map(|b| b.m_w_m2),
+                "vAr": t.last.map(|b| b.v_ar),
+                "ireqMinClo": t.last.map(|b| b.ireq_min_clo),
+                "ireqNeutralClo": t.last.map(|b| b.ireq_neutral_clo),
+                "inDomain": t.last.map(|b| b.in_domain),
+                "wornClo": t.last.map(|b| b.worn_clo),
+                "effectiveClo": t.last.map(|b| b.effective_clo),
+                "wetted": t.last.map(|b| b.wetted),
+                "raw": t.last.map(|b| b.raw.key()),
+                "gV": t.g_v(v),
+                "changeLeftS": t.change_left_s,
+                "changes": t.changes,
+                "froidS": t.froid_s,
+                "confortS": t.confort_s,
+                "chaudS": t.chaud_s,
+                "bandS": t.band_s,
+                "carriedG": t.carried_g(),
+                "coldMessageDue": t.cold_message_due(),
+                "events": t.events.iter().map(|e| serde_json::json!({
+                    "tS": e.t_s, "index": e.index, "worn": e.worn,
+                })).collect::<Vec<_>>(),
+            })
+        });
         serde_json::json!({
             "effortVo2r": rt.effort(f.boost_active).0.vo2r,
             "targetZone": rt.control.target,
@@ -953,6 +995,8 @@ impl App {
             "fluidDeficit": rt.mods_now().fluid_deficit,
             "driftScale": rt.mods_now().drift_scale,
             "refilling": rt.refilling(),
+            "souffleRefillScale": rt.mods_now().souffle_refill_scale,
+            "thermal": thermal,
         })
     }
 
@@ -981,6 +1025,10 @@ impl App {
         physio.rt.fuel.load(&sac);
         if let Some(h) = physio.rt.hydration.as_mut() {
             h.load(&sac.contenants);
+        }
+        // US-31: its layers too.
+        if let Some(t) = physio.rt.thermal.as_mut() {
+            t.load(&Params::v1().vetements, &sac.vetements);
         }
         self.sac.route_s = None;
         self.sac.route_water = None;
@@ -1123,6 +1171,13 @@ impl App {
                     "refills": h.refills,
                     "beyondS": h.beyond_s,
                 })),
+                "thermal": b.thermal.map(|t| serde_json::json!({
+                    "froidS": t.froid_s,
+                    "confortS": t.confort_s,
+                    "chaudS": t.chaud_s,
+                    "bandS": t.band_s,
+                    "changes": t.changes,
+                })),
                 "crumbs": b.crumbs.len(),
             })
         });
@@ -1195,7 +1250,9 @@ impl App {
                 self.trail.camera.snap();
             }
         }
-        let apparent = self.weather.at(self.trail.feet[1]).map(|c| c.apparent_c);
+        let here = self.weather.at(self.trail.feet[1]);
+        let apparent = here.map(|c| c.apparent_c);
+        let thermal_weather = here.as_ref().map(ThermalWeather::of);
         let drive = v["drive"].as_object().cloned();
         let Some(physio) = self.trail.physio.as_mut() else {
             return;
@@ -1217,6 +1274,9 @@ impl App {
             let slope = self.trail.slope.to_radians().tan();
             if let Some(h) = physio.rt.hydration.as_mut() {
                 h.apparent_c = apparent;
+            }
+            if let Some(t) = physio.rt.thermal.as_mut() {
+                t.weather = thermal_weather;
             }
             for _ in 0..(n.round() as u32).min(86_400) {
                 let at = Conditions {
@@ -2076,6 +2136,11 @@ impl App {
                 if let Some(h) = physio.rt.hydration.as_mut() {
                     h.apparent_c = weather.map(|c| c.apparent_c);
                 }
+                // US-31: the thermal balance reads t, RH, wind and rain at
+                // the runner.
+                if let Some(t) = physio.rt.thermal.as_mut() {
+                    t.weather = weather.as_ref().map(ThermalWeather::of);
+                }
                 self.weather.realiste = Some(super::app_weather::RealisteWeather {
                     m_tech: tech,
                     m_tech_dry: tech_dry,
@@ -2571,6 +2636,20 @@ impl App {
         } else {
             r#"<div class="rg-cell rg-water"><span class="td-k">Eau</span><span class="rg-sub" id="rg-hydra"></span></div>"#
         };
+        // US-31: « Thermique : confort / froid / chaud » next to Eau (with
+        // clothing layers only).
+        let has_layers = st
+            .physio
+            .as_ref()
+            .and_then(|p| p.rt.thermal.as_ref())
+            .is_some_and(Thermal::has_layers);
+        let water_cell = if has_layers {
+            format!(
+                r#"{water_cell}<div class="rg-cell rg-thermo"><span class="td-k">Thermique</span><span class="rg-sub" id="rg-thermo"></span></div>"#
+            )
+        } else {
+            water_cell.to_string()
+        };
         let structure = format!(
             r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span><span class="rg-hatch" id="rg-enh"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div>{water_cell}</div><p class="td-line" id="td-line"></p><div class="rg-actions"><span class="td-hint">J / K : zone · Maj : relance · U : masquer</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
             dis = if visible { "" } else { " disabled" },
@@ -2625,6 +2704,15 @@ impl App {
                 fields.push(("rg-water".into(), hud_water(h.water_left_l())));
             }
             fields.push(("rg-hydra".into(), hud_hydration(h.deficit())));
+        }
+        if let Some(t) = rt.thermal.as_ref().filter(|t| t.has_layers()) {
+            let text = if t.active() {
+                hud_thermal(t.state(), t.change_left_s)
+            } else {
+                hud_thermal(t.state(), t.change_left_s).replacen("confort", "—", 1)
+            };
+            fields.push(("rg-thermo".into(), text));
+            attrs.push(("rg-thermo".into(), "data-state", t.state().key().into()));
         }
         fields.push(("rg-phead".into(), g.pace_head));
         fields.push(("rg-pace".into(), g.pace));

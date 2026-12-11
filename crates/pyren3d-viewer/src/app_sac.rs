@@ -7,6 +7,11 @@
 //! water and the sweat line in the Sac, the water pills (« Déshydratation »,
 //! « Point d'eau · Remplir : O », « Flasques vides », « Remplissage »).
 //!
+//! US-31: « Mettre / Retirer » a layer (30 s standing), the run's layers
+//! and thermal state in the Sac, the isolation bar at the planned effort
+//! (forecast's most demanding hour), the pills « Vous avez froid » and
+//! « Changement de couche ».
+//!
 //! Child module of `app`. The logic is `pyren3d_terrain::physio::{sac,
 //! sac_ui}`; the page side is `crate::sac`. Nothing here is broadcast (US-24).
 
@@ -18,12 +23,15 @@ use pyren3d_terrain::physio::model::Zones;
 use pyren3d_terrain::physio::params::Params;
 use pyren3d_terrain::physio::points_eau::RouteWater;
 use pyren3d_terrain::physio::sac_ui::{banner_altitude, forecast_banner, fuel_pill, FuelPill};
+use pyren3d_terrain::physio::thermique_ui::{
+    is_thermal_pill, sac_bar, thermal_pill, BarView, PillState, ThermalPill,
+};
 use pyren3d_terrain::trail_mode::keys::SubMode;
 use pyren3d_terrain::weather::MeteoParams;
 use pyren3d_terrain::CameraMode;
 
 use super::App;
-use crate::sac::{Ctx, RunSnap, SacAction, Start, WaterSnap};
+use crate::sac::{ClothingSnap, Ctx, RunSnap, SacAction, Start, WaterSnap};
 use crate::trail_mode as ui;
 
 /// The forecast banner is rebuilt this often.
@@ -48,6 +56,10 @@ pub(super) struct SacAppState {
     pub route_water: Option<RouteWater>,
     /// The water pill on screen (ours).
     water_pill: Option<String>,
+    /// US-31: the isolation bar (rebuilt with the banner).
+    bar: Option<BarView>,
+    /// « Vous avez froid » shown this session (count, for the hooks).
+    pub cold_shown: u32,
 }
 
 /// The pill's clock (`trail_mode::tick_pill` compares with
@@ -76,6 +88,7 @@ impl App {
                 SacAction::Go => self.sac_go(),
                 SacAction::Drink => self.sac_drink(),
                 SacAction::Refill => self.sac_refill(),
+                SacAction::Layer(i) => self.sac_layer(i),
             }
         }
     }
@@ -99,6 +112,22 @@ impl App {
             if let Some(h) = rt.hydration.as_mut() {
                 h.follow(&sac.contenants);
             }
+            // US-31: the run's layers follow while none was changed.
+            if let Some(t) = rt.thermal.as_mut() {
+                t.follow(&Params::v1().vetements, &sac.vetements);
+            }
+        }
+        self.sac.bar = None;
+    }
+
+    /// US-31 « Mettre / Retirer »: layer `i` of the run, 30 s standing. Not
+    /// in pause, one change at a time.
+    fn sac_layer(&mut self, i: usize) {
+        let Some(rt) = self.trail_realiste_mut() else {
+            return;
+        };
+        if let Err(e) = rt.toggle_layer(i) {
+            ui::show_pill(e, 3.0, false, now_s());
         }
     }
 
@@ -187,7 +216,9 @@ impl App {
             .and_then(|(frac, refuel)| refuel.then_some(frac))
             .filter(|_| visible);
         // US-29: low reserves come before our water pill.
-        if low.is_some() && ui::pill_text().is_some_and(|t| is_water_pill(&t)) {
+        if low.is_some()
+            && ui::pill_text().is_some_and(|t| is_water_pill(&t) || is_thermal_pill(&t))
+        {
             ui::hide_pill();
         }
         let Some(rt) = self.trail_realiste_mut() else {
@@ -218,7 +249,41 @@ impl App {
         if low.is_none() {
             self.sac.low_shown = false;
         }
+        self.sac_thermal_pill(visible);
         self.sac_water_pill(visible);
+    }
+
+    /// US-31: « Changement de couche · 25 s » and « Vous avez froid » (before
+    /// the water pill: they outrank « Point d'eau » and « Flasques vides »,
+    /// never low reserves, the reminder, dehydration or a refill).
+    fn sac_thermal_pill(&mut self, visible: bool) {
+        let active = self.trail_realiste_active();
+        let Some(t) = self
+            .trail_physio_mut()
+            .and_then(|rt| rt.thermal.as_mut())
+            .filter(|_| visible && active)
+        else {
+            if ui::pill_text().is_some_and(|t| is_thermal_pill(&t)) {
+                ui::hide_pill();
+            }
+            return;
+        };
+        let state = PillState {
+            change_left_s: t.changing().then_some(t.change_left_s),
+            cold_due: t.cold_message_due(),
+        };
+        let (pill, consumed) = thermal_pill(&state, ui::pill_text().as_deref());
+        if consumed {
+            t.take_cold_message();
+            self.sac.cold_shown += 1;
+        }
+        match pill {
+            ThermalPill::Keep => {}
+            ThermalPill::Show(text, seconds, alert) => {
+                ui::show_pill(&text, seconds, alert, now_s())
+            }
+            ThermalPill::Hide => ui::hide_pill(),
+        }
     }
 
     /// US-29: the water pill (after the food one: low reserves first).
@@ -268,6 +333,28 @@ impl App {
             let current = self.weather.resolved.map(|r| (r.values, r.source));
             let banner = forecast_banner(MeteoParams::v1(), forecast, current, z, now);
             self.sac.banner = Some((banner, banner_altitude(z)));
+            self.sac.bar = None;
+        }
+        // US-31: the isolation bar at the planned effort (zone 2, flat),
+        // at the banner's altitude, for the layers worn at the start.
+        if self.sac.bar.is_none() {
+            let forecast = self
+                .weather
+                .cell
+                .and_then(|c| self.weather.meteo.forecast(c));
+            let current = self.weather.resolved.map(|r| (r.values, r.source));
+            let profile = crate::profil::active_profile();
+            let sac = crate::sac::current();
+            self.sac.bar = Some(sac_bar(
+                Params::v1(),
+                MeteoParams::v1(),
+                profile.as_ref(),
+                &sac.vetements,
+                forecast,
+                current,
+                z,
+                now,
+            ));
         }
         let (banner, alt) = self
             .sac
@@ -328,6 +415,25 @@ impl App {
                 can_refill,
             })
         });
+        // US-31: the run's layers and thermal state.
+        let clothing = self.trail_realiste_ref().and_then(|rt| {
+            let t = rt.thermal.as_ref()?;
+            let v = &rt.engine.params.vetements;
+            Some(ClothingSnap {
+                layers: t.layers.clone(),
+                paused: rt.paused,
+                change_left_s: t.change_left_s,
+                refilling: rt.refilling(),
+                state: t.state(),
+                active: t.active(),
+                g_v: t.g_v(v),
+                last: t.last,
+                changes: t.changes,
+                froid_s: t.froid_s,
+                confort_s: t.confort_s,
+                chaud_s: t.chaud_s,
+            })
+        });
         let p = Params::v1();
         let profile = crate::profil::active_profile();
         let zones = Zones::new(p, profile.as_ref().and_then(|x| x.threshold_fcr(p)));
@@ -352,6 +458,9 @@ impl App {
             sweat_line: line,
             route_water,
             water_pill: self.sac.water_pill.clone(),
+            clothing,
+            bar: self.sac.bar.clone().unwrap_or(BarView::Loading),
+            cold_shown: self.sac.cold_shown,
         }
     }
 

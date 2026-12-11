@@ -18,12 +18,14 @@
 //!   `physio::session::Realiste::mods_now` on top of [`physio_modifiers`]);
 //!   the « point d'eau » filter of US-27 does not depend on the weather.
 //!
+//! * US-31 (done, `crate::physio::thermique`) — IREQ (ISO 11079) inputs:
+//!   [`Conditions::t_c`], `rh_pct`, [`Conditions::wind_mps`] (10 m, × 2/3
+//!   at body height) and [`Conditions::precip_mm_h`] for the wetting of a
+//!   non-waterproof layer (`ThermalWeather::of`); the cold effect (Souffle
+//!   recharging 30 % slower) is `Modifiers::souffle_refill_scale`, set by
+//!   `Realiste::mods_now` — nothing is cold here.
+//!
 //! Extension points (not implemented here):
-//! * US-31 — IREQ (ISO 11079) inputs: [`Conditions::t_c`],
-//!   [`Conditions::wind_mps`] (10 m), [`Conditions::wet`] /
-//!   [`Conditions::precip_mm_h`] for the wetting of a non-waterproof layer;
-//!   the cold effect (Souffle recharging 30 % slower, « Vous avez froid »)
-//!   goes where [`physio_modifiers`] says so — nothing is cold here;
 //! * US-28 — the Sac's forecast banner (« Prévision 9 h – 15 h · 3 000 m
 //!   : … ») reads the hours of [`super::cache::Meteo::forecast`] and brings
 //!   each to the altitude with [`super::atmo::temperature_at`]; it shows
@@ -207,8 +209,9 @@ pub fn m_tech_with_grip(
 ///
 /// US-29: the fluid-balance drift factor multiplies this `drift_scale` in
 /// `Realiste::mods_now` (the viewer rewrites these modifiers every frame).
-/// US-31: the cold effect (Souffle) is not a `Modifiers` field yet; add it
-/// next to these when the clothing balance exists.
+/// US-31: the cold effect (Souffle) is `Modifiers::souffle_refill_scale`,
+/// set by `Realiste::mods_now` from the clothing balance, not here (it
+/// stays `None` from this function).
 pub fn physio_modifiers(base: Modifiers, c: Option<&Conditions>) -> Modifiers {
     let Some(c) = c else {
         return base;

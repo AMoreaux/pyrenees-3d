@@ -227,6 +227,13 @@ pub fn bilan_markup(b: &Bilan, title: &str, candidates: &[Candidate<'_>]) -> Str
             rows.push_str(&row(k, v));
         }
     }
+    // US-31: time in Froid / Confort / Chaud and the layer changes (with
+    // clothing and weather only).
+    if let Some(t) = &b.thermal {
+        for (k, v) in super::thermique_ui::bilan_rows(t) {
+            rows.push_str(&row(k, v));
+        }
+    }
     let total = b.moving_s.max(1e-9);
     let mut zones = String::new();
     let first = if b.zone_s[0] > 0.5 { 0 } else { 1 };

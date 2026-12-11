@@ -15,7 +15,9 @@
 //! * `g_I = forme_I(f) / forme_I(f_mesure)`, piecewise linear in the
 //!   intensity `f` (share of VO2R), with a low resting floor (standing, the
 //!   intensity falls to 0 in 60 s);
-//! * `g_V = 1`: the US-31 hook (clothing).
+//! * `g_V`: the clothing (US-31, [`super::thermique`]): 1 in the thermal
+//!   states Confort and Froid and without clothing; above 1 in « Chaud »
+//!   ([`Hydration::g_v_clothing`], times the parameter `g_v` = 1).
 //!
 //! The shapes are named designer hypotheses in `modele-physio.v1.json`
 //! (`hydratation.g_t`, `hydratation.g_i`), recalibrable without code.
@@ -40,10 +42,14 @@
 //! mass, then 3 % of VO2R per extra point (hypothesis; threshold after
 //! Sawka 2007 and Cheuvront and Kenefick 2014).
 //!
+//! US-31 « Vêtements » (done): `g_V` from the clothing
+//! ([`sweat_factors_with`], fed by `Realiste::step` from
+//! [`super::thermique::Thermal::g_v`]); the stronger drift in « Chaud »
+//! flows through this balance only (more sweat → lower replaced share →
+//! higher fluid drift factor). The clothing mass joins `Sac::mass_g` and the
+//! live carried mass.
+//!
 //! Extension points (not implemented here):
-//! * US-31 « Vêtements »: `g_V` from the clothing ([`sweat_factors`] takes
-//!   it from the parameters today); the clothing mass joins
-//!   `Sac::mass_g` and the live carried mass;
 //! * US-32 « Sortie, autoplay »: the « Boire » (every 15 min, at most the
 //!   loss since the last gorgée) and « Remplir » (potable, 15 m) automatic
 //!   policies call [`Hydration::drink`] and [`Hydration::refill`]; the
@@ -383,9 +389,21 @@ pub fn sweat_factors(
     apparent_c: Option<f64>,
     vo2r: f64,
 ) -> SweatFactors {
+    sweat_factors_with(h, s, apparent_c, vo2r, 1.0)
+}
+
+/// [`sweat_factors`] with the clothing's `g_V` (US-31): `g_V = g_v ×
+/// clothing` (1 × 1 without clothing, bit for bit the US-29 value).
+pub fn sweat_factors_with(
+    h: &HParams,
+    s: &SweatProfile,
+    apparent_c: Option<f64>,
+    vo2r: f64,
+    clothing: f64,
+) -> SweatFactors {
     let gt = g_t(h, apparent_c.unwrap_or(s.ref_temp_c), s.ref_temp_c);
     let gi = g_i(h, vo2r, s.ref_vo2r);
-    let gv = h.g_v;
+    let gv = h.g_v * clothing;
     SweatFactors {
         g_t: gt,
         g_i: gi,
@@ -496,6 +514,9 @@ pub struct Hydration {
     pub refill_left_s: f64,
     /// Factors of the last tick.
     pub factors: SweatFactors,
+    /// US-31: `g_V` of the clothing (1 without clothing or out of
+    /// « Chaud »), set by `Realiste::step` before each tick.
+    pub g_v_clothing: f64,
 }
 
 impl Hydration {
@@ -513,6 +534,7 @@ impl Hydration {
             gorgees: 0,
             refill_left_s: 0.0,
             factors: SweatFactors::default(),
+            g_v_clothing: 1.0,
         }
     }
 
@@ -615,7 +637,7 @@ impl Hydration {
         if !(dt > 0.0 && dt.is_finite()) {
             return;
         }
-        self.factors = sweat_factors(h, &self.sweat, self.apparent_c, vo2r);
+        self.factors = sweat_factors_with(h, &self.sweat, self.apparent_c, vo2r, self.g_v_clothing);
         self.lost_l += self.factors.rate_l_h * dt / 3_600.0;
         self.refill_left_s = (self.refill_left_s - dt).max(0.0);
         let d = self.deficit();

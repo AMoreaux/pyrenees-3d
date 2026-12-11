@@ -120,9 +120,13 @@ daytime mean over the two years (gusts are much stronger).
   shows `ui::CREDIT_TEXT`.
 - US-29: sweat factor g_T from `Conditions::t_c` / `rh_pct` (or
   `apparent_c`); the fluid-balance drift multiplies in `physio_modifiers`.
-- US-31: IREQ inputs `Conditions::t_c`, `wind_mps`, `wet`, `precip_mm_h`; the
-  cold effect (Souffle, « Vous avez froid ») is to be added next to
-  `physio_modifiers`.
+- US-31 (done, [`vetements.md`](vetements.md)): IREQ inputs
+  `Conditions::t_c`, `rh_pct`, `wind_mps` (10 m, × 2/3 at body height) and
+  `precip_mm_h` (wetting of a non-waterproof layer) via
+  `thermique::ThermalWeather::of`; the cold effect is
+  `Modifiers::souffle_refill_scale`, set by `Realiste::mods_now` on top of
+  `physio_modifiers` (which stays unchanged). The Sac's isolation bar reads
+  the forecast hours at the banner's altitude (most demanding hour).
 
 ## Hooks
 

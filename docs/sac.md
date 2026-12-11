@@ -1,8 +1,8 @@
 # Sac et alimentation (US-28)
 
 Carry carbohydrates, eat them during a Réaliste run, and see the effect on
-the glycogen. This story opens the Sac panel (key **O**), which US-29
-(water) and US-31 (clothing) will fill.
+the glycogen. This story opens the Sac panel (key **O**), filled by US-29
+(water) and US-31 (clothing).
 
 Code: `crates/pyren3d-terrain/src/physio/sac.rs` (articles, Sac, gut pool,
 reminder, account row) and `sac_ui.rs` (panel, forecast banner, Réaliste
@@ -103,5 +103,10 @@ estimated time)` from 15 min on; the times are those of the plain estimate
   the `water_l` row of the bilan. The live carried mass (food left +
   water left + empty containers) now feeds `Modifiers::carried_kg` in the
   Réaliste (`Realiste::mods_now`); an empty Sac gives 0.
-- US-31: layers in the Vêtements column; their mass in `Sac::mass_g` and
-  in the live carried mass; `g_V` of the sweat; the isolation bar.
+- US-31 (done, [`vetements.md`](vetements.md)): layers in the Vêtements
+  column (`Sac::vetements`, `thermique::Couche`); every layer, worn or
+  packed, in `Sac::mass_g` and in the live carried mass; `g_V` of the sweat;
+  the isolation bar; « Mettre / Retirer » in the Réaliste (30 s). Column
+  `public.sac.vetements` (`20261211220000_vetements.sql`, nullable); a table
+  without it keeps the layers on this device (`CLOTHING_COLUMN`, one
+  discreet message, no retry loop).

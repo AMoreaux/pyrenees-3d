@@ -814,6 +814,19 @@ body[data-mode="trail"] #viewport {
   font-variant-numeric: tabular-nums;
 }
 
+/* US-31: « Thermique : confort / froid / chaud » next to Eau. */
+.rg-thermo {
+  min-width: 70px;
+}
+
+.rg-thermo .rg-sub[data-state="froid"] {
+  color: #5fd4e6;
+}
+
+.rg-thermo .rg-sub[data-state="chaud"] {
+  color: #f0b44c;
+}
+
 /* US-29: water points of the Réaliste (within 500 m of the runner only), a
    small blue drop; hollow for « potabilité non garantie ». Over the
    terrain, under the summit labels, never catching the pointer. */

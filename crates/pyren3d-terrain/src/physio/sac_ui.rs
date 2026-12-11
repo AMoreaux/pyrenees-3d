@@ -685,12 +685,31 @@ pub fn panel_markup(a: &Alimentation, v: &PanelView<'_>) -> String {
 
 /// The whole panel; `water` (US-29) fills the Eau column
 /// ([`super::hydratation_ui::eau_column`]). The Vêtements column stays the
-/// US-31 placeholder.
+/// US-28 placeholder (see [`panel_markup_full`] for US-31).
 pub fn panel_markup_with(
     a: &Alimentation,
     v: &PanelView<'_>,
     water: Option<&super::hydratation_ui::WaterPanel<'_>>,
 ) -> String {
+    panel_markup_full(a, v, water, None)
+}
+
+/// The whole panel; `clothing` (US-31) fills the Vêtements column
+/// ([`super::thermique_ui::vetements_column`]) and adds the isolation bar
+/// below the columns.
+pub fn panel_markup_full(
+    a: &Alimentation,
+    v: &PanelView<'_>,
+    water: Option<&super::hydratation_ui::WaterPanel<'_>>,
+    clothing: Option<&super::thermique_ui::ClothingPanel<'_>>,
+) -> String {
+    let vet = match clothing {
+        Some(c) => super::thermique_ui::vetements_column(&super::params::Params::v1().vetements, c),
+        None => r#"<p class="sac-ph">Les couches de vêtements arriveront ici.</p>"#.to_string(),
+    };
+    let iso = clothing
+        .map(|c| super::thermique_ui::bar_markup(c.bar))
+        .unwrap_or_default();
     let eau = match water {
         Some(w) => super::hydratation_ui::eau_column(w),
         None => r#"<p class="sac-ph">Flasques et points d’eau arriveront ici.</p>"#.to_string(),
@@ -747,7 +766,7 @@ pub fn panel_markup_with(
         "Préparation · touche O"
     };
     format!(
-        r#"<div class="sac-card" role="dialog" aria-labelledby="sac-title"><div class="sac-head"><p class="sac-title" id="sac-title">Sac</p><p class="sac-sub">{sub}</p><button type="button" class="sac-close" data-sac="close" aria-label="Fermer le sac (O)" title="Fermer (O, Échap)">×</button></div><div class="sac-banner"><p class="sac-fc" id="sac-fc">{line}</p>{banner_note}{credit}</div><div class="sac-cols"><section class="sac-col sac-vet" aria-label="Vêtements"><h3 class="sac-h">Vêtements</h3><p class="sac-ph">Les couches de vêtements arriveront ici.</p></section><section class="sac-col sac-alim" aria-label="Alimentation"><h3 class="sac-h">Alimentation</h3>{food}</section><section class="sac-col sac-eau" aria-label="Eau"><h3 class="sac-h">Eau</h3>{eau}</section></div><div class="sac-foot"><dl class="sac-dl"><dt>Masse du sac</dt><dd id="sac-mass">{mass}</dd><dt>Apport prévu</dt><dd><span id="sac-intake">{intake}</span> <span class="sac-dim" id="sac-landmark">{landmark}</span><span class="sac-note sac-block" id="sac-intake-note">{note}</span></dd>{duration}<dt>Rappel</dt><dd><button type="button" class="sac-switch" role="switch" data-sac="rappel" aria-checked="{rappel}" aria-label="Rappel toutes les 45 min sans glucides"><span class="sac-knob"></span></button> <span class="sac-dim">toutes les 45 min sans glucides</span></dd></dl><div class="sac-go-box">{start}</div></div>{message}<p class="sac-store">{storage}</p></div>"#,
+        r#"<div class="sac-card" role="dialog" aria-labelledby="sac-title"><div class="sac-head"><p class="sac-title" id="sac-title">Sac</p><p class="sac-sub">{sub}</p><button type="button" class="sac-close" data-sac="close" aria-label="Fermer le sac (O)" title="Fermer (O, Échap)">×</button></div><div class="sac-banner"><p class="sac-fc" id="sac-fc">{line}</p>{banner_note}{credit}</div><div class="sac-cols"><section class="sac-col sac-vet" aria-label="Vêtements"><h3 class="sac-h">Vêtements</h3>{vet}</section><section class="sac-col sac-alim" aria-label="Alimentation"><h3 class="sac-h">Alimentation</h3>{food}</section><section class="sac-col sac-eau" aria-label="Eau"><h3 class="sac-h">Eau</h3>{eau}</section></div>{iso}<div class="sac-foot"><dl class="sac-dl"><dt>Masse du sac</dt><dd id="sac-mass">{mass}</dd><dt>Apport prévu</dt><dd><span id="sac-intake">{intake}</span> <span class="sac-dim" id="sac-landmark">{landmark}</span><span class="sac-note sac-block" id="sac-intake-note">{note}</span></dd>{duration}<dt>Rappel</dt><dd><button type="button" class="sac-switch" role="switch" data-sac="rappel" aria-checked="{rappel}" aria-label="Rappel toutes les 45 min sans glucides"><span class="sac-knob"></span></button> <span class="sac-dim">toutes les 45 min sans glucides</span></dd></dl><div class="sac-go-box">{start}</div></div>{message}<p class="sac-store">{storage}</p></div>"#,
         line = esc(&v.banner.line),
         food = food_column(v),
         mass = d("sac-mass"),
