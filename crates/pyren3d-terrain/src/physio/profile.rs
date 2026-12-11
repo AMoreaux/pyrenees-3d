@@ -1,7 +1,14 @@
 //! The runner's profile (US-25): fields, plausible ranges with French
 //! messages, the « Estimer » formulas, the form draft (text as typed), the
 //! local copy (`localStorage`, [`LOCAL_KEY`]) and the `public.profil_physio`
-//! row (`supabase/migrations/20261205110000_profil_physio.sql`).
+//! row (`supabase/migrations/20261205110000_profil_physio.sql`, sweat
+//! columns of US-29 in `20261211200000_hydratation.sql`).
+//!
+//! US-29 adds three OPTIONAL fields: the sweat rate (L/h) and its
+//! measurement conditions (apparent temperature, °C, and the HR zone of the
+//! effort). Empty, the model uses 1,0 L/h « à mesurer » (PO 6.10) at the
+//! reference conditions of `modele-physio.v1.json`; profiles saved before
+//! US-29 load unchanged (the fields default to `None`).
 
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +31,9 @@ pub const AGE: (f64, f64) = (10.0, 100.0);
 /// Threshold pace, s/km (2:30 to 15:00).
 pub const PACE_S_PER_KM: (f64, f64) = (150.0, 900.0);
 pub const STOCK_G: (f64, f64) = (100.0, 1_000.0);
+/// US-29: sweat rate, L/h, and its measurement temperature, °C.
+pub const SWEAT_L_H: (f64, f64) = (0.3, 3.0);
+pub const SWEAT_TEMP_C: (f64, f64) = (-10.0, 40.0);
 
 /// « Disponibilité en glucides au départ ».
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +101,15 @@ pub struct Profile {
     pub vo2max_estimated: bool,
     #[serde(default)]
     pub hr_max_estimated: bool,
+    /// US-29: measured sweat rate, L/h (`None`: 1,0 L/h « à mesurer »).
+    #[serde(default)]
+    pub sweat_rate_l_h: Option<f64>,
+    /// US-29: apparent temperature of the measurement, °C.
+    #[serde(default)]
+    pub sweat_ref_temp_c: Option<f64>,
+    /// US-29: HR zone of the measurement effort (1 … 5).
+    #[serde(default)]
+    pub sweat_ref_zone: Option<u8>,
 }
 
 /// FC max = 208 − 0,7 × âge (Tanaka, Monahan and Seals 2001), rounded.
@@ -155,10 +174,13 @@ pub enum Field {
     Age,
     Threshold,
     Stock,
+    /// US-29.
+    SweatRate,
+    SweatTemp,
 }
 
 impl Field {
-    pub const ALL: [Field; 7] = [
+    pub const ALL: [Field; 9] = [
         Field::Mass,
         Field::Vo2max,
         Field::HrMax,
@@ -166,6 +188,8 @@ impl Field {
         Field::Age,
         Field::Threshold,
         Field::Stock,
+        Field::SweatRate,
+        Field::SweatTemp,
     ];
 
     /// `id` of the input (`pf-…`).
@@ -178,6 +202,8 @@ impl Field {
             Field::Age => "pf-age",
             Field::Threshold => "pf-threshold",
             Field::Stock => "pf-stock",
+            Field::SweatRate => "pf-sweat",
+            Field::SweatTemp => "pf-sweat-temp",
         }
     }
 
@@ -211,6 +237,10 @@ pub struct Draft {
     pub advanced: bool,
     pub vo2max_estimated: bool,
     pub hr_max_estimated: bool,
+    /// US-29: « Taux de sueur (L/h) », « mesuré à … °C », zone (1 … 5).
+    pub sweat_rate: String,
+    pub sweat_temp: String,
+    pub sweat_zone: Option<u8>,
 }
 
 /// « 68 », « 56,9 » (decimal comma).
@@ -300,6 +330,9 @@ impl Draft {
             advanced: p.carb_stock_g.is_some(),
             vo2max_estimated: p.vo2max_estimated,
             hr_max_estimated: p.hr_max_estimated,
+            sweat_rate: p.sweat_rate_l_h.map(format_number).unwrap_or_default(),
+            sweat_temp: p.sweat_ref_temp_c.map(format_number).unwrap_or_default(),
+            sweat_zone: p.sweat_ref_zone,
         }
     }
 
@@ -313,6 +346,8 @@ impl Draft {
             Field::Age => &self.age,
             Field::Threshold => &self.threshold,
             Field::Stock => &self.stock,
+            Field::SweatRate => &self.sweat_rate,
+            Field::SweatTemp => &self.sweat_temp,
         }
     }
 
@@ -335,6 +370,8 @@ impl Draft {
             Field::Age => &mut self.age,
             Field::Threshold => &mut self.threshold,
             Field::Stock => &mut self.stock,
+            Field::SweatRate => &mut self.sweat_rate,
+            Field::SweatTemp => &mut self.sweat_temp,
         };
         *slot = text.to_string();
     }
@@ -476,6 +513,28 @@ impl Draft {
         } else {
             None
         };
+        // US-29, optional: the conditions only count with a rate.
+        let sweat = match parse_number(&self.sweat_rate) {
+            Ok(None) => None,
+            Ok(Some(r)) if in_range(r, SWEAT_L_H) => Some(r),
+            _ => {
+                errors.push((Field::SweatRate, ERR_SWEAT));
+                None
+            }
+        };
+        let sweat_temp = match parse_number(&self.sweat_temp) {
+            Ok(None) => None,
+            Ok(Some(t)) if in_range(t, SWEAT_TEMP_C) => Some(t),
+            _ => {
+                errors.push((Field::SweatTemp, ERR_SWEAT_TEMP));
+                None
+            }
+        };
+        let (sweat_temp, sweat_zone) = if sweat.is_some() {
+            (sweat_temp, self.sweat_zone.filter(|z| (1..=5).contains(z)))
+        } else {
+            (None, None)
+        };
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -492,11 +551,21 @@ impl Draft {
                 carb_stock_g: stock,
                 vo2max_estimated: self.vo2max_estimated,
                 hr_max_estimated: self.hr_max_estimated,
+                sweat_rate_l_h: sweat,
+                sweat_ref_temp_c: sweat_temp,
+                sweat_ref_zone: sweat_zone,
             }),
             _ => Err(Vec::new()),
         }
     }
 }
+
+pub const ERR_SWEAT: &str = "Taux de sueur entre 0,3 et 3,0 L/h (ou vide : 1,0 L/h à mesurer).";
+pub const ERR_SWEAT_TEMP: &str = "Température de mesure entre −10 et 40 °C.";
+
+/// The US-29 columns of the row (`20261211200000_hydratation.sql`): left
+/// out of the request when the account's table does not have them yet.
+pub const SWEAT_COLUMNS: [&str; 3] = ["sweat_rate_l_h", "sweat_ref_temp_c", "sweat_ref_zone"];
 
 /// One row of `public.profil_physio`. Column names match the migration (a
 /// unit test checks them). `user_id` is the account; a row exists only with
@@ -519,6 +588,13 @@ pub struct ProfilPhysioRow {
     /// ISO 8601 (UTC).
     pub consent_at: String,
     pub params_version: u32,
+    /// US-29 (nullable columns; absent in rows written before).
+    #[serde(default)]
+    pub sweat_rate_l_h: Option<f64>,
+    #[serde(default)]
+    pub sweat_ref_temp_c: Option<f64>,
+    #[serde(default)]
+    pub sweat_ref_zone: Option<u8>,
 }
 
 /// `2026-12-05T14:03:00.000Z` from Unix ms.
@@ -554,7 +630,24 @@ impl ProfilPhysioRow {
             source: "manuel".into(),
             consent_at: iso_utc(consent_at_ms),
             params_version: Params::v1().version,
+            sweat_rate_l_h: p.sweat_rate_l_h,
+            sweat_ref_temp_c: p.sweat_ref_temp_c,
+            sweat_ref_zone: p.sweat_ref_zone,
         }
+    }
+
+    /// The row as JSON for the request; `with_sweat: false` leaves the US-29
+    /// columns out (a table without the migration yet: the rest is saved).
+    pub fn to_json(&self, with_sweat: bool) -> serde_json::Value {
+        let mut v = serde_json::to_value(self).unwrap_or_default();
+        if !with_sweat {
+            if let Some(o) = v.as_object_mut() {
+                for c in SWEAT_COLUMNS {
+                    o.remove(c);
+                }
+            }
+        }
+        v
     }
 
     /// The profile (re-validated) and the consent instant, from a row
@@ -574,6 +667,9 @@ impl ProfilPhysioRow {
             carb_stock_g: row.carb_stock_g,
             vo2max_estimated: row.vo2max_estimated,
             hr_max_estimated: row.hr_max_estimated,
+            sweat_rate_l_h: row.sweat_rate_l_h,
+            sweat_ref_temp_c: row.sweat_ref_temp_c,
+            sweat_ref_zone: row.sweat_ref_zone,
         };
         let profile = Draft::from_profile(&profile).validate(true).ok()?;
         Some((profile, consent))
@@ -722,6 +818,69 @@ pub(crate) mod tests {
         assert_eq!(Profile::from_local_json(&bad.to_local_json()), None);
     }
 
+    /// US-29: optional sweat fields; empty → none (1,0 L/h « à mesurer »
+    /// in the model); ranges in French; conditions only with a rate.
+    #[test]
+    fn sweat_fields_are_optional_and_checked() {
+        let p = draft().validate(true).unwrap();
+        assert_eq!(
+            (p.sweat_rate_l_h, p.sweat_ref_temp_c, p.sweat_ref_zone),
+            (None, None, None)
+        );
+        let mut d = draft();
+        d.set(Field::SweatRate, "1,4");
+        d.set(Field::SweatTemp, "28");
+        d.sweat_zone = Some(3);
+        let p = d.validate(true).unwrap();
+        assert_eq!(
+            (p.sweat_rate_l_h, p.sweat_ref_temp_c, p.sweat_ref_zone),
+            (Some(1.4), Some(28.0), Some(3))
+        );
+        assert_eq!(Draft::from_profile(&p).sweat_rate, "1,4");
+        assert_eq!(Draft::from_profile(&p).sweat_zone, Some(3));
+        d.set(Field::SweatRate, "0,2");
+        assert_eq!(
+            d.validate(false).unwrap_err(),
+            vec![(Field::SweatRate, ERR_SWEAT)]
+        );
+        d.set(Field::SweatRate, "3,5");
+        assert!(d.validate(true).is_err());
+        d.set(Field::SweatRate, "x");
+        assert!(d.validate(true).is_err());
+        d.set(Field::SweatRate, "1");
+        d.set(Field::SweatTemp, "45");
+        assert_eq!(
+            d.validate(false).unwrap_err(),
+            vec![(Field::SweatTemp, ERR_SWEAT_TEMP)]
+        );
+        d.set(Field::SweatTemp, "−5".replace('−', "-").as_str());
+        assert_eq!(d.validate(true).unwrap().sweat_ref_temp_c, Some(-5.0));
+        // No rate: the conditions are not kept.
+        d.set(Field::SweatRate, "");
+        let p = d.validate(true).unwrap();
+        assert_eq!((p.sweat_ref_temp_c, p.sweat_ref_zone), (None, None));
+    }
+
+    /// A profile saved before US-29 (no sweat keys) loads unchanged.
+    #[test]
+    fn profiles_saved_before_us29_load() {
+        let old = r#"{"mass_kg":68.0,"vo2max":52.0,"hr_max":186.0,"hr_rest":50.0,"age":null,"threshold_hr":null,"threshold_pace_s_per_km":null,"carbs":"normal","carb_stock_g":null,"vo2max_estimated":false,"hr_max_estimated":false,"v":1}"#;
+        let p = Profile::from_local_json(old).unwrap();
+        assert_eq!(p, draft().validate(true).unwrap());
+        assert_eq!(p.sweat_rate_l_h, None);
+        let mut with = p.clone();
+        with.sweat_rate_l_h = Some(1.2);
+        assert_eq!(Profile::from_local_json(&with.to_local_json()), Some(with));
+        // A row read back from a table without the US-29 columns.
+        let row = ProfilPhysioRow::new("u1", &p, 1_796_479_380_000.0);
+        let v = row.to_json(false);
+        for c in SWEAT_COLUMNS {
+            assert!(v.get(c).is_none(), "{c}");
+        }
+        assert_eq!(ProfilPhysioRow::from_json(&v).unwrap().0, p);
+        assert!(row.to_json(true).get("sweat_rate_l_h").is_some());
+    }
+
     #[test]
     fn iso_timestamp() {
         assert_eq!(iso_utc(0.0), "1970-01-01T00:00:00.000Z");
@@ -735,8 +894,11 @@ pub(crate) mod tests {
         let prof = draft().validate(true).unwrap();
         let row = ProfilPhysioRow::new("u1", &prof, 1_796_479_380_000.0);
         let value = serde_json::to_value(&row).unwrap();
-        let migration =
-            include_str!("../../../../supabase/migrations/20261205110000_profil_physio.sql");
+        // US-29: the sweat columns live in the later migration.
+        let migration = concat!(
+            include_str!("../../../../supabase/migrations/20261205110000_profil_physio.sql"),
+            include_str!("../../../../supabase/migrations/20261211200000_hydratation.sql")
+        );
         for key in value.as_object().unwrap().keys() {
             assert!(
                 migration.contains(&format!("  {key} ")),

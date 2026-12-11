@@ -9,13 +9,16 @@
 //! * thermoregulation: Steadman's apparent temperature → the multiplier of
 //!   the US-25 drift (displayed HR only; Ḗ never changes).
 //!
+//! * US-29 (done, `crate::physio::hydratation`) — sweat `taux_profil × g_T
+//!   × g_I × g_V`: `g_T` reads [`Conditions::apparent_c`] (Steadman, so the
+//!   humidity counts) at the runner; the fluid drift factor (`d_ref`
+//!   between +5 % and +10 %, Hamilton et al. 1991) multiplies the
+//!   `drift_scale` this module puts in the modifiers
+//!   (`hydratation::combined_drift_scale`, applied by
+//!   `physio::session::Realiste::mods_now` on top of [`physio_modifiers`]);
+//!   the « point d'eau » filter of US-27 does not depend on the weather.
+//!
 //! Extension points (not implemented here):
-//! * US-29 — sweat `taux_profil × g_T × g_I × g_V`: `g_T` reads
-//!   [`Conditions::t_c`] and [`Conditions::rh_pct`] (or
-//!   [`Conditions::apparent_c`]); the drift `d_ref` interpolated between
-//!   +5 % and +10 % by the fluid balance multiplies with
-//!   [`Conditions::drift_scale`] in [`physio_modifiers`]; the « point
-//!   d'eau » filter of US-27 does not depend on the weather;
 //! * US-31 — IREQ (ISO 11079) inputs: [`Conditions::t_c`],
 //!   [`Conditions::wind_mps`] (10 m), [`Conditions::wet`] /
 //!   [`Conditions::precip_mm_h`] for the wetting of a non-waterproof layer;
@@ -202,7 +205,8 @@ pub fn m_tech_with_grip(
 /// neutral weather is exactly `Modifiers::default()` there. Ḗ never
 /// depends on them.
 ///
-/// US-29: multiply the fluid-balance drift factor here.
+/// US-29: the fluid-balance drift factor multiplies this `drift_scale` in
+/// `Realiste::mods_now` (the viewer rewrites these modifiers every frame).
 /// US-31: the cold effect (Souffle) is not a `Modifiers` field yet; add it
 /// next to these when the clothing balance exists.
 pub fn physio_modifiers(base: Modifiers, c: Option<&Conditions>) -> Modifiers {

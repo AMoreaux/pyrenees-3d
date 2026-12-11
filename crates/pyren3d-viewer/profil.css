@@ -393,3 +393,8 @@
   font-size: 11px;
   line-height: 1.4;
 }
+
+/* US-29: room for the « 1,0 · à mesurer » placeholder. */
+#pf-sweat {
+  width: 132px;
+}

@@ -17,14 +17,22 @@
 //! * [`ui`]: the form (MockProfil) and the Réaliste readout;
 //! * [`sac`]: US-28, articles, the Sac, the gut pool and the reminder;
 //! * [`sac_ui`]: US-28, the Sac panel (MockSac), its forecast banner and
-//!   the Réaliste messages.
+//!   the Réaliste messages;
+//! * [`hydratation`]: US-29, containers, sweat `taux × g_T × g_I × g_V`,
+//!   fluid balance, drift factor, Boire / Remplir;
+//! * [`points_eau`]: US-29, the water-point extract, distances, the
+//!   Découvrir filter;
+//! * [`hydratation_ui`]: US-29, the Eau column, HUD, pills, bilan rows.
 //!
 //! Nothing here is ever broadcast by the multiplayer (US-24).
 
 pub mod compare;
 pub mod estimate;
+pub mod hydratation;
+pub mod hydratation_ui;
 pub mod model;
 pub mod params;
+pub mod points_eau;
 pub mod profile;
 pub mod realiste_ui;
 pub mod sac;

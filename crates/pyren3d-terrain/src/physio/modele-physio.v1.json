@@ -58,6 +58,32 @@
     "repere_g_h": [30.0, 60.0],
     "rappel_s": 2700.0
   },
+  "hydratation": {
+    "taux_defaut_l_h": 1.0,
+    "temperature_reference_defaut_c": 20.0,
+    "zone_reference_defaut": 2,
+    "g_t": {
+      "temperatures_c": [-10.0, 0.0, 10.0, 20.0, 30.0, 40.0],
+      "forme": [0.4, 0.5, 0.7, 1.0, 1.4, 1.8],
+      "plancher": 0.3,
+      "plafond": 2.5
+    },
+    "g_i": {
+      "vo2r": [0.0, 0.3, 0.5, 0.65, 0.8, 1.0],
+      "forme": [0.1, 0.45, 0.7, 0.85, 1.0, 1.2],
+      "plancher_repos": 0.1,
+      "plafond": 2.0
+    },
+    "g_v": 1.0,
+    "d_ref_remplacement": 0.05,
+    "d_ref_sans_boisson": 0.10,
+    "seuil_deshydratation": 0.02,
+    "plafond_par_point_vo2r": 0.03,
+    "gorgee_ml": 150.0,
+    "remplissage_s_par_contenant": 20.0,
+    "visible_m": 500.0,
+    "remplir_m": 15.0
+  },
   "notes": {
     "minetti": "Publiée : Minetti et al. 2002 (J Appl Physiol), polynômes d'ordre 5 recopiés tels quels, C en J·kg⁻¹·m⁻¹, i pente en fraction. Cr(0) = 3,6 contre 3,40 mesuré : écart documenté, le polynôme est gardé partout pour la continuité.",
     "minetti_out_of_domain": "Hypothèse designer : au-dessus de +0,45, extrapolation linéaire (tangente au bord) ; au-dessous de −0,45, C(−0,45). HUD : « Pente hors domaine du modèle ».",
@@ -82,6 +108,17 @@
     "alimentation_plafonds": "Hypothèse designer : ces repères servent de plafonds de disponibilité — au plus 60 g/h absorbés (`plafond_glucose_g_h`), 90 g/h (`plafond_multi_g_h`) seulement pour une portion glucose + fructose quand la séance dure depuis au moins 2,5 h (`seuil_multi_h`) ; les portions glucose seul restent à 60 g/h.",
     "alimentation_delai": "Hypothèse designer : une portion mangée devient disponible après 15 min (`delai_absorption_s` = 900 s), puis s'absorbe au plafond.",
     "alimentation_epargne": "Hypothèse designer, limite documentée : l'apport absorbé épargne le glycogène 1 pour 1 dans un réservoir unique, au plus à hauteur de l'utilisation de glucides du moment (le stock ne remonte jamais, ne dépasse jamais G₀) ; dans la réalité l'apport exogène épargne surtout le glycogène hépatique. Sans apport, la courbe est celle de l'US-25 ; un déficit vide le stock plus vite, seul mécanisme de « bonk ».",
-    "alimentation_rappel": "Hypothèse designer : rappel discret après 45 min de séance sans glucides (`rappel_s` = 2 700 s), répété toutes les 45 min, désactivable ; le temps de pause ne compte pas."
+    "alimentation_rappel": "Hypothèse designer : rappel discret après 45 min de séance sans glucides (`rappel_s` = 2 700 s), répété toutes les 45 min, désactivable ; le temps de pause ne compte pas.",
+    "hydratation_taux": "Publiée (plage) : débits de sueur très individuels, souvent 0,5–2,0 L/h (ACSM, Sawka et al. 2007). Le profil porte un taux personnel et ses conditions de mesure ; sans taux saisi : 1,0 L/h marqué « à mesurer », milieu de la plage (décision PO 6.10). Pas de formule universelle : sueur = taux_profil × g_T × g_I × g_V, chaque facteur vaut 1 dans les conditions saisies. Évolution prévue : débit sudoral requis du PHS (ISO 7933) dans son domaine.",
+    "hydratation_reference": "Hypothèse designer : sans conditions saisies, le taux (saisi ou par défaut) est réputé mesuré à 20 °C ressentis (`temperature_reference_defaut_c`), au milieu de la zone 2 (`zone_reference_defaut`). La température saisie est comparée à la température ressentie de Steadman au coureur (US-30).",
+    "hydratation_g_t": "Hypothèse designer, recalibrable : g_T = forme(T) / forme(T_mesure), forme linéaire par morceaux de la température ressentie (ancres `temperatures_c` / `forme`, constante au-delà des bornes), puis bornée par `plancher` et `plafond`. Vaut 1 à la température de mesure, croissante.",
+    "hydratation_g_i": "Hypothèse designer, recalibrable : g_I = forme(f) / forme(f_mesure), forme linéaire par morceaux de l'intensité f en part de VO2R (ancres `vo2r` / `forme`), bornée par `plancher_repos` (à l'arrêt, f revient à 0 en 60 s : sueur résiduelle faible) et `plafond`. Vaut 1 à l'intensité de mesure (milieu de la zone saisie), croissante.",
+    "hydratation_g_v": "Hypothèse designer : g_V = 1 (vêtements neutres) ; l'US-31 (Vêtements) le remplacera par l'effet de la tenue.",
+    "hydratation_bilan": "Hypothèse designer : 1 L de sueur = 1 kg ; bilan = max(0, perdu − bu) / masse corporelle. Boire plus que la perte ne crée pas de surplus. Une gorgée compte entièrement et tout de suite (pas de délai de vidange gastrique). Électrolytes et hyponatrémie hors périmètre.",
+    "hydratation_derive": "Publiée (deux valeurs) : Hamilton et al. 1991 — dérive de FC d'environ +5 % avec remplacement intégral des pertes, +10 % sans boisson. Hypothèse designer : d_ref interpolé linéairement entre les deux par la part remplacée (bu / perdu, bornée 0–1 ; rien perdu = remplacement intégral) ; le facteur d_ref / 5 % ∈ [1, 2] multiplie la dérive de l'US-25 et le facteur chaleur de l'US-30. Le coefficient de FC par % de masse de Montain et Coyle 1992 n'est pas utilisé tant qu'il n'est pas extrait de l'article.",
+    "hydratation_plafond": "Publiée (seuil) : une déshydratation au-delà de 2 % de la masse dégrade la performance aérobie, surtout à la chaleur (Sawka et al. 2007 ; Cheuvront et Kenefick 2014). Hypothèse designer, sans prétention de mesure : au-delà de −2 %, plafond d'intensité réduit de 3 % de VO2R par point supplémentaire (linéaire) ; avant −2 %, aucun effet.",
+    "hydratation_gorgee": "Hypothèse de jeu : un clic sur « Boire » = une gorgée de 150 ml (`gorgee_ml`), prise dans le premier contenant non vide.",
+    "hydratation_remplissage": "Hypothèse de jeu (page, tableau US-32) : « Remplir » remplit tous les contenants et immobilise 20 s par contenant à remplir (`remplissage_s_par_contenant`).",
+    "hydratation_points": "Hypothèse designer : points d'eau visibles en Réaliste à moins de 500 m du coureur (`visible_m`), action Remplir à 15 m (`remplir_m`), même distance pour le filtre « Point d'eau sur le parcours » de Découvrir. Sources OSM natural=spring, amenity=drinking_water, refuges US-20 avec drinking_water=yes ; une source sans ce tag porte « potabilité non garantie »."
   }
 }

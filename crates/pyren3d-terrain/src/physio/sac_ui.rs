@@ -34,8 +34,19 @@ fn comma(x: f64, decimals: usize) -> String {
     format!("{x:.decimals$}").replace('.', ",")
 }
 
+/// Quantities shown in the Sac are never negative: tiny negative drift
+/// (« -0 g » after a run with nothing eaten), −0.0 and NaN read 0.
+fn non_negative(x: f64) -> f64 {
+    if x > 0.0 {
+        x
+    } else {
+        0.0
+    }
+}
+
 /// « 25 g », « 22,5 g ».
 pub fn format_grams(g: f64) -> String {
+    let g = non_negative(g);
     if (g - g.round()).abs() < 0.05 {
         format!("{:.0}\u{202f}g", g.round())
     } else {
@@ -45,6 +56,7 @@ pub fn format_grams(g: f64) -> String {
 
 /// « 320 g », « 2,1 kg ».
 pub fn format_mass(g: f64) -> String {
+    let g = non_negative(g);
     if g < 1_000.0 {
         format!("{:.0}\u{202f}g", g.round())
     } else {
@@ -64,7 +76,7 @@ pub fn format_hours(h: f64) -> String {
 
 /// « 45 g/h ».
 pub fn format_rate(g_h: f64) -> String {
-    format!("{:.0}\u{202f}g/h", g_h.round())
+    format!("{:.0}\u{202f}g/h", non_negative(g_h).round())
 }
 
 /// « Gel · × 4 ».
@@ -665,8 +677,24 @@ fn food_column(v: &PanelView<'_>) -> String {
     html
 }
 
-/// The whole panel (MockSac). No isolation bar (US-31).
+/// The whole panel (MockSac) with the US-28 placeholder in the Eau column
+/// (no hydration view). No isolation bar (US-31).
 pub fn panel_markup(a: &Alimentation, v: &PanelView<'_>) -> String {
+    panel_markup_with(a, v, None)
+}
+
+/// The whole panel; `water` (US-29) fills the Eau column
+/// ([`super::hydratation_ui::eau_column`]). The Vêtements column stays the
+/// US-31 placeholder.
+pub fn panel_markup_with(
+    a: &Alimentation,
+    v: &PanelView<'_>,
+    water: Option<&super::hydratation_ui::WaterPanel<'_>>,
+) -> String {
+    let eau = match water {
+        Some(w) => super::hydratation_ui::eau_column(w),
+        None => r#"<p class="sac-ph">Flasques et points d’eau arriveront ici.</p>"#.to_string(),
+    };
     let dynamic: std::collections::HashMap<&str, String> = if v.blank_dynamic {
         Default::default()
     } else {
@@ -719,7 +747,7 @@ pub fn panel_markup(a: &Alimentation, v: &PanelView<'_>) -> String {
         "Préparation · touche O"
     };
     format!(
-        r#"<div class="sac-card" role="dialog" aria-labelledby="sac-title"><div class="sac-head"><p class="sac-title" id="sac-title">Sac</p><p class="sac-sub">{sub}</p><button type="button" class="sac-close" data-sac="close" aria-label="Fermer le sac (O)" title="Fermer (O, Échap)">×</button></div><div class="sac-banner"><p class="sac-fc" id="sac-fc">{line}</p>{banner_note}{credit}</div><div class="sac-cols"><section class="sac-col sac-vet" aria-label="Vêtements"><h3 class="sac-h">Vêtements</h3><p class="sac-ph">Les couches de vêtements arriveront ici.</p></section><section class="sac-col sac-alim" aria-label="Alimentation"><h3 class="sac-h">Alimentation</h3>{food}</section><section class="sac-col sac-eau" aria-label="Eau"><h3 class="sac-h">Eau</h3><p class="sac-ph">Flasques et points d’eau arriveront ici.</p></section></div><div class="sac-foot"><dl class="sac-dl"><dt>Masse du sac</dt><dd id="sac-mass">{mass}</dd><dt>Apport prévu</dt><dd><span id="sac-intake">{intake}</span> <span class="sac-dim" id="sac-landmark">{landmark}</span><span class="sac-note sac-block" id="sac-intake-note">{note}</span></dd>{duration}<dt>Rappel</dt><dd><button type="button" class="sac-switch" role="switch" data-sac="rappel" aria-checked="{rappel}" aria-label="Rappel toutes les 45 min sans glucides"><span class="sac-knob"></span></button> <span class="sac-dim">toutes les 45 min sans glucides</span></dd></dl><div class="sac-go-box">{start}</div></div>{message}<p class="sac-store">{storage}</p></div>"#,
+        r#"<div class="sac-card" role="dialog" aria-labelledby="sac-title"><div class="sac-head"><p class="sac-title" id="sac-title">Sac</p><p class="sac-sub">{sub}</p><button type="button" class="sac-close" data-sac="close" aria-label="Fermer le sac (O)" title="Fermer (O, Échap)">×</button></div><div class="sac-banner"><p class="sac-fc" id="sac-fc">{line}</p>{banner_note}{credit}</div><div class="sac-cols"><section class="sac-col sac-vet" aria-label="Vêtements"><h3 class="sac-h">Vêtements</h3><p class="sac-ph">Les couches de vêtements arriveront ici.</p></section><section class="sac-col sac-alim" aria-label="Alimentation"><h3 class="sac-h">Alimentation</h3>{food}</section><section class="sac-col sac-eau" aria-label="Eau"><h3 class="sac-h">Eau</h3>{eau}</section></div><div class="sac-foot"><dl class="sac-dl"><dt>Masse du sac</dt><dd id="sac-mass">{mass}</dd><dt>Apport prévu</dt><dd><span id="sac-intake">{intake}</span> <span class="sac-dim" id="sac-landmark">{landmark}</span><span class="sac-note sac-block" id="sac-intake-note">{note}</span></dd>{duration}<dt>Rappel</dt><dd><button type="button" class="sac-switch" role="switch" data-sac="rappel" aria-checked="{rappel}" aria-label="Rappel toutes les 45 min sans glucides"><span class="sac-knob"></span></button> <span class="sac-dim">toutes les 45 min sans glucides</span></dd></dl><div class="sac-go-box">{start}</div></div>{message}<p class="sac-store">{storage}</p></div>"#,
         line = esc(&v.banner.line),
         food = food_column(v),
         mass = d("sac-mass"),
@@ -1084,5 +1112,27 @@ mod tests {
     fn start_hints() {
         assert!(start_hint(StartFrom::Route("Lacs")).contains("« Lacs »"));
         assert!(start_hint(StartFrom::View).contains("centre de la vue"));
+    }
+
+    /// US-29 fix-up: a run with nothing eaten never shows « -0 ».
+    #[test]
+    fn run_line_never_shows_negative_zero() {
+        let r = RunView {
+            stock: &[],
+            paused: false,
+            pending_g: -1e-9,
+            waiting_g: -0.0,
+            rate_g_h: -0.3,
+            cap_g_h: 60.0,
+            eaten_g: -0.0,
+        };
+        let line = run_line(&r);
+        assert!(!line.contains('-') && !line.contains('−'), "{line}");
+        assert!(line.starts_with(
+            "Pris\u{a0}: 0\u{202f}g · en absorption\u{a0}: 0\u{202f}g · 0\u{202f}g/h absorbés"
+        ));
+        assert_eq!(format_grams(-0.02), "0\u{202f}g");
+        assert_eq!(format_mass(-3.0), "0\u{202f}g");
+        assert_eq!(format_rate(f64::NAN), "0\u{202f}g/h");
     }
 }

@@ -25,20 +25,24 @@
 //!
 //! Conservation: `eaten = absorbed + pending` (grams in the pool).
 //!
-//! Extension points (not implemented here):
-//! * US-29 « Hydratation »: flasks and water join the Sac (a `flasques`
-//!   list next to [`Sac::articles`]); their mass adds in [`Sac::mass_g`];
-//!   « Boire » and « Remplir » are buttons of the Sac (no new key);
+//! US-29 « Hydratation »: the water containers join the Sac
+//! ([`Sac::contenants`], [`super::hydratation::Contenant`]); water (1 kg/L)
+//! and empty containers add in [`Sac::mass_g`]; « Boire » and « Remplir »
+//! are buttons of the Sac (no new key). In the Réaliste the LIVE carried
+//! mass — food left ([`Fuel::carried_g`]) + water left + empty containers —
+//! feeds `Modifiers::carried_kg` (`Realiste::mods_now`); an empty Sac gives
+//! 0 and the US-25 step bit for bit.
+//!
+//! Extension point (not implemented here):
 //! * US-31 « Vêtements »: layers join the Sac, their mass adds in
-//!   [`Sac::mass_g`], and the total carried mass then feeds
-//!   `Modifiers::carried_kg` (NOT fed in US-28: food mass leaves the cost
-//!   unchanged here).
+//!   [`Sac::mass_g`] and in the live carried mass.
 //!
 //! Food items are not health data: no consent step (unlike the US-25
 //! profile). Nothing of the Sac or the intake is ever broadcast (US-24).
 
 use serde::{Deserialize, Serialize};
 
+use super::hydratation::{sanitise_contenants, Contenant};
 use super::params::Alimentation;
 use super::profile::parse_number;
 
@@ -275,6 +279,9 @@ pub struct Sac {
     pub articles: Vec<Article>,
     pub rappel_actif: bool,
     pub duree_prevue_h: Option<f64>,
+    /// US-29: the Eau column (empty in Sacs saved before).
+    #[serde(default)]
+    pub contenants: Vec<Contenant>,
 }
 
 impl Default for Sac {
@@ -283,6 +290,7 @@ impl Default for Sac {
             articles: Vec::new(),
             rappel_actif: true,
             duree_prevue_h: None,
+            contenants: Vec::new(),
         }
     }
 }
@@ -322,11 +330,33 @@ impl Sac {
         self.articles.iter().map(Article::carbs_g).sum()
     }
 
-    /// Mass of the Sac, g. Food only in US-28; US-29 (water, flasks) and
-    /// US-31 (clothing) add their masses here, and US-31 feeds the total to
-    /// `Modifiers::carried_kg`.
+    /// Mass of the Sac at the start, g: food, and (US-29) the water at the
+    /// start (1 kg/L) with the empty containers. US-31 (clothing) adds
+    /// here.
     pub fn mass_g(&self) -> f64 {
-        self.articles.iter().map(Article::mass_g).sum()
+        self.articles.iter().map(Article::mass_g).sum::<f64>()
+            + self
+                .contenants
+                .iter()
+                .map(Contenant::mass_start_g)
+                .sum::<f64>()
+    }
+
+    /// US-29: water carried at the start, L.
+    pub fn water_start_l(&self) -> f64 {
+        self.contenants.iter().map(Contenant::water_start_l).sum()
+    }
+
+    /// US-29: adds a container (validated); `Err` when full or invalid.
+    pub fn add_contenant(&mut self, c: Contenant) -> Result<(), &'static str> {
+        if self.contenants.len() >= super::hydratation::MAX_CONTENANTS {
+            return Err(super::hydratation::ERR_FULL);
+        }
+        if !c.is_valid() {
+            return Err(super::hydratation::ERR_NAME);
+        }
+        self.contenants.push(c);
+        Ok(())
     }
 
     /// Some glucose + fructose portion is packed.
@@ -352,6 +382,7 @@ impl Sac {
             "articles": self.articles,
             "rappel_actif": self.rappel_actif,
             "duree_prevue_h": valid_duration(self.duree_prevue_h),
+            "contenants": self.contenants,
         })
         .to_string()
     }
@@ -374,6 +405,7 @@ impl Sac {
                 .and_then(|x| x.as_bool())
                 .unwrap_or(true),
             duree_prevue_h: valid_duration(v.get("duree_prevue_h").and_then(|x| x.as_f64())),
+            contenants: sanitise_contenants(v.get("contenants")),
         }
     }
 }
@@ -387,6 +419,20 @@ pub struct SacRow {
     pub articles: Vec<Article>,
     pub rappel_actif: bool,
     pub duree_prevue_h: Option<f64>,
+    /// US-29 (`20261211200000_hydratation.sql`).
+    #[serde(default)]
+    pub contenants: Vec<Contenant>,
+}
+
+/// The US-29 column of the row: left out of the request when the account's
+/// table does not have it yet (the food is still saved).
+pub const WATER_COLUMN: &str = "contenants";
+
+/// The failure says a column of the request is missing from the table
+/// (PostgREST `PGRST204`, « Could not find the 'x' column of 't' in the
+/// schema cache », or Postgres `42703`).
+pub fn missing_column(code: Option<&str>, message: &str, column: &str) -> bool {
+    matches!(code, Some("PGRST204") | Some("42703")) && message.contains(column)
 }
 
 impl SacRow {
@@ -396,7 +442,19 @@ impl SacRow {
             articles: sac.articles.clone(),
             rappel_actif: sac.rappel_actif,
             duree_prevue_h: valid_duration(sac.duree_prevue_h),
+            contenants: sac.contenants.clone(),
         }
+    }
+
+    /// The row as JSON; `with_water: false` leaves `contenants` out.
+    pub fn to_json(&self, with_water: bool) -> serde_json::Value {
+        let mut v = serde_json::to_value(self).unwrap_or_default();
+        if !with_water {
+            if let Some(o) = v.as_object_mut() {
+                o.remove(WATER_COLUMN);
+            }
+        }
+        v
     }
 
     /// The Sac of a row read back, sanitised like the local copy.
@@ -568,6 +626,14 @@ impl Fuel {
             reminder_enabled: enabled,
             ..Fuel::default()
         };
+    }
+
+    /// US-29: the food still carried, g (portions left × their mass).
+    pub fn carried_g(&self) -> f64 {
+        self.stock
+            .iter()
+            .map(|s| s.masse_g * f64::from(s.left))
+            .sum()
     }
 
     /// Grams eaten, not yet absorbed (the hatched zone).
@@ -796,6 +862,7 @@ mod tests {
             articles: vec![gel(), barre()],
             rappel_actif: false,
             duree_prevue_h: Some(4.0),
+            contenants: Vec::new(),
         };
         assert_eq!(Sac::from_local_json(&s.to_local_json()), Some(s));
         let dirty = r#"{"version":1,"articles":[
@@ -841,10 +908,15 @@ mod tests {
             articles: vec![gel()],
             rappel_actif: true,
             duree_prevue_h: Some(4.0),
+            contenants: Vec::new(),
         };
         let row = SacRow::new("u1", &s);
         let value = serde_json::to_value(&row).unwrap();
-        let migration = include_str!("../../../../supabase/migrations/20261211170000_sac.sql");
+        // US-29: `contenants` lives in the later migration.
+        let migration = concat!(
+            include_str!("../../../../supabase/migrations/20261211170000_sac.sql"),
+            include_str!("../../../../supabase/migrations/20261211200000_hydratation.sql")
+        );
         for key in value.as_object().unwrap().keys() {
             assert!(
                 migration.contains(&format!("  {key} ")),
@@ -1007,6 +1079,7 @@ mod tests {
             articles: vec![gel(), barre()],
             rappel_actif: false,
             duree_prevue_h: None,
+            contenants: Vec::new(),
         };
         let mut f = Fuel::default();
         f.load(&sac);
@@ -1030,11 +1103,13 @@ mod tests {
             articles: vec![gel()],
             rappel_actif: true,
             duree_prevue_h: None,
+            contenants: Vec::new(),
         };
         let empty = Sac {
             articles: Vec::new(),
             rappel_actif: false,
             duree_prevue_h: None,
+            contenants: Vec::new(),
         };
         // A finished session, then the Sac emptied and the reminder off
         // before the next one ticks: no reminder, no stock.
@@ -1061,6 +1136,73 @@ mod tests {
         assert!(g.reminder_enabled);
         run(&mut g, 2_700);
         assert!(g.take_reminder());
+    }
+
+    /// US-29: water and containers in the Sac, its mass, its copies.
+    #[test]
+    fn containers_in_the_sac_mass_and_persistence() {
+        use super::super::hydratation::tests::flasques;
+        let mut s = Sac {
+            articles: vec![gel()],
+            ..Sac::default()
+        };
+        assert_eq!(s.mass_g(), 128.0);
+        s.add_contenant(flasques()).unwrap();
+        // 4 × 32 g of gels + 1 L of water + 2 × 30 g of flasks.
+        assert_eq!(s.mass_g(), 128.0 + 1_000.0 + 60.0);
+        assert_eq!(s.water_start_l(), 1.0);
+        assert!(!s.is_default());
+        assert_eq!(Sac::from_local_json(&s.to_local_json()), Some(s.clone()));
+        // A Sac saved by US-28 (no `contenants`) loads with none.
+        let old = r#"{"version":1,"articles":[],"rappel_actif":true,"duree_prevue_h":null}"#;
+        assert!(Sac::from_local_json(old).unwrap().contenants.is_empty());
+        // Sanitised like the articles.
+        let dirty = r#"{"version":1,"contenants":[{"nom":"","contenance_l":0.5,"quantite":1},{"nom":"Bidon","contenance_l":0.75,"quantite":1}]}"#;
+        assert_eq!(Sac::from_local_json(dirty).unwrap().contenants.len(), 1);
+        let mut full = Sac::default();
+        for _ in 0..10 {
+            full.add_contenant(flasques()).unwrap();
+        }
+        assert_eq!(
+            full.add_contenant(flasques()),
+            Err(super::super::hydratation::ERR_FULL)
+        );
+        // The row: with the column, or without it for an older table.
+        let row = SacRow::new("u1", &s);
+        assert_eq!(row.to_json(true)["contenants"][0]["nom"], "Flasque");
+        assert!(row.to_json(false).get("contenants").is_none());
+        assert_eq!(SacRow::sac_from_json(&row.to_json(true)), Some(s.clone()));
+        let without = SacRow::sac_from_json(&row.to_json(false)).unwrap();
+        assert!(without.contenants.is_empty());
+        let migration =
+            include_str!("../../../../supabase/migrations/20261211200000_hydratation.sql");
+        assert!(migration.contains("  contenants "));
+        assert!(migration.contains("add column if not exists"));
+        assert!(!migration.contains("to anon"));
+        assert!(missing_column(
+            Some("PGRST204"),
+            "Could not find the 'contenants' column of 'sac' in the schema cache",
+            WATER_COLUMN
+        ));
+        assert!(!missing_column(
+            Some("PGRST205"),
+            "contenants",
+            WATER_COLUMN
+        ));
+        assert!(!missing_column(Some("PGRST204"), "other", WATER_COLUMN));
+    }
+
+    #[test]
+    fn fuel_carried_mass_follows_the_portions_left() {
+        let mut f = Fuel::default();
+        assert_eq!(f.carried_g(), 0.0);
+        f.load(&Sac {
+            articles: vec![gel(), barre()],
+            ..Sac::default()
+        });
+        assert_eq!(f.carried_g(), 4.0 * 32.0 + 2.0 * 55.0);
+        f.eat(a(), 1).unwrap();
+        assert_eq!(f.carried_g(), 4.0 * 32.0 + 55.0);
     }
 
     #[test]

@@ -275,6 +275,20 @@ async fn load_server(uid: String) {
             } else {
                 ProfilPhysioRow::from_json(&value)
             };
+            // US-29: a table without the sweat columns yet: the sweat rate
+            // of this device's copy (written when the account could not
+            // take it) completes the account's profile.
+            let no_sweat_columns = !value.is_null() && value.get("sweat_rate_l_h").is_none();
+            let row = row.map(|(mut p, at)| {
+                if no_sweat_columns {
+                    if let Some(local) = read_local() {
+                        p.sweat_rate_l_h = local.sweat_rate_l_h;
+                        p.sweat_ref_temp_c = local.sweat_ref_temp_c;
+                        p.sweat_ref_zone = local.sweat_ref_zone;
+                    }
+                }
+                (p, at)
+            });
             let (has_local, later) = st(|s| {
                 s.server = row;
                 s.server_state = Server::Loaded;
@@ -542,8 +556,31 @@ fn save() {
             paint();
             wasm_bindgen_futures::spawn_local(async move {
                 let row = ProfilPhysioRow::new(&uid, &profile, consent_at_ms);
-                let text = serde_json::to_string(&row).unwrap_or_default();
-                match parsed(js_save(&text).await) {
+                let text = row.to_json(true).to_string();
+                let mut reply = parsed(js_save(&text).await);
+                // US-29: a table without the sweat columns yet: the profile
+                // is saved once more without them (one retry, no loop); the
+                // sweat rate stays in the local copy.
+                let mut sweat_kept_local = false;
+                if let Err(f) = &reply {
+                    let missing = pyren3d_terrain::physio::profile::SWEAT_COLUMNS
+                        .iter()
+                        .any(|c| {
+                            pyren3d_terrain::physio::sac::missing_column(
+                                f.code.as_deref(),
+                                &f.message,
+                                c,
+                            )
+                        });
+                    if missing {
+                        sweat_kept_local = true;
+                        reply = parsed(js_save(&row.to_json(false).to_string()).await);
+                    }
+                }
+                if sweat_kept_local && reply.is_ok() {
+                    write_local(&profile);
+                }
+                match reply {
                     Ok(_) => {
                         st(|s| {
                             s.server = Some((profile, consent_at_ms));
@@ -554,7 +591,13 @@ fn save() {
                             s.saved_for_realistic = s.for_realistic;
                         });
                         close();
-                        toast_ok("Profil coureur", "enregistré dans votre compte", None);
+                        toast_ok(
+                            "Profil coureur",
+                            "enregistré dans votre compte",
+                            sweat_kept_local.then_some(
+                                "Taux de sueur gardé sur cet appareil (base du compte à mettre à jour).",
+                            ),
+                        );
                     }
                     Err(failure) => {
                         st(|s| {
@@ -652,6 +695,15 @@ fn action(name: &str, value: Option<String>) {
         "advanced" => {
             read_fields();
             st(|s| s.draft.advanced = !s.draft.advanced);
+            paint();
+        }
+        // US-29: the zone of the sweat-rate measurement (click again: none).
+        "szone" => {
+            read_fields();
+            let z = value.as_deref().and_then(|v| v.parse::<u8>().ok());
+            st(|s| {
+                s.draft.sweat_zone = if s.draft.sweat_zone == z { None } else { z };
+            });
             paint();
         }
         "revoke" => {
@@ -806,6 +858,8 @@ fn info_json() -> String {
                 "hr_rest": s.draft.hr_rest, "age": s.draft.age, "threshold": s.draft.threshold,
                 "carbs": s.draft.carbs.key(), "vo2max_estimated": s.draft.vo2max_estimated,
                 "hr_max_estimated": s.draft.hr_max_estimated,
+                "sweat_rate": s.draft.sweat_rate, "sweat_temp": s.draft.sweat_temp,
+                "sweat_zone": s.draft.sweat_zone,
             },
             "errors": s.errors.iter().map(|(f, e)| serde_json::json!({"field": f.id(), "message": e})).collect::<Vec<_>>(),
             "message": view_message(s),
@@ -841,6 +895,13 @@ fn debug_set(options: JsValue) {
                 "age" => Field::Age,
                 "threshold" => Field::Threshold,
                 "stock" => Field::Stock,
+                "sweat_rate" => Field::SweatRate,
+                "sweat_temp" => Field::SweatTemp,
+                "sweat_zone" => {
+                    let z = value.as_u64().map(|z| z.clamp(1, 5) as u8);
+                    st(|s| s.draft.sweat_zone = z);
+                    continue;
+                }
                 _ => continue,
             };
             let text = value

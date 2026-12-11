@@ -14,12 +14,14 @@
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::discover::ui::{self as dui, ListState, StartOption};
 use pyren3d_terrain::discover::{
-    name_parkings, places_from_peaks, places_from_refuges, routable, select, Filters, Limits,
-    Network, Place, PlaceKind, Route, RouteKind, SortKey, TimeSource, WayInput, DESTINATION_KINDS,
+    name_parkings, places_from_peaks, places_from_refuges, routable, select_with_water, Filters,
+    Limits, Network, Place, PlaceKind, Route, RouteKind, SortKey, TimeSource, WayInput,
+    DESTINATION_KINDS,
 };
 use pyren3d_terrain::fold_name;
 use pyren3d_terrain::physio::model::{Engine, Surface};
 use pyren3d_terrain::physio::params::Params;
+use pyren3d_terrain::physio::points_eau::{route_water, RouteWater};
 use pyren3d_terrain::{
     ground_height, hex_to_linear_rgba, push_trail_segments, CameraMode, Difficulty, OsmAreas,
     TrailSegment, RIBBON_LIFT_M,
@@ -57,8 +59,11 @@ pub(super) struct DiscoverState {
     routes: Vec<Route>,
     /// Start, profile version, whether a profile was there, the weather's
     /// grip signature (US-30; 0 when dry) and the Sac's carbohydrates
-    /// (US-28, bits of the grams).
-    routes_key: Option<(Start, u64, bool, u64, u64)>,
+    /// (US-28, bits of the grams), and the water extract's version (US-29).
+    routes_key: Option<(Start, u64, bool, u64, u64, u64)>,
+    /// US-29: water points within 15 m of each route (`water[i]` for
+    /// `routes[i]`); the times and badges never depend on them (v1).
+    water: Vec<RouteWater>,
     source: TimeSource,
     filters: Filters,
     sort: SortKey,
@@ -97,6 +102,7 @@ impl DiscoverState {
             start_node: None,
             routes: Vec::new(),
             routes_key: None,
+            water: Vec::new(),
             source: TimeSource::Tobler,
             filters: Filters::default(),
             sort: SortKey::Time,
@@ -294,6 +300,10 @@ impl App {
                     d.filters_changed();
                 }
             }
+            DiscoverAction::Water => {
+                d.filters.water_point = !d.filters.water_point;
+                d.filters_changed();
+            }
             DiscoverAction::Sort(k) => {
                 if let Some(sort) = SortKey::from_key(&k) {
                     d.sort = sort;
@@ -487,6 +497,7 @@ impl App {
             profile.is_some(),
             grip_sig,
             carbs_g.to_bits(),
+            self.water.version,
         );
         if self.discover.routes_key.as_ref() == Some(&key) {
             return;
@@ -526,6 +537,16 @@ impl App {
                 routes
             })
             .unwrap_or_default();
+        // US-29: « Point d'eau sur le parcours » (15 m, any potability).
+        let radius = Params::v1().hydratation.remplir_m;
+        d.water = d
+            .routes
+            .iter()
+            .map(|r| {
+                let line = net.graph.legs_line(&r.legs);
+                route_water(&line, &self.water.local, &self.water.potable, radius)
+            })
+            .collect();
         d.routes_key = Some(key);
         d.hover = None;
         d.selected = None;
@@ -537,7 +558,7 @@ impl App {
 
     fn discover_results(&mut self) {
         let d = &mut self.discover;
-        d.shown = select(&d.routes, &d.filters, d.sort);
+        d.shown = select_with_water(&d.routes, &d.water, &d.filters, d.sort);
         let state = if d.net.is_none() {
             ListState::Loading
         } else if d.start_node.is_none() {
@@ -548,7 +569,9 @@ impl App {
         if d.net.is_none() {
             page::paint_filters(&dui::filters_markup(&[]));
         }
-        let html = dui::results_markup(state, &d.routes, &d.shown, d.sort, d.source, d.selected);
+        let html = dui::results_markup_with_water(
+            state, &d.routes, &d.water, &d.shown, d.sort, d.source, d.selected,
+        );
         page::paint_results(&html);
         // The drawn routes follow the list.
         d.all_segments.clear();
@@ -677,6 +700,7 @@ impl App {
             technicity: d.filters.technicity_max.and_then(Difficulty::grade),
             kinds,
             destinations,
+            water: d.filters.water_point,
         });
     }
 
@@ -716,12 +740,27 @@ impl App {
         self.discover.selected = Some(rank);
         self.discover.dirty = true;
         let seconds = self.discover_route(rank).map(|r| r.time.seconds);
+        let water = self.discover_rank_water(rank);
         self.trail_start_realiste_at(x, y, heading);
         // US-28: the Sac's planned duration is this route's estimate, for
-        // the session just started.
+        // the session just started. US-29: its water points.
         if self.trail_realiste_active() {
             self.sac.route_s = seconds;
+            self.sac.route_water = water;
         }
+    }
+
+    /// US-29: the water points of route `rank` (shown list).
+    fn discover_rank_water(&self, rank: usize) -> Option<RouteWater> {
+        let d = &self.discover;
+        d.water.get(*d.shown.get(rank)?).copied()
+    }
+
+    /// US-29: the water points of the route in focus in the open panel
+    /// (the Sac's « Points d'eau sur l'itinéraire »).
+    pub(super) fn discover_focus_water(&self) -> Option<RouteWater> {
+        let rank = self.discover.selected.filter(|_| self.discover.open)?;
+        self.discover_rank_water(rank)
     }
 
     fn discover_route(&self, rank: usize) -> Option<&Route> {
@@ -803,6 +842,9 @@ impl App {
                     }
                 }
             }
+            if let Some(w) = f.get("water").and_then(|x| x.as_bool()) {
+                d.filters.water_point = w;
+            }
             d.filters_changed();
         }
         if let Some(sort) = v["sort"].as_str().and_then(SortKey::from_key) {
@@ -864,6 +906,8 @@ impl App {
                     "timeText": pyren3d_terrain::format_duration(r.time.seconds),
                     "source": r.time.source.key(),
                     "refuel": r.time.refuel_needed,
+                    "waterPoints": d.water.get(i).map_or(0, |w| w.points),
+                    "waterNonGuaranteed": d.water.get(i).map_or(0, |w| w.non_guaranteed),
                 })
             })
             .collect();
@@ -884,6 +928,7 @@ impl App {
                 "altitudeMax": f.altitude_max_m,
                 "types": RouteKind::ALL.iter().filter(|k| f.kinds[k.index()]).map(|k| k.key()).collect::<Vec<_>>(),
                 "destinations": DESTINATION_KINDS.iter().enumerate().filter(|(i, _)| f.destinations[*i]).map(|(_, k)| k.key()).collect::<Vec<_>>(),
+                "water": f.water_point,
                 "active": f.active(),
             },
             "sort": d.sort.key(),

@@ -496,8 +496,12 @@ pub struct Filters {
     pub kinds: [bool; 3],
     /// By [`DESTINATION_KINDS`].
     pub destinations: [bool; 4],
-    // US-29: « Point d'eau sur le parcours » arrives here (a `bool`, true
-    // when a spring or a drinking-water tap is within reach of the route).
+    /// US-29: « Point d'eau sur le parcours » — only routes passing within
+    /// `remplir_m` (15 m) of a water point, any potability (off by default:
+    /// the list is exactly the US-27 one). The water of each route is
+    /// given to [`select_with_water`]. Hydration does not enter the
+    /// estimated times nor the badges in v1.
+    pub water_point: bool,
 }
 
 impl Default for Filters {
@@ -510,6 +514,7 @@ impl Default for Filters {
             altitude_max_m: None,
             kinds: [true; 3],
             destinations: [true; 4],
+            water_point: false,
         }
     }
 }
@@ -538,6 +543,7 @@ impl Filters {
             self.altitude_max_m.is_some(),
             self.kinds.iter().any(|k| !k),
             self.destinations.iter().any(|k| !k),
+            self.water_point,
         ]
         .iter()
         .filter(|&&a| a)
@@ -595,10 +601,24 @@ impl SortKey {
 }
 
 /// The routes passing `filters`, as indices into `routes`, in the order of
-/// `sort`. Ties: estimated time, then name, then id (stable).
+/// `sort`. Ties: estimated time, then name, then id (stable). Without
+/// water data (see [`select_with_water`]) the water filter keeps nothing.
 pub fn select(routes: &[Route], filters: &Filters, sort: SortKey) -> Vec<usize> {
+    select_with_water(routes, &[], filters, sort)
+}
+
+/// [`select`] with the water points of each route (`water[i]` for
+/// `routes[i]`, US-29); the filter « Point d'eau sur le parcours » keeps the
+/// routes with at least one.
+pub fn select_with_water(
+    routes: &[Route],
+    water: &[crate::physio::points_eau::RouteWater],
+    filters: &Filters,
+    sort: SortKey,
+) -> Vec<usize> {
+    let has_water = |i: usize| water.get(i).is_some_and(|w| w.points > 0);
     let mut out: Vec<usize> = (0..routes.len())
-        .filter(|&i| filters.passes(&routes[i]))
+        .filter(|&i| filters.passes(&routes[i]) && (!filters.water_point || has_water(i)))
         .collect();
     out.sort_by(|&i, &j| {
         let (a, b) = (&routes[i], &routes[j]);
@@ -1032,6 +1052,42 @@ mod tests {
             ..Filters::default()
         };
         assert_eq!(select(&routes, &only_time, SortKey::Time).len(), 4);
+    }
+
+    /// US-29: the water filter off changes nothing; on, only the routes
+    /// with a point within 15 m stay; the order is the same.
+    #[test]
+    fn water_point_filter() {
+        use crate::physio::points_eau::RouteWater;
+        let routes = sample_routes();
+        let water: Vec<RouteWater> = (0..routes.len())
+            .map(|i| RouteWater {
+                points: u32::from(i % 2 == 0),
+                non_guaranteed: 0,
+            })
+            .collect();
+        for key in SortKey::ALL {
+            assert_eq!(
+                select_with_water(&routes, &water, &Filters::default(), key),
+                select(&routes, &Filters::default(), key),
+                "off: identical"
+            );
+        }
+        let on = Filters {
+            water_point: true,
+            ..Filters::default()
+        };
+        assert_eq!(on.active(), 1);
+        let kept = select_with_water(&routes, &water, &on, SortKey::Time);
+        assert!(!kept.is_empty());
+        assert!(kept.iter().all(|&i| water[i].points > 0));
+        let all = select(&routes, &Filters::default(), SortKey::Time);
+        let expected: Vec<usize> = all.into_iter().filter(|&i| i % 2 == 0).collect();
+        assert_eq!(kept, expected);
+        assert!(
+            select(&routes, &on, SortKey::Time).is_empty(),
+            "no water data"
+        );
     }
 
     #[test]

@@ -69,8 +69,11 @@ mod app_trail;
 mod app_sac;
 #[path = "app_trails.rs"]
 mod app_trails;
+// « Hydratation » (US-29): water points in the Réaliste.
 #[path = "app_vegetation.rs"]
 mod app_vegetation;
+#[path = "app_water.rs"]
+mod app_water;
 // « Météo » (US-30): live weather or scenario, in the scene and the model.
 #[path = "app_weather.rs"]
 mod app_weather;
@@ -86,6 +89,7 @@ use app_tracks::TrackState;
 use app_trail::TrailModeState;
 use app_trails::TrailState;
 use app_vegetation::VegetationState;
+use app_water::WaterState;
 use app_weather::WeatherState;
 
 const PEAKS_GEOJSON: &str = include_str!("../../../data/peaks.geojson");
@@ -172,6 +176,7 @@ struct App {
     /// « Météo »: live weather or a scenario (US-30).
     weather: WeatherState,
     sac: SacAppState,
+    water: WaterState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -330,6 +335,7 @@ async fn boot() -> Result<(), String> {
         discover: DiscoverState::new(),
         weather: WeatherState::new(meteo_choice),
         sac: SacAppState::default(),
+        water: WaterState::default(),
     };
     start_loop(app);
     app_map::show_help_first_visit();
@@ -943,6 +949,7 @@ impl App {
         self.place_track_markers(view_proj);
         self.trails_frame(view_proj);
         self.refuges_frame(view_proj);
+        self.water_frame(view_proj);
         self.multiplayer_frame(view_proj);
         self.discover_frame(view_proj);
         self.place_photo_pins(view_proj);

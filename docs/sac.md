@@ -97,9 +97,11 @@ estimated time)` from 15 min on; the times are those of the plain estimate
 
 ## Extension points
 
-- US-29: flasks and water in the Eau column; their mass in
+- US-29 (done, [`hydratation.md`](hydratation.md)): containers in the Eau
+  column (`Sac::contenants`); water and empty containers in
   `Sac::mass_g`; « Boire » / « Remplir » buttons in the Sac (no new key);
-  the `water_l` row of the bilan.
-- US-31: layers in the Vêtements column; their mass in `Sac::mass_g`; the
-  carried mass then feeds `Modifiers::carried_kg` (not fed in US-28); the
-  isolation bar.
+  the `water_l` row of the bilan. The live carried mass (food left +
+  water left + empty containers) now feeds `Modifiers::carried_kg` in the
+  Réaliste (`Realiste::mods_now`); an empty Sac gives 0.
+- US-31: layers in the Vêtements column; their mass in `Sac::mass_g` and
+  in the live carried mass; `g_V` of the sweat; the isolation bar.

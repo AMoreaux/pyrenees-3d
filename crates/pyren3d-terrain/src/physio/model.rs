@@ -274,6 +274,16 @@ pub fn low_reserve_cap(p: &Params, g_frac: f64) -> f64 {
     low + (1.0 - low) * (g_frac.max(0.0) / from)
 }
 
+/// Intensity cap from the fluid deficit (US-29, hypothesis): none up to
+/// 2 % of body mass (`seuil_deshydratation`), then 3 % of VO2R less per
+/// extra point (`plafond_par_point_vo2r`), linear (−3 % → 0,97; −4 % →
+/// 0,94). `deficit` is a share of body mass (0,024 = −2,4 %).
+pub fn dehydration_cap(p: &Params, deficit: f64) -> f64 {
+    let h = &p.hydratation;
+    let extra_points = ((deficit - h.seuil_deshydratation) * 100.0).max(0.0);
+    (1.0 - h.plafond_par_point_vo2r * extra_points).clamp(0.0, 1.0)
+}
+
 /// Time to empty the Souffle at 100 % VO2R at altitude `h`, s.
 pub fn souffle_duration_s(p: &Params, h: f64) -> f64 {
     let s = &p.souffle;
@@ -303,7 +313,9 @@ pub struct Effort {
 }
 
 /// External modifiers: extension points for US-28 to US-31. All neutral in
-/// US-25; nothing reads `fluid_deficit`, `ambient_c` or `wind_mps` yet.
+/// US-25; nothing reads `ambient_c` or `wind_mps` yet. US-29 fills
+/// `fluid_deficit` (the dehydration cap) and `carried_kg` (the Sac's live
+/// mass) from [`super::session::Realiste::mods_now`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Modifiers {
     /// US-28: carbohydrates absorbed, g/h, spared 1 for 1 (0 for now).
@@ -311,7 +323,8 @@ pub struct Modifiers {
     /// US-31: carried mass (sac, clothing), kg; Minetti's cost applies per
     /// kg of body + load (0 for now).
     pub carried_kg: f64,
-    /// US-29: fluid deficit, share of body mass (none for now).
+    /// US-29: fluid deficit, share of body mass (`None`: no hydration
+    /// model, no cap; `Some(d)`: [`dehydration_cap`]).
     pub fluid_deficit: Option<f64>,
     /// US-30: ambient temperature, °C (none for now).
     pub ambient_c: Option<f64>,
@@ -336,6 +349,8 @@ pub struct Conditions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {
     LowReserve,
+    /// US-29: fluid deficit beyond −2 % of body mass.
+    Dehydration,
     Souffle,
 }
 
@@ -497,6 +512,13 @@ impl Engine {
             if f > cap {
                 f = cap;
                 limit = Some(Limit::LowReserve);
+            }
+            if let Some(deficit) = mods.fluid_deficit {
+                let cap = dehydration_cap(p, deficit);
+                if f > cap {
+                    f = cap;
+                    limit = Some(Limit::Dehydration);
+                }
             }
             let threshold = self.zones.bounds[3];
             if state.souffle_empty && f > threshold {
@@ -947,6 +969,46 @@ pub(crate) mod tests {
         };
         let loaded = e.instant(&s, e.reference_effort(), flat(0.0, true), &sac);
         assert!((free.speed_mps / loaded.speed_mps - 77.0 / 70.0).abs() < 1e-9);
+    }
+
+    /// US-29: no effect before −2 %, then −3 % of VO2R per extra point.
+    #[test]
+    fn dehydration_cap_none_before_2_percent_then_3_per_point() {
+        assert_eq!(dehydration_cap(p(), 0.0), 1.0);
+        assert_eq!(dehydration_cap(p(), 0.02), 1.0);
+        assert!((dehydration_cap(p(), 0.03) - 0.97).abs() < 1e-12);
+        assert!((dehydration_cap(p(), 0.04) - 0.94).abs() < 1e-12);
+        assert!((dehydration_cap(p(), 0.024) - 0.988).abs() < 1e-12);
+        let e = Engine::new(athlete());
+        let s = e.start();
+        let full = Effort { vo2r: 1.0 };
+        let dry = Modifiers {
+            fluid_deficit: Some(0.04),
+            ..Modifiers::default()
+        };
+        let r = e.instant(&s, full, flat(0.0, true), &dry);
+        assert_eq!(r.limit, Some(Limit::Dehydration));
+        assert!((r.vo2r - 0.94).abs() < 1e-12);
+        // Below the cap nothing changes, and −1,9 % is no limit.
+        let z2 = e.instant(&s, e.reference_effort(), flat(0.0, true), &dry);
+        let plain = e.instant(
+            &s,
+            e.reference_effort(),
+            flat(0.0, true),
+            &Modifiers::default(),
+        );
+        assert_eq!(z2, plain);
+        let mild = Modifiers {
+            fluid_deficit: Some(0.019),
+            ..Modifiers::default()
+        };
+        assert_eq!(e.instant(&s, full, flat(0.0, true), &mild).limit, None);
+        // The lower of the two caps wins.
+        let mut low = e.start();
+        low.glycogen_g = 0.0;
+        let r = e.instant(&low, full, flat(0.0, true), &dry);
+        assert_eq!(r.limit, Some(Limit::LowReserve));
+        assert!((r.vo2r - 0.5).abs() < 1e-12);
     }
 
     #[test]

@@ -203,7 +203,10 @@ pub fn filters_markup(starts: &[StartOption]) -> String {
             r#"<input id="dc-alt" class="dc-range" type="range" min="{amin}" max="{atop}" step="{astep}" value="{atop}" data-control="alt" />"#,
             r#"<span class="dc-label">Type</span><div class="dc-chips" role="group" aria-label="Type">{kinds}</div>"#,
             r#"<span class="dc-label">Destination</span><div class="dc-chips" role="group" aria-label="Destination">{dests}</div>"#,
-            // US-29: « Point d'eau sur le parcours » (switch) goes here.
+            // US-29: « Point d'eau sur le parcours » (a source or a tap
+            // within 15 m of the route, any potability).
+            r#"<div class="dc-line dc-water"><span class="dc-label" id="dc-water-label">Point d’eau sur le parcours</span>"#,
+            r#"<button type="button" id="dc-water" class="dc-switch" role="switch" data-water="1" aria-checked="false" aria-labelledby="dc-water-label" title="Source ou point d’eau à 15 m au plus de l’itinéraire"><span class="dc-knob"></span></button></div>"#,
             r#"</div><div id="dc-results" class="dc-results"></div>"#
         ),
         options = options,
@@ -254,6 +257,21 @@ pub fn row_detail(route: &Route) -> String {
 pub fn results_markup(
     state: ListState,
     routes: &[Route],
+    shown: &[usize],
+    sort: SortKey,
+    source: TimeSource,
+    active: Option<usize>,
+) -> String {
+    results_markup_with_water(state, routes, &[], shown, sort, source, active)
+}
+
+/// The result list with the water points of each route (US-29, « 2 points
+/// d'eau · dont 1 potabilité non garantie » on the row; `water[i]` for
+/// `routes[i]`, empty: no water line).
+pub fn results_markup_with_water(
+    state: ListState,
+    routes: &[Route],
+    water: &[crate::physio::points_eau::RouteWater],
     shown: &[usize],
     sort: SortKey,
     source: TimeSource,
@@ -320,6 +338,12 @@ pub fn results_markup(
         } else {
             ""
         };
+        let water_line = water
+            .get(i)
+            .map(|w| crate::physio::hydratation_ui::route_row_water(*w))
+            .filter(|t| !t.is_empty())
+            .map(|t| format!(r#"<span class="dc-water-n">{}</span>"#, esc(&t)))
+            .unwrap_or_default();
         let partly = if r.partly_unrated {
             r#"<span class="dc-partly" title="Une partie du parcours n’est pas cotée">+ non coté</span>"#
         } else {
@@ -330,7 +354,7 @@ pub fn results_markup(
                 r#"<li class="dc-route{active}" data-route="{rank}" tabindex="0">"#,
                 r#"<div class="dc-r1"><span class="dc-name">{name}</span><span class="dc-time">{time}</span></div>"#,
                 r#"<div class="dc-r2"><span class="dc-detail">{detail}</span></div>"#,
-                r#"<div class="dc-r3">{pill}{partly}{refuel}</div>"#,
+                r#"<div class="dc-r3">{pill}{partly}{refuel}{water_line}</div>"#,
                 r#"<div class="dc-r4"><span class="dc-basis">{basis}</span>"#,
                 r#"<span class="dc-actions"><button type="button" class="dc-btn is-ghost" data-action="voir" data-route="{rank}">Voir</button>"#,
                 r#"<button type="button" class="dc-btn" data-action="realiste" data-route="{rank}">Partir en Réaliste</button></span></div></li>"#
@@ -343,6 +367,7 @@ pub fn results_markup(
             pill = grade_pill(r.difficulty),
             partly = partly,
             refuel = refuel,
+            water_line = water_line,
             basis = basis,
         ));
     }
@@ -467,9 +492,9 @@ mod tests {
         assert!(html.contains(r#"<option value="position">Position actuelle</option>"#));
         assert!(html.contains(r#"<optgroup label="Refuges"><option value="refuge:way/1">Refugio de la Renclusa</option></optgroup>"#));
         assert!(html.contains("Parking &lt;Llanos&gt;"));
-        // No « point d'eau » filter before US-29.
-        assert!(!html.contains("Point d'eau sur"));
-        assert!(!html.contains("Point d’eau"));
+        // US-29: the « point d'eau » filter, off by default.
+        assert!(html.contains("Point d’eau sur le parcours"));
+        assert!(html.contains(r#"data-water="1" aria-checked="false""#));
     }
 
     #[test]
@@ -523,5 +548,46 @@ mod tests {
             None
         )
         .contains("Chargement"));
+    }
+
+    #[test]
+    fn rows_show_the_water_points() {
+        use crate::physio::points_eau::RouteWater;
+        let routes = vec![route(TimeSource::Profile, false)];
+        let w = [RouteWater {
+            points: 2,
+            non_guaranteed: 1,
+        }];
+        let html = results_markup_with_water(
+            ListState::Ready,
+            &routes,
+            &w,
+            &[0],
+            SortKey::Time,
+            TimeSource::Profile,
+            None,
+        );
+        assert!(html.contains("2 points d’eau · dont 1 potabilité non garantie"));
+        let plain = results_markup(
+            ListState::Ready,
+            &routes,
+            &[0],
+            SortKey::Time,
+            TimeSource::Profile,
+            None,
+        );
+        assert!(!plain.contains("point"));
+        assert_eq!(
+            plain,
+            results_markup_with_water(
+                ListState::Ready,
+                &routes,
+                &[RouteWater::default()],
+                &[0],
+                SortKey::Time,
+                TimeSource::Profile,
+                None
+            )
+        );
     }
 }

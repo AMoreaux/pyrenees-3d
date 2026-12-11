@@ -2,7 +2,12 @@
 //! the Sac lives (`localStorage` for everybody; the account's `public.sac`
 //! row too when signed in), the bridge to `sac.js` (`window.pyren3dSac`),
 //! and the hooks `pyren3dSacInfo()`, `pyren3dSacOpen(bool)`,
-//! `pyren3dSacSet({...})` and `pyren3dSacEat(index)`.
+//! `pyren3dSacSet({...})` and `pyren3dSacEat(index)`; US-29 adds the Eau
+//! column (containers, « Boire », « Remplir »), `pyren3dSacSet({
+//! contenants })`, `pyren3dSacDrink()` and `pyren3dSacRefill()`. An account
+//! whose table has no `contenants` column yet (migration
+//! `20261211200000_hydratation.sql` not applied) keeps its food saved, the
+//! water locally only, with one discreet message (no retry loop).
 //!
 //! The decisions and the markup are pure and tested in
 //! `pyren3d_terrain::physio::{sac, sac_ui}`. Like `profil`, this module keeps
@@ -21,13 +26,20 @@
 
 use std::cell::RefCell;
 
+use pyren3d_terrain::physio::hydratation::{
+    Contenant, ContenantDraft, ContenantField, StockContenant, SweatFactors,
+};
+use pyren3d_terrain::physio::hydratation_ui::{
+    water_dynamic_texts, ContenantFormView, NearPoint, WaterPanel, WaterRunView,
+};
 use pyren3d_terrain::physio::params::Params;
+use pyren3d_terrain::physio::points_eau::RouteWater;
 use pyren3d_terrain::physio::sac::{
     self as core, parse_duration_h, ArticleDraft, ArticleField, CarbKind, Sac, SacRow, SignIn,
     StockItem, LOCAL_KEY,
 };
 use pyren3d_terrain::physio::sac_ui::{
-    dynamic_texts, panel_markup, planned, Banner, DurationView, FormView, PanelView, RunView,
+    dynamic_texts, panel_markup_with, planned, Banner, DurationView, FormView, PanelView, RunView,
     StartFrom,
 };
 use wasm_bindgen::prelude::*;
@@ -55,6 +67,34 @@ pub enum SacAction {
     Eat(usize),
     /// « Partir en Réaliste ».
     Go,
+    /// US-29 « Boire » (one gorgée).
+    Drink,
+    /// US-29 « Remplir » (within 15 m of a water point).
+    Refill,
+}
+
+/// US-29: the run's water seen from the Sac (copied each frame of the
+/// Réaliste).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WaterSnap {
+    pub stock: Vec<StockContenant>,
+    pub paused: bool,
+    pub refill_left_s: f64,
+    pub units_to_fill: usize,
+    pub water_left_l: f64,
+    pub drunk_l: f64,
+    pub lost_l: f64,
+    pub deficit: f64,
+    pub max_deficit: f64,
+    pub replacement: f64,
+    pub fluid_factor: f64,
+    pub cap: f64,
+    pub factors: SweatFactors,
+    pub carried_kg: f64,
+    pub refills: u32,
+    pub near: Option<NearPoint>,
+    pub near_index: Option<usize>,
+    pub can_refill: bool,
 }
 
 /// Where « Partir en Réaliste » starts, as the frame loop sees it.
@@ -97,6 +137,12 @@ pub struct Ctx {
     pub start: Start,
     pub reminders_shown: u32,
     pub reminder_text: Option<String>,
+    /// US-29: the run's water, the sweat line, the route's water points,
+    /// the water pill on screen.
+    pub water: Option<WaterSnap>,
+    pub sweat_line: String,
+    pub route_water: Option<RouteWater>,
+    pub water_pill: Option<String>,
 }
 
 impl Default for Ctx {
@@ -114,6 +160,10 @@ impl Default for Ctx {
             start: Start::View,
             reminders_shown: 0,
             reminder_text: None,
+            water: None,
+            sweat_line: String::new(),
+            route_water: None,
+            water_pill: None,
         }
     }
 }
@@ -146,6 +196,11 @@ struct State {
     ctx: Ctx,
     painted: String,
     actions: Vec<SacAction>,
+    /// US-29: the container form `(editing, draft)` and its errors.
+    wform: Option<(Option<usize>, ContenantDraft)>,
+    werrors: Vec<(ContenantField, &'static str)>,
+    /// The account's table has no `contenants` column yet.
+    water_column_missing: bool,
 }
 
 impl Default for State {
@@ -169,6 +224,9 @@ impl Default for State {
             ctx: Ctx::default(),
             painted: String::new(),
             actions: Vec::new(),
+            wform: None,
+            werrors: Vec::new(),
+            water_column_missing: false,
         }
     }
 }
@@ -244,6 +302,8 @@ pub fn open() {
         s.open = true;
         s.form = None;
         s.errors.clear();
+        s.wform = None;
+        s.werrors.clear();
         s.duree_text = s
             .sac
             .duree_prevue_h
@@ -285,6 +345,7 @@ pub fn frame(ctx: Ctx) {
         if s.uid != uid {
             s.uid = uid.clone();
             s.server = Server::Unknown;
+            s.water_column_missing = false;
             s.last_error = None;
             s.message = None;
         }
@@ -344,12 +405,22 @@ async fn load_server(uid: String) {
     }
     match reply {
         Ok(value) => {
+            let local = st(|s| s.sac.clone());
+            // US-29: a table without `contenants` yet: the local water stays.
+            let no_column = !value.is_null() && value.get(core::WATER_COLUMN).is_none();
             let row = if value.is_null() {
                 None
             } else {
-                SacRow::sac_from_json(&value)
+                SacRow::sac_from_json(&value).map(|mut sac| {
+                    if no_column {
+                        sac.contenants = local.contenants.clone();
+                    }
+                    sac
+                })
             };
-            let local = st(|s| s.sac.clone());
+            if no_column {
+                st(|s| s.water_column_missing = true);
+            }
             st(|s| s.server = Server::Loaded);
             match core::on_sign_in(row.is_some(), &local) {
                 SignIn::UseServer => {
@@ -405,15 +476,31 @@ fn save_server() {
     }
     st(|s| s.saving = true);
     wasm_bindgen_futures::spawn_local(async move {
-        let row = st(|s| SacRow::new(&uid, &s.sac));
-        let text = serde_json::to_string(&row).unwrap_or_default();
+        let (row, with_water) = st(|s| (SacRow::new(&uid, &s.sac), !s.water_column_missing));
+        let text = row.to_json(with_water).to_string();
         let reply = parsed(js_save(&text).await);
         let again = st(|s| {
             s.saving = false;
             match &reply {
                 Ok(_) => {
                     s.last_error = None;
-                    s.message = None;
+                    s.message = s
+                        .water_column_missing
+                        .then(|| WATER_COLUMN_MESSAGE.to_string());
+                }
+                // US-29: the column is missing: once more without it (the
+                // flag stops any loop), the water kept on this device.
+                Err(f)
+                    if with_water
+                        && core::missing_column(
+                            f.code.as_deref(),
+                            &f.message,
+                            core::WATER_COLUMN,
+                        ) =>
+                {
+                    s.water_column_missing = true;
+                    s.resave = true;
+                    s.message = Some(WATER_COLUMN_MESSAGE.to_string());
                 }
                 Err(f) => {
                     let t = failure_text(f);
@@ -424,13 +511,18 @@ fn save_server() {
                 }
             }
             s.painted.clear();
-            std::mem::take(&mut s.resave) && reply.is_ok()
+            let missing_retry = with_water && s.water_column_missing && reply.is_err();
+            std::mem::take(&mut s.resave) && (reply.is_ok() || missing_retry)
         });
         if again {
             save_server();
         }
     });
 }
+
+/// US-29: the account's table predates the water column.
+const WATER_COLUMN_MESSAGE: &str =
+    "Compte : l’eau du sac est gardée sur cet appareil (base du compte à mettre à jour).";
 
 // ---------------------------------------------------------------------------
 // Painting
@@ -443,7 +535,31 @@ fn storage_line(s: &State) -> &'static str {
     }
 }
 
-fn with_view<R>(s: &State, blank: bool, f: impl FnOnce(&PanelView<'_>) -> R) -> R {
+fn with_view<R>(s: &State, blank: bool, f: impl FnOnce(&PanelView<'_>, &WaterPanel<'_>) -> R) -> R {
+    let wrun = s.ctx.water.as_ref().map(|w| WaterRunView {
+        stock: &w.stock,
+        paused: w.paused,
+        refill_left_s: w.refill_left_s,
+        units_to_fill: w.units_to_fill,
+        drunk_l: w.drunk_l,
+        lost_l: w.lost_l,
+        deficit: w.deficit,
+        rate_l_h: w.factors.rate_l_h,
+        near: w.near.as_ref(),
+        can_refill: w.can_refill,
+    });
+    let water = WaterPanel {
+        contenants: &s.sac.contenants,
+        form: s.wform.as_ref().map(|(editing, draft)| ContenantFormView {
+            editing: *editing,
+            draft,
+            errors: &s.werrors,
+        }),
+        sweat_line: &s.ctx.sweat_line,
+        route: s.ctx.route_water,
+        run: wrun,
+        blank_dynamic: blank,
+    };
     let run = s.ctx.run.as_ref().map(|r| RunView {
         stock: &r.stock,
         paused: r.paused,
@@ -482,7 +598,7 @@ fn with_view<R>(s: &State, blank: bool, f: impl FnOnce(&PanelView<'_>) -> R) -> 
         start,
         blank_dynamic: blank,
     };
-    f(&view)
+    f(&view, &water)
 }
 
 fn host() -> Option<Element> {
@@ -497,8 +613,12 @@ fn paint() {
         if !s.open {
             return None;
         }
-        s.painted = with_view(s, true, |v| panel_markup(alimentation(), v));
-        Some(with_view(s, false, |v| panel_markup(alimentation(), v)))
+        s.painted = with_view(s, true, |v, w| {
+            panel_markup_with(alimentation(), v, Some(w))
+        });
+        Some(with_view(s, false, |v, w| {
+            panel_markup_with(alimentation(), v, Some(w))
+        }))
     });
     match html {
         Some(html) => {
@@ -515,12 +635,22 @@ fn paint() {
 /// Rebuilds the panel only when its structure changed (so a field keeps its
 /// focus and caret); the per-frame texts are written by id.
 fn paint_if_changed() {
-    let changed = st(|s| with_view(s, true, |v| panel_markup(alimentation(), v)) != s.painted);
+    let changed = st(|s| {
+        with_view(s, true, |v, w| {
+            panel_markup_with(alimentation(), v, Some(w))
+        }) != s.painted
+    });
     if changed {
         paint();
         return;
     }
-    let texts = st(|s| with_view(s, false, |v| dynamic_texts(alimentation(), v)));
+    let texts = st(|s| {
+        with_view(s, false, |v, w| {
+            let mut t = dynamic_texts(alimentation(), v);
+            t.extend(water_dynamic_texts(w));
+            t
+        })
+    });
     for (id, text) in texts {
         if let Some(el) = element(id) {
             if el.text_content().as_deref() != Some(text.as_str()) {
@@ -577,6 +707,54 @@ fn save_form() {
         Some(false) => {
             st(|s| s.painted.clear());
         }
+        None => {}
+    }
+    paint();
+}
+
+/// US-29: the container form's inputs into its draft.
+fn read_wform() {
+    for f in ContenantField::ALL {
+        if let Some(input) = element(f.id()).and_then(|e| e.dyn_into::<HtmlInputElement>().ok()) {
+            let value = input.value();
+            st(|s| {
+                if let Some((_, d)) = s.wform.as_mut() {
+                    d.set(f, &value);
+                }
+            });
+        }
+    }
+}
+
+fn save_wform() {
+    read_wform();
+    let result = st(|s| -> Option<bool> {
+        let (editing, draft) = s.wform.clone()?;
+        Some(match draft.validate() {
+            Ok(c) => {
+                match editing {
+                    Some(i) if i < s.sac.contenants.len() => s.sac.contenants[i] = c,
+                    Some(_) => {}
+                    None => {
+                        if let Err(e) = s.sac.add_contenant(c) {
+                            s.message = Some(e.to_string());
+                            return Some(false);
+                        }
+                    }
+                }
+                s.wform = None;
+                s.werrors.clear();
+                true
+            }
+            Err(errors) => {
+                s.werrors = errors;
+                false
+            }
+        })
+    });
+    match result {
+        Some(true) => persist(),
+        Some(false) => st(|s| s.painted.clear()),
         None => {}
     }
     paint();
@@ -681,6 +859,61 @@ fn action(name: &str, index: Option<usize>, value: Option<String>) {
         "go" => {
             st(|s| s.actions.push(SacAction::Go));
         }
+        // US-29: the Eau column.
+        "drink" => st(|s| s.actions.push(SacAction::Drink)),
+        "refill" => st(|s| s.actions.push(SacAction::Refill)),
+        "wadd" => {
+            st(|s| {
+                s.wform = Some((None, ContenantDraft::default()));
+                s.werrors.clear();
+                s.message = None;
+            });
+            paint();
+            focus(ContenantField::Nom.id());
+        }
+        "wedit" => {
+            if let Some(i) = index {
+                st(|s| {
+                    if let Some(c) = s.sac.contenants.get(i) {
+                        s.wform = Some((Some(i), ContenantDraft::from_contenant(c)));
+                        s.werrors.clear();
+                    }
+                });
+                paint();
+                focus(ContenantField::Nom.id());
+            }
+        }
+        "wdel" => {
+            let removed = st(|s| match index.filter(|i| *i < s.sac.contenants.len()) {
+                Some(i) => {
+                    s.sac.contenants.remove(i);
+                    s.wform = None;
+                    true
+                }
+                None => false,
+            });
+            if removed {
+                persist();
+                paint();
+            }
+        }
+        "wcancel" => {
+            st(|s| {
+                s.wform = None;
+                s.werrors.clear();
+            });
+            paint();
+        }
+        "wsave" => save_wform(),
+        "wplein" => {
+            read_wform();
+            st(|s| {
+                if let Some((_, d)) = s.wform.as_mut() {
+                    d.plein = !d.plein;
+                }
+            });
+            paint();
+        }
         _ => {}
     }
 }
@@ -715,7 +948,7 @@ pub fn wire(document: &web_sys::Document) {
                 return;
             };
             let name = button.get_attribute("data-sac").unwrap_or_default();
-            if name == "save" {
+            if name == "save" || name == "wsave" {
                 // The form's submit event does it.
                 return;
             }
@@ -730,7 +963,15 @@ pub fn wire(document: &web_sys::Document) {
         });
         listen(&host, "submit", |event: Event| {
             event.prevent_default();
-            save_form();
+            let water = event
+                .target()
+                .and_then(|t| t.dyn_into::<Element>().ok())
+                .is_some_and(|f| f.id() == "sac-wform");
+            if water {
+                save_wform();
+            } else {
+                save_form();
+            }
         });
         listen(&host, "input", |event: Event| {
             if let Some(input) = event
@@ -763,6 +1004,8 @@ pub fn wire(document: &web_sys::Document) {
             event.prevent_default();
             if st(|s| s.form.is_some()) {
                 action("cancel", None, None);
+            } else if st(|s| s.wform.is_some()) {
+                action("wcancel", None, None);
             } else {
                 close();
             }
@@ -800,9 +1043,50 @@ fn info_json() -> String {
                 "reminderEnabled": r.reminder_enabled,
             })
         });
+        let water = s.ctx.water.as_ref().map(|w| {
+            serde_json::json!({
+                "stock": w.stock.iter().map(|c| serde_json::json!({
+                    "nom": c.nom, "contenanceL": c.contenance_l, "unitsL": c.units,
+                })).collect::<Vec<_>>(),
+                "paused": w.paused,
+                "waterLeftL": w.water_left_l,
+                "drunkL": w.drunk_l,
+                "lostL": w.lost_l,
+                "deficitPct": w.deficit * 100.0,
+                "maxDeficitPct": w.max_deficit * 100.0,
+                "replacement": w.replacement,
+                "fluidDriftFactor": w.fluid_factor,
+                "dehydrationCapVo2r": w.cap,
+                "sweatLPerH": w.factors.rate_l_h,
+                "gT": w.factors.g_t,
+                "gI": w.factors.g_i,
+                "gV": w.factors.g_v,
+                "carriedKg": w.carried_kg,
+                "refills": w.refills,
+                "refillLeftS": w.refill_left_s,
+                "unitsToFill": w.units_to_fill,
+                "nearest": w.near.as_ref().map(|n| serde_json::json!({
+                    "index": w.near_index,
+                    "name": n.title,
+                    "distanceM": n.distance_m,
+                    "potable": n.potable,
+                })),
+                "remplirAvailable": w.can_refill && !w.paused && w.units_to_fill > 0 && w.refill_left_s <= 0.0,
+                "boireAvailable": !w.paused && w.water_left_l > 1e-9,
+            })
+        });
         serde_json::json!({
             "open": s.open,
             "articles": s.sac.articles,
+            "contenants": s.sac.contenants,
+            "waterStartL": s.sac.water_start_l(),
+            "water": water,
+            "sweatLine": s.ctx.sweat_line,
+            "routeWater": s.ctx.route_water.map(|r| serde_json::json!({
+                "points": r.points, "nonGuaranteed": r.non_guaranteed,
+            })),
+            "waterPill": s.ctx.water_pill,
+            "waterColumnMissing": s.water_column_missing,
             "totals": { "carbsG": s.sac.carbs_g(), "massG": s.sac.mass_g() },
             "massText": pyren3d_terrain::physio::sac_ui::format_mass(s.sac.mass_g()),
             "plannedText": p.value,
@@ -857,6 +1141,7 @@ fn debug_set(options: JsValue) -> String {
         .unwrap_or_default();
     let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
     let mut refused = Vec::new();
+    let mut refused_water = Vec::new();
     st(|s| {
         if v["clear"].as_bool() == Some(true) {
             s.sac.articles.clear();
@@ -876,6 +1161,22 @@ fn debug_set(options: JsValue) -> String {
         if let Some(r) = v["rappel"].as_bool() {
             s.sac.rappel_actif = r;
         }
+        // US-29: `contenants` replaces the containers (invalid ones refused,
+        // listed as `refusedContenants`).
+        if let Some(items) = v["contenants"].as_array() {
+            s.sac.contenants.clear();
+            for (k, item) in items.iter().enumerate() {
+                match serde_json::from_value::<Contenant>(item.clone()) {
+                    Ok(c) if c.is_valid() => {
+                        if s.sac.add_contenant(c).is_err() {
+                            refused_water.push(k);
+                        }
+                    }
+                    _ => refused_water.push(k),
+                }
+            }
+            s.wform = None;
+        }
         if v.get("duree_h").is_some() {
             s.sac.duree_prevue_h = v["duree_h"]
                 .as_f64()
@@ -892,7 +1193,7 @@ fn debug_set(options: JsValue) -> String {
     if is_open() {
         paint();
     }
-    serde_json::json!({ "refused": refused }).to_string()
+    serde_json::json!({ "refused": refused, "refusedContenants": refused_water }).to_string()
 }
 
 fn expose_hooks(window: &web_sys::Window) {
@@ -918,4 +1219,11 @@ fn expose_hooks(window: &web_sys::Window) {
     });
     let _ = js_sys::Reflect::set(window, &"pyren3dSacEat".into(), eat.as_ref());
     eat.forget();
+    // US-29: the Sac's « Boire » and « Remplir » buttons, for tests.
+    let drink = Closure::<dyn FnMut()>::new(|| st(|s| s.actions.push(SacAction::Drink)));
+    let _ = js_sys::Reflect::set(window, &"pyren3dSacDrink".into(), drink.as_ref());
+    drink.forget();
+    let refill = Closure::<dyn FnMut()>::new(|| st(|s| s.actions.push(SacAction::Refill)));
+    let _ = js_sys::Reflect::set(window, &"pyren3dSacRefill".into(), refill.as_ref());
+    refill.forget();
 }

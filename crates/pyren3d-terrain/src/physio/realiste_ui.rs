@@ -118,6 +118,7 @@ pub fn gauges(r: &Readout, target: u8, asked: u8, boost: bool, paused: bool) -> 
     match r.limit {
         Some(super::model::Limit::Souffle) => sub.push("souffle vide : seuil".to_string()),
         Some(super::model::Limit::LowReserve) => sub.push("réserves basses".to_string()),
+        Some(super::model::Limit::Dehydration) => sub.push("déshydratation".to_string()),
         None => {}
     }
     let gait = if paused {
@@ -215,10 +216,16 @@ pub fn bilan_markup(b: &Bilan, title: &str, candidates: &[Candidate<'_>]) -> Str
             b.glycogen_start_g, b.glycogen_end_g, b.glycogen_used_g
         ),
     ));
-    // US-28: « Glucides pris » (when food was packed or eaten). US-29 (eau
-    // bue) will come here from `water_l`.
+    // US-28: « Glucides pris » (when food was packed or eaten).
     if let Some(g) = b.carb_intake_g {
         rows.push_str(&row("Glucides pris", super::sac_ui::bilan_carbs(g)));
+    }
+    // US-29: « Eau bue » and the hydration (always with the hydration
+    // model, i.e. in the app's Réaliste; none in a bilan without it).
+    if let Some(h) = &b.hydration {
+        for (k, v) in super::hydratation_ui::bilan_rows(h) {
+            rows.push_str(&row(k, v));
+        }
     }
     let total = b.moving_s.max(1e-9);
     let mut zones = String::new();
@@ -420,6 +427,46 @@ mod tests {
             "Z2 · Endurance · dérive +3\u{202f}% · relance Z4"
         );
         assert_eq!(g.pace_head, "Allure · pause");
+    }
+
+    /// US-29: the water rows with the hydration model, none without it;
+    /// the dehydration limit in the zone line.
+    #[test]
+    fn bilan_water_rows_and_dehydration_limit() {
+        let mut b = Realiste::new(Engine::new(athlete()));
+        for _ in 0..30 {
+            b.step(StepInput {
+                at: Conditions {
+                    slope: 0.0,
+                    altitude_m: 0.0,
+                    m_tech: 1.0,
+                    moving: true,
+                },
+                boost: false,
+                pos: [0.0, 0.0, 0.0],
+                moved_m: 2.0,
+                dt: 1.0,
+            });
+        }
+        let mut bilan = b.finish().unwrap();
+        assert!(!bilan_markup(&bilan, "x", &[]).contains("Eau bue"));
+        bilan.water_l = Some(0.8);
+        bilan.hydration = Some(super::super::hydratation::HydrationBilan {
+            drunk_l: 0.8,
+            lost_l: 1.4,
+            end_deficit: 0.012,
+            max_deficit: 0.015,
+            refills: 1,
+            beyond_s: 0.0,
+        });
+        let html = bilan_markup(&bilan, "x", &[]);
+        assert!(html.contains("<dt>Eau bue</dt><dd>0,8\u{202f}L</dd>"));
+        assert!(html.contains("perte sudorale estimée 1,4\u{202f}L · −1,2\u{202f}% (au plus bas −1,5\u{202f}%) · remplissages\u{a0}: 1"));
+        let mut r = readout();
+        r.limit = Some(super::super::model::Limit::Dehydration);
+        assert!(gauges(&r, 2, 2, false, false)
+            .zone_sub
+            .ends_with("déshydratation"));
     }
 
     #[test]

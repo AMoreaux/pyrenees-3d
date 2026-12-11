@@ -802,3 +802,59 @@ body[data-mode="trail"] #viewport {
 .rc-card .rb-btn {
   margin-top: 8px;
 }
+
+/* US-29: « Eau 0,6 L » and « Hydratation −0,8 % » next to Souffle. */
+.rg-water {
+  min-width: 96px;
+}
+
+.rg-water .rg-val {
+  color: #f3f5f7;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* US-29: water points of the Réaliste (within 500 m of the runner only), a
+   small blue drop; hollow for « potabilité non garantie ». Over the
+   terrain, under the summit labels, never catching the pointer. */
+#water-markers {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.wp {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 0;
+  height: 0;
+}
+
+.wp[hidden] {
+  display: none;
+}
+
+.wp-svg {
+  position: absolute;
+  left: -7px;
+  bottom: 0;
+  width: 14px;
+  height: 18px;
+  overflow: visible;
+}
+
+.wp-svg path {
+  fill: #5fd4e6;
+  stroke: rgba(12, 16, 22, 0.85);
+  stroke-width: 1.5;
+}
+
+.wp.is-ng .wp-svg path {
+  fill: rgba(12, 16, 22, 0.6);
+  stroke: #5fd4e6;
+  stroke-width: 2;
+  stroke-dasharray: 3 2;
+}

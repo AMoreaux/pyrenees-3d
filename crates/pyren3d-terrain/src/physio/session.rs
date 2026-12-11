@@ -21,8 +21,21 @@
 //! threshold; then the actual zone can differ from the target one.
 //!
 //! **Pause.** While paused nothing advances: no glycogen use, no drift or
-//! recovery clock, no Souffle change, no movement, no session time.
+//! recovery clock, no Souffle change, no movement, no session time, no
+//! sweat.
+//!
+//! **US-29 « Hydratation ».** [`Realiste::hydration`] is `None` until the
+//! viewer loads the profile's sweat rate and the Sac's containers (always in
+//! the app's Réaliste; the US-26 tests run without it). The modifiers each
+//! step uses are [`Realiste::mods_now`]: the external ones (`mods`, set by
+//! the viewer from the weather) plus the live carried mass of the Sac
+//! (food left + water left + empty containers → `carried_kg`), the fluid
+//! deficit (→ the dehydration cap) and the fluid drift factor (×
+//! `drift_scale`). Empty Sac and no hydration: exactly `mods`, the US-26
+//! step bit for bit. « Remplir » stands the runner still
+//! ([`Realiste::speed`] is 0 until the refill time has passed).
 
+use super::hydratation::{combined_drift_scale, Hydration, HydrationBilan};
 use super::model::{drift, Conditions, Effort, Engine, Modifiers, PhysioState, Readout};
 use super::sac::Fuel;
 use crate::track::ELEVATION_THRESHOLD_M;
@@ -299,6 +312,7 @@ impl Session {
             avg_pace_s_per_km: pace,
             carb_intake_g: None,
             water_l: None,
+            hydration: None,
             crumbs: self.crumbs,
         })
     }
@@ -321,8 +335,10 @@ pub struct Bilan {
     pub avg_pace_s_per_km: Option<f64>,
     /// US-28 extension point: carbohydrates taken (none in US-26).
     pub carb_intake_g: Option<f64>,
-    /// US-29 extension point: water drunk, L (none in US-26).
+    /// US-29: water drunk, L (`None` without the hydration model).
     pub water_l: Option<f64>,
+    /// US-29: sweat loss, balance (end and worst), refills.
+    pub hydration: Option<HydrationBilan>,
     pub crumbs: Vec<Crumb>,
 }
 
@@ -363,6 +379,9 @@ pub struct Realiste {
     pub session: Session,
     /// US-28: the run's food, gut pool and reminder (ticks with the session).
     pub fuel: Fuel,
+    /// US-29: sweat, water carried, fluid balance (`None`: no hydration,
+    /// the US-26 / 28 behaviour).
+    pub hydration: Option<Hydration>,
 }
 
 impl Realiste {
@@ -376,21 +395,77 @@ impl Realiste {
             control: ZoneControl::default(),
             paused: false,
             fuel: Fuel::default(),
+            hydration: None,
         }
+    }
+
+    /// The modifiers of this instant (module doc): `mods` plus the Sac's
+    /// live carried mass and, with the hydration model, the fluid deficit
+    /// and the fluid drift factor. Neutral inputs give `mods` unchanged.
+    pub fn mods_now(&self) -> Modifiers {
+        let mut m = self.mods;
+        let carried_g =
+            self.fuel.carried_g() + self.hydration.as_ref().map_or(0.0, Hydration::carried_g);
+        if carried_g > 0.0 {
+            m.carried_kg += carried_g / 1_000.0;
+        }
+        if let Some(h) = &self.hydration {
+            m.fluid_deficit = Some(h.deficit());
+            m.drift_scale = combined_drift_scale(
+                m.drift_scale,
+                h.fluid_factor(&self.engine.params.hydratation),
+            );
+        }
+        m
     }
 
     /// Effort of this frame, the zone asked and whether the relance is on.
     pub fn effort(&self, boost: bool) -> (Effort, u8, bool) {
         let (zone, active) = self.control.effective(boost, self.state.souffle_empty);
-        let effort = effort_for_zone(&self.engine, zone, self.state.moving_s, &self.mods);
+        let effort = effort_for_zone(&self.engine, zone, self.state.moving_s, &self.mods_now());
         (effort, zone, active)
     }
 
-    /// Speed of the model for a slope (the movement probe of the frame).
+    /// « Remplir » under way: the runner stands.
+    pub fn refilling(&self) -> bool {
+        self.hydration.as_ref().is_some_and(Hydration::refilling)
+    }
+
+    /// Speed of the model for a slope (the movement probe of the frame);
+    /// 0 while refilling.
     pub fn speed(&self, effort: Effort, at: Conditions) -> f64 {
+        if self.refilling() {
+            return 0.0;
+        }
         self.engine
-            .instant(&self.state, effort, at, &self.mods)
+            .instant(&self.state, effort, at, &self.mods_now())
             .speed_mps
+    }
+
+    /// US-29 « Boire » (a Sac button): one gorgée. Not in pause.
+    pub fn drink(&mut self) -> Result<f64, &'static str> {
+        if self.paused {
+            return Err(super::hydratation::ERR_PAUSED);
+        }
+        let h = &self.engine.params.hydratation;
+        self.hydration
+            .as_mut()
+            .ok_or(super::hydratation::ERR_NO_CONTAINER)?
+            .drink(h)
+    }
+
+    /// US-29 « Remplir » (a Sac button), the viewer having checked the
+    /// distance to the water point: fills every container, stands 20 s per
+    /// container. Not in pause.
+    pub fn refill(&mut self) -> Result<f64, &'static str> {
+        if self.paused {
+            return Err(super::hydratation::ERR_PAUSED);
+        }
+        let h = &self.engine.params.hydratation;
+        self.hydration
+            .as_mut()
+            .ok_or(super::hydratation::ERR_NO_CONTAINER)?
+            .refill(h)
     }
 
     /// One frame. Paused: the instant only, nothing advances.
@@ -412,14 +487,24 @@ impl Realiste {
         // US-28: what the gut absorbs this frame, spared 1 for 1 (capped at
         // the use of the moment by the engine, so the glycogen never rises).
         self.mods.carb_intake_g_per_h = self.fuel.tick(&self.engine.params.alimentation, input.dt);
+        let mut at = input.at;
+        if self.refilling() {
+            at.moving = false;
+        }
+        let mods = self.mods_now();
         let readout = self
             .engine
-            .step(&mut self.state, effort, input.at, &self.mods, input.dt);
+            .step(&mut self.state, effort, at, &mods, input.dt);
+        // US-29: sweat at the intensity of the step (pauses excluded).
+        let hp = &self.engine.params.hydratation;
+        if let Some(h) = self.hydration.as_mut() {
+            h.tick(hp, readout.vo2r, input.dt);
+        }
         self.session.record(
             input.dt,
             input.moved_m,
             input.pos,
-            input.at.moving,
+            at.moving,
             readout.zone,
             self.state.glycogen_g,
         );
@@ -446,9 +531,18 @@ impl Realiste {
         let packed = !self.fuel.stock.is_empty();
         self.fuel.reset();
         self.mods.carb_intake_g_per_h = 0.0;
+        // US-29: the hydration of the session, then a fresh one.
+        let water = self.hydration.as_ref().map(Hydration::bilan);
+        if let Some(h) = self.hydration.as_mut() {
+            h.reset();
+        }
         session.finish().map(|mut b| {
             if packed || eaten > 0.0 {
                 b.carb_intake_g = Some(eaten);
+            }
+            if let Some(w) = water {
+                b.water_l = Some(w.drunk_l);
+                b.hydration = Some(w);
             }
             b
         })
@@ -870,6 +964,151 @@ mod tests {
         assert_eq!(r.fuel.eaten_g, 0.0);
         z2_run(&mut r, 60, true);
         assert_eq!(r.finish().unwrap().carb_intake_g, Some(0.0));
+    }
+
+    fn hydrated(r: &mut Realiste) {
+        use super::super::hydratation::SweatProfile;
+        let sp = SweatProfile::of(r.engine.params, None, &r.engine.zones);
+        r.hydration = Some(Hydration::new(sp, r.engine.athlete.mass_kg));
+    }
+
+    fn flasks() -> super::super::sac::Sac {
+        super::super::sac::Sac {
+            contenants: vec![super::super::hydratation::tests::flasques()],
+            ..super::super::sac::Sac::default()
+        }
+    }
+
+    /// US-29: no hydration and an empty Sac: `mods_now` is `mods`, bit for
+    /// bit; the hydration at full replacement with nothing carried changes
+    /// nothing either before any sweat.
+    #[test]
+    fn neutral_hydration_is_bit_for_bit() {
+        let mut r = Realiste::new(Engine::new(athlete()));
+        r.fuel.load(&super::super::sac::Sac::default());
+        assert_eq!(r.mods_now(), r.mods);
+        let mut plain = Realiste::new(Engine::new(athlete()));
+        for k in 0..3_600 {
+            let a = r.step(input(k % 600 < 500, false, 1.0));
+            let b = plain.step(input(k % 600 < 500, false, 1.0));
+            assert_eq!(a, b, "{k}");
+        }
+        assert_eq!(r.state, plain.state);
+        assert_eq!(r.finish().unwrap().hydration, None);
+    }
+
+    #[test]
+    fn carried_kg_is_the_live_sac() {
+        let mut r = Realiste::new(Engine::new(athlete()));
+        hydrated(&mut r);
+        assert_eq!(r.mods_now().carried_kg, 0.0, "empty Sac");
+        let sac = super::super::sac::Sac {
+            articles: vec![super::super::sac::Article {
+                nom: "Gel".into(),
+                glucides_g_par_portion: 25.0,
+                kind: super::super::sac::CarbKind::Glucose,
+                masse_g_par_portion: 40.0,
+                quantite: 5,
+            }],
+            ..flasks()
+        };
+        r.fuel.load(&sac);
+        r.hydration.as_mut().unwrap().load(&sac.contenants);
+        // 200 g of gels, 1 L of water, 2 × 30 g of flasks.
+        assert!((r.mods_now().carried_kg - 1.26).abs() < 1e-9);
+        let a = r.engine.params.alimentation.clone();
+        r.fuel.eat(&a, 0).unwrap();
+        r.drink().unwrap();
+        assert!((r.mods_now().carried_kg - (1.26 - 0.04 - 0.15)).abs() < 1e-9);
+        // Slower with the load, per kg of body + load (Minetti).
+        let mut free = Realiste::new(Engine::new(athlete()));
+        free.state.gait = Some(super::super::model::GaitKind::Run);
+        r.state.gait = free.state.gait;
+        let e = free.effort(false).0;
+        let v0 = free.speed(e, flat(true));
+        let v1 = r.speed(e, flat(true));
+        assert!((v0 / v1 - (70.0 + r.mods_now().carried_kg) / 70.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn sweat_balance_drift_and_cap_in_the_session() {
+        let mut r = Realiste::new(Engine::new(athlete()));
+        hydrated(&mut r);
+        r.hydration.as_mut().unwrap().load(&flasks().contenants);
+        // Nothing drunk: factor 2 on the drift once something is lost.
+        z2_run(&mut r, 3_600, true);
+        let h = r.hydration.as_ref().unwrap();
+        assert!(h.lost_l > 0.8 && h.lost_l <= 1.0 + 1e-9, "{}", h.lost_l);
+        assert_eq!(r.mods_now().drift_scale, Some(2.0));
+        assert_eq!(r.mods_now().fluid_deficit, Some(h.deficit()));
+        // Drinking everything lost: back to the US-25 drift (factor 1).
+        let lost = h.lost_l;
+        r.hydration.as_mut().unwrap().drunk_l = lost;
+        assert_eq!(r.mods_now().drift_scale, None);
+        // With weather heat: multiplied.
+        r.mods.drift_scale = Some(1.3);
+        r.hydration.as_mut().unwrap().drunk_l = 0.0;
+        assert!((r.mods_now().drift_scale.unwrap() - 2.6).abs() < 1e-12);
+        r.mods.drift_scale = None;
+        // Paused: no sweat.
+        r.toggle_pause();
+        let before = r.hydration.as_ref().unwrap().lost_l;
+        z2_run(&mut r, 600, true);
+        assert_eq!(r.hydration.as_ref().unwrap().lost_l, before);
+        assert_eq!(r.drink(), Err(super::super::hydratation::ERR_PAUSED));
+        assert_eq!(r.refill(), Err(super::super::hydratation::ERR_PAUSED));
+        r.toggle_pause();
+        // Beyond −2 % the cap binds at a high zone.
+        r.hydration.as_mut().unwrap().lost_l = 0.06 * 70.0;
+        r.control.set(5);
+        let f = r.step(input(true, false, 1.0));
+        assert_eq!(
+            f.readout.limit,
+            Some(super::super::model::Limit::Dehydration)
+        );
+        assert!(f.readout.vo2r <= 0.88 + 1e-9);
+    }
+
+    #[test]
+    fn refill_stands_the_runner_and_bilan_reports_water() {
+        let mut r = Realiste::new(Engine::new(athlete()));
+        hydrated(&mut r);
+        r.hydration.as_mut().unwrap().load(&flasks().contenants);
+        z2_run(&mut r, 1_200, true);
+        for _ in 0..4 {
+            r.drink().unwrap();
+        }
+        assert_eq!(r.refill(), Ok(20.0), "one flask emptied");
+        assert!(r.refilling());
+        assert_eq!(r.speed(r.effort(false).0, flat(true)), 0.0);
+        let moving = r.session.moving_s;
+        z2_run(&mut r, 20, true);
+        assert_eq!(r.session.moving_s, moving, "standing while refilling");
+        assert!(!r.refilling());
+        z2_run(&mut r, 10, true);
+        assert!(r.session.moving_s > moving);
+        let lost = r.hydration.as_ref().unwrap().lost_l;
+        let b = r.finish().unwrap();
+        assert!((b.water_l.unwrap() - 0.5).abs() < 1e-9);
+        let w = b.hydration.unwrap();
+        assert_eq!(w.refills, 1);
+        assert!((w.lost_l - lost).abs() < 1e-12);
+        assert!(w.max_deficit >= w.end_deficit);
+        // The next session: full flasks, nothing lost.
+        let h = r.hydration.as_ref().unwrap();
+        assert_eq!((h.lost_l, h.drunk_l, h.refills), (0.0, 0.0, 0));
+        assert!((h.water_left_l() - 1.0).abs() < 1e-12);
+        // Nothing drunk, nothing carried: the loss is still reported.
+        let mut dry = Realiste::new(Engine::new(athlete()));
+        hydrated(&mut dry);
+        z2_run(&mut dry, 600, true);
+        assert_eq!(
+            dry.drink(),
+            Err(super::super::hydratation::ERR_NO_CONTAINER)
+        );
+        let b = dry.finish().unwrap();
+        assert_eq!(b.water_l, Some(0.0));
+        assert!(b.hydration.unwrap().lost_l > 0.0);
     }
 
     /// The per-frame step stays well under 0,1 ms and does not allocate

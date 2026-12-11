@@ -31,6 +31,6 @@ pub use places::{
 };
 pub use routes::{
     estimate_all, estimate_all_with, generate, route_segments, route_segments_with, route_time,
-    select, tobler_seconds, tobler_speed_kmh, Destination, Filters, Limits, Route, RouteKind,
-    RouteTime, SortKey, TimeSource, DESTINATION_KINDS,
+    select, select_with_water, tobler_seconds, tobler_speed_kmh, Destination, Filters, Limits,
+    Route, RouteKind, RouteTime, SortKey, TimeSource, DESTINATION_KINDS,
 };
