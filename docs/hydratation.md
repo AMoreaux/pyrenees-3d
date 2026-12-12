@@ -70,9 +70,13 @@ an empty Sac, `mods_now()` is `mods`: bit for bit the earlier step
 
 ## Containers (Eau column)
 
-`Contenant { nom ≤ 40, contenance_l 0,1–3,0, quantite 1–6, masse_vide_g
-0–1 000 or empty (no default invented), plein_au_depart (default yes) }`,
-at most 10, French messages, sanitising load. Water at the start and empty
+`Contenant { nom ≤ 40, contenance_l 0,1–3,0, quantite 1–9 (1–6 before
+US-38), masse_vide_g 0–1 000 or empty (no default invented),
+plein_au_depart (default yes), filtre (US-38, default no) }`, at most 10,
+French messages, sanitising load. With a filter in the Sac a source without
+a potability tag gets « Remplir et filtrer » (water « filtrée », the source
+keeps « potabilité non garantie »; autoplay and ghost refill it without a
+pause, decision 38.1 A, see [`catalogue.md`](catalogue.md)). Water at the start and empty
 containers count in « Masse du sac ». In the Réaliste: litres left per
 container, « Boire » (off in pause or when empty), « Remplir » (see below).
 The run follows the preparation until something is drunk or refilled.

@@ -32,6 +32,7 @@ fn on(crampons: bool, piolet: bool) -> Equip {
         crampons,
         piolet,
         batons: false,
+        ..Equip::default()
     }
 }
 
@@ -87,7 +88,7 @@ fn local_copy_and_row_round_trip() {
     sac.batons.masse_kg = 0.35;
     assert_eq!(
         MaterielSac::from_local_json(&sac.to_local_json()),
-        Some(sac)
+        Some(sac.clone())
     );
     assert_eq!(MaterielSac::from_local_json("{\"version\":9}"), None);
     assert_eq!(MaterielSac::from_local_json("pas du json"), None);
@@ -99,7 +100,7 @@ fn local_copy_and_row_round_trip() {
     // The row: added to the request, read back; missing column → None.
     let mut row = serde_json::json!({"user_id": "u1", "articles": []});
     add_to_row(&mut row, &sac);
-    assert_eq!(MaterielSac::from_row(&row), Some(sac));
+    assert_eq!(MaterielSac::from_row(&row), Some(sac.clone()));
     assert_eq!(
         MaterielSac::from_row(&serde_json::json!({"user_id": "u1"})),
         None

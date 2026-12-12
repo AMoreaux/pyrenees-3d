@@ -134,6 +134,22 @@ pub struct Summary {
     /// gel dès 17 h · au-delà de la prévision : non »), with an hourly
     /// series.
     pub meteo: Option<(Status, String)>,
+    /// US-38: the portions taken, by product name, in the order of the
+    /// first intake (« Maurten Gel 100 × 3 »). Shown in the summary,
+    /// never written to the GPX.
+    pub apports: Vec<(String, u32)>,
+}
+
+/// « Apports : Maurten Gel 100 × 3 · Clif Bar × 1 » (empty: nothing eaten).
+pub fn apports_line(apports: &[(String, u32)]) -> String {
+    if apports.is_empty() {
+        return String::new();
+    }
+    let items: Vec<String> = apports
+        .iter()
+        .map(|(n, k)| format!("{n} ×\u{a0}{k}"))
+        .collect();
+    format!("Apports\u{a0}: {}", items.join(" · "))
 }
 
 fn short_alert(k: AlertKind) -> &'static str {
@@ -420,6 +436,17 @@ pub fn summary(run: &GhostRun) -> Summary {
         );
         (if alert { Status::Alert } else { Status::Ok }, text)
     });
+    // US-38: the names of the copies eaten (the Sac's names, catalogue
+    // products included).
+    let mut apports: Vec<(String, u32)> = Vec::new();
+    for e in &s.events {
+        if let EventKind::Eat { name, .. } = &e.kind {
+            match apports.iter_mut().find(|(n, _)| n == name) {
+                Some((_, k)) => *k += 1,
+                None => apports.push((name.clone(), 1)),
+            }
+        }
+    }
     Summary {
         steps: s.clock_s,
         totals: t,
@@ -431,5 +458,6 @@ pub fn summary(run: &GhostRun) -> Summary {
         unresolved,
         sac,
         meteo,
+        apports,
     }
 }

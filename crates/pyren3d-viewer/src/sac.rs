@@ -34,6 +34,8 @@
 
 use std::cell::RefCell;
 
+use pyren3d_terrain::catalogue::sac as cs;
+use pyren3d_terrain::catalogue::Categorie;
 use pyren3d_terrain::physio::hydratation::{
     Contenant, ContenantDraft, ContenantField, StockContenant, SweatFactors,
 };
@@ -62,9 +64,7 @@ use pyren3d_terrain::physio::thermique::{
 use pyren3d_terrain::physio::thermique_ui::{
     clothing_dynamic_texts, BarView, ClothingPanel, ClothingRunView, CoucheFormView,
 };
-use pyren3d_terrain::ravitaillement::au_refuge::{
-    self as rv, catalogue::Catalogue, AuRefugeDraft, AuRefugeSac, Mode,
-};
+use pyren3d_terrain::ravitaillement::au_refuge::{self as rv, AuRefugeDraft, AuRefugeSac, Mode};
 use pyren3d_terrain::ravitaillement::proximite::RouteRefuges;
 use pyren3d_terrain::ravitaillement::ui as rvui;
 use wasm_bindgen::prelude::*;
@@ -76,6 +76,9 @@ use web_sys::{
 use crate::backend::{parsed, BackendResult};
 
 const DEV_UID: &str = "dev-compte";
+
+/// US-38: the Catalogue drawer (state, fetch, actions, keyboard).
+mod catalogue;
 
 #[wasm_bindgen]
 extern "C" {
@@ -213,6 +216,9 @@ pub struct Ctx {
     pub refuge_targets: Vec<(String, String)>,
     pub route_refuges: Option<RouteRefuges>,
     pub refuge_depart: Option<String>,
+    /// US-38: the state « Prête » (no run started): « + Ajouter » and the
+    /// Catalogue drawer; hidden during a run (D38-13).
+    pub ready: bool,
 }
 
 impl Default for Ctx {
@@ -244,6 +250,7 @@ impl Default for Ctx {
             refuge_targets: Vec::new(),
             route_refuges: None,
             refuge_depart: None,
+            ready: true,
         }
     }
 }
@@ -299,6 +306,8 @@ struct State {
     au_refuge_column_missing: bool,
     rform: Option<(Option<usize>, AuRefugeDraft)>,
     rerrors: Vec<(ArticleField, &'static str)>,
+    /// US-38: the Catalogue drawer.
+    cat: catalogue::Drawer,
 }
 
 impl Default for State {
@@ -336,6 +345,7 @@ impl Default for State {
             au_refuge_column_missing: false,
             rform: None,
             rerrors: Vec::new(),
+            cat: catalogue::Drawer::default(),
         }
     }
 }
@@ -399,7 +409,7 @@ fn write_local_materiel(m: &MaterielSac) {
 
 /// US-34: the Sac's « Matériel technique » (the preparation).
 pub fn materiel() -> MaterielSac {
-    st(|s| s.materiel)
+    st(|s| s.materiel.clone())
 }
 
 fn read_local_au_refuge() -> Option<AuRefugeSac> {
@@ -466,8 +476,11 @@ pub fn open() {
             .map(|h| format!("{h}").replace('.', ","))
             .unwrap_or_default();
         s.duree_error = None;
+        s.cat.open = false;
         s.painted.clear();
     });
+    // US-38: the catalogue is fetched at the first opening of the Sac.
+    catalogue::ensure_loaded();
     paint();
 }
 
@@ -476,6 +489,8 @@ pub fn close() {
     if was {
         st(|s| {
             s.form = None;
+            s.cat.open = false;
+            s.cat.undo = None;
             s.painted.clear();
         });
         paint();
@@ -516,6 +531,7 @@ pub fn frame(ctx: Ctx) {
         wasm_bindgen_futures::spawn_local(load_server(uid));
     }
     if is_open() {
+        catalogue::frame();
         paint_if_changed();
     }
 }
@@ -608,7 +624,7 @@ async fn load_server(uid: String) {
                 SignIn::UseServer => {
                     if let Some(sac) = row {
                         write_local(&sac);
-                        let gear = server_gear.unwrap_or_else(|| st(|s| s.materiel));
+                        let gear = server_gear.unwrap_or_else(|| st(|s| s.materiel.clone()));
                         write_local_materiel(&gear);
                         let au = server_au.unwrap_or_else(|| st(|s| s.au_refuge.clone()));
                         write_local_au_refuge(&au);
@@ -647,7 +663,7 @@ fn persist() {
     let (sac, gear, au) = st(|s| {
         s.version += 1;
         s.painted.clear();
-        (s.sac.clone(), s.materiel, s.au_refuge.clone())
+        (s.sac.clone(), s.materiel.clone(), s.au_refuge.clone())
     });
     write_local(&sac);
     write_local_materiel(&gear);
@@ -671,7 +687,7 @@ fn save_server() {
                 SacRow::new(&uid, &s.sac),
                 !s.water_column_missing,
                 !s.water_column_missing && !s.clothing_column_missing,
-                s.materiel,
+                s.materiel.clone(),
             )
         });
         // US-34: the gear in its own column, only when the table has it.
@@ -912,11 +928,21 @@ fn with_gear(s: &State, html: String) -> String {
 /// US-36: the « Au refuge » sub-section of the Alimentation column, the
 /// Eau column's counters with the refuges, the departure line.
 fn with_refuges(s: &State, html: String) -> String {
-    let catalogue = Catalogue::v1();
+    // US-38: the « Catalogue » presets are the loaded catalogue's
+    // Alimentation entries offered (decision 38.2).
+    let loaded = catalogue::loaded(s);
+    let offered: Vec<&pyren3d_terrain::catalogue::Entree> = loaded
+        .as_ref()
+        .map(|c| {
+            c.0.offered(s.cat.preview)
+                .filter(|e| e.categorie == Categorie::Alimentation)
+                .collect()
+        })
+        .unwrap_or_default();
     let section = rvui::au_refuge_section(&rvui::AuRefugeView {
         sac: &s.au_refuge,
         presets: &s.sac.articles,
-        catalogue: catalogue.offered(),
+        catalogue: offered,
         targets: &s.ctx.refuge_targets,
         form: s
             .rform
@@ -933,10 +959,13 @@ fn with_refuges(s: &State, html: String) -> String {
         (Some(r), None) => rvui::route_water_lines(RouteWater::default(), r),
         _ => Vec::new(),
     };
-    if lines.is_empty() && s.ctx.refuge_depart.is_none() {
-        return html;
-    }
-    rvui::replace_route_water(&html, &lines, s.ctx.refuge_depart.as_deref())
+    let html = if lines.is_empty() && s.ctx.refuge_depart.is_none() {
+        html
+    } else {
+        rvui::replace_route_water(&html, &lines, s.ctx.refuge_depart.as_deref())
+    };
+    // US-38: pills, « + Ajouter » (hidden in a run), the drawer.
+    catalogue::decorate(s, html)
 }
 
 /// « 3,9 kg dont matériel 1,8 kg ».
@@ -998,6 +1027,8 @@ fn paint() {
             if let Some(el) = element("sac-mass") {
                 el.set_text_content(Some(&mass));
             }
+            // US-38: the drawer's search keeps the focus.
+            catalogue::after_paint();
         }
         None => {
             let _ = host.set_attribute("hidden", "");
@@ -1010,14 +1041,17 @@ fn paint() {
 /// focus and caret); the per-frame texts are written by id.
 fn paint_if_changed() {
     let changed = st(|s| {
-        with_gear(
+        with_band(
             s,
-            with_view(s, true, |v, w, c| {
-                pyren3d_terrain::fantome::ui::add_sac_ghost(
-                    &panel_markup_full(alimentation(), v, Some(w), Some(c)),
-                    GHOST_READY.with(std::cell::Cell::get),
-                )
-            }),
+            with_gear(
+                s,
+                with_view(s, true, |v, w, c| {
+                    pyren3d_terrain::fantome::ui::add_sac_ghost(
+                        &panel_markup_full(alimentation(), v, Some(w), Some(c)),
+                        GHOST_READY.with(std::cell::Cell::get),
+                    )
+                }),
+            ),
         ) != s.painted
     });
     if changed {
@@ -1067,9 +1101,13 @@ fn save_form() {
     let result = st(|s| -> Option<bool> {
         let (editing, draft) = s.form.clone()?;
         Some(match draft.validate() {
-            Ok(article) => {
+            Ok(mut article) => {
                 match editing {
-                    Some(i) if i < s.sac.articles.len() => s.sac.articles[i] = article,
+                    Some(i) if i < s.sac.articles.len() => {
+                        // US-38: a changed copy is « modifié ».
+                        cs::edited_article(&s.sac.articles[i], &mut article);
+                        s.sac.articles[i] = article
+                    }
                     Some(_) => {}
                     None => {
                         if let Err(e) = s.sac.add(article) {
@@ -1117,9 +1155,12 @@ fn save_wform() {
     let result = st(|s| -> Option<bool> {
         let (editing, draft) = s.wform.clone()?;
         Some(match draft.validate() {
-            Ok(c) => {
+            Ok(mut c) => {
                 match editing {
-                    Some(i) if i < s.sac.contenants.len() => s.sac.contenants[i] = c,
+                    Some(i) if i < s.sac.contenants.len() => {
+                        cs::edited_contenant(&s.sac.contenants[i], &mut c);
+                        s.sac.contenants[i] = c
+                    }
                     Some(_) => {}
                     None => {
                         if let Err(e) = s.sac.add_contenant(c) {
@@ -1175,9 +1216,12 @@ fn save_vform() {
     let result = st(|s| -> Option<bool> {
         let (editing, draft) = s.vform.clone()?;
         Some(match draft.validate() {
-            Ok(c) => {
+            Ok(mut c) => {
                 match editing {
-                    Some(i) if i < s.sac.vetements.len() => s.sac.vetements[i] = c,
+                    Some(i) if i < s.sac.vetements.len() => {
+                        cs::edited_couche(&s.sac.vetements[i], &mut c);
+                        s.sac.vetements[i] = c
+                    }
                     Some(_) => {}
                     None => {
                         if let Err(e) = s.sac.add_couche(c) {
@@ -1483,12 +1527,14 @@ fn action(name: &str, index: Option<usize>, value: Option<String>) {
             paint();
         }
         "vsave" => save_vform(),
-        "vimp" | "vporte" => {
+        "vimp" | "vporte" | "vvent" => {
             read_vform();
             st(|s| {
                 if let Some((_, d)) = s.vform.as_mut() {
                     if name == "vimp" {
                         d.impermeable = !d.impermeable;
+                    } else if name == "vvent" {
+                        d.coupe_vent = !d.coupe_vent;
                     } else {
                         d.portee = !d.portee;
                     }
@@ -1509,11 +1555,15 @@ fn action(name: &str, index: Option<usize>, value: Option<String>) {
                 paint();
             }
         }
-        "wplein" => {
+        "wplein" | "wfiltre" => {
             read_wform();
             st(|s| {
                 if let Some((_, d)) = s.wform.as_mut() {
-                    d.plein = !d.plein;
+                    if name == "wplein" {
+                        d.plein = !d.plein;
+                    } else {
+                        d.filtre = !d.filtre;
+                    }
                 }
             });
             paint();
@@ -1569,7 +1619,17 @@ pub fn wire(document: &web_sys::Document) {
             if let Some(b) = button.dyn_ref::<HtmlElement>() {
                 let _ = b.blur();
             }
-            action(&name, index, button.get_attribute("data-v"));
+            // US-38: every « + Ajouter » opens the Catalogue drawer on its
+            // category; the drawer's own buttons.
+            let value = button.get_attribute("data-v");
+            if let Some(c) = pyren3d_terrain::catalogue::ui::add_category(&name) {
+                catalogue::open_drawer(c);
+                return;
+            }
+            if catalogue::action(&name, value.as_deref()) {
+                return;
+            }
+            action(&name, index, value);
         });
         listen(&host, "submit", |event: Event| {
             event.prevent_default();
@@ -1585,7 +1645,25 @@ pub fn wire(document: &web_sys::Document) {
                 _ => save_form(),
             }
         });
+        // US-38: ↑ / ↓ / Entrée inside the drawer's search field only.
+        listen(&host, "keydown", |event: KeyboardEvent| {
+            if event
+                .target()
+                .and_then(|t| t.dyn_into::<Element>().ok())
+                .is_some_and(|e| e.id() == pyren3d_terrain::catalogue::ui::SEARCH_ID)
+            {
+                catalogue::keydown(&event);
+            }
+        });
         listen(&host, "input", |event: Event| {
+            if let Some(input) = event
+                .target()
+                .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
+                .filter(|i| i.id() == pyren3d_terrain::catalogue::ui::SEARCH_ID)
+            {
+                catalogue::input(&input.value());
+                return;
+            }
             if let Some(input) = event
                 .target()
                 .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
@@ -1659,7 +1737,10 @@ pub fn wire(document: &web_sys::Document) {
             }
             event.stop_immediate_propagation();
             event.prevent_default();
-            if st(|s| s.rform.is_some()) {
+            // US-38: Échap closes the drawer first, then the Sac.
+            if catalogue::is_open() {
+                catalogue::close_drawer();
+            } else if st(|s| s.rform.is_some()) {
                 action("r-cancel", None, None);
             } else if st(|s| s.form.is_some()) {
                 action("cancel", None, None);
@@ -1719,11 +1800,11 @@ fn preset_chosen(value: &str) {
         {
             s.sac.articles.get(i).map(AuRefugeDraft::from_sac_article)
         } else if let Some(id) = value.strip_prefix("cat:") {
-            Catalogue::v1()
-                .offered()
-                .into_iter()
-                .find(|e| e.id == id)
-                .map(AuRefugeDraft::from_catalogue)
+            catalogue::loaded(s).and_then(|c| {
+                c.0.offered(s.cat.preview)
+                    .find(|e| e.id == id)
+                    .and_then(AuRefugeDraft::from_catalogue)
+            })
         } else {
             None
         }
@@ -1778,7 +1859,7 @@ fn mass_input(item: Item, text: &str) {
     match parse_mass_kg(text) {
         Ok(kg) => {
             st(|s| {
-                s.materiel.get_mut(item).masse_kg = kg;
+                cs::edited_item_mass(s.materiel.get_mut(item), kg);
                 s.mat_error = None;
             });
             persist();
@@ -1907,7 +1988,8 @@ fn info_json() -> String {
                 "masse": d.article.masse, "kind": d.article.kind.key(), "mode": d.mode.key(), "cible": d.cible,
             })),
             "rerrors": s.rerrors.iter().map(|(f, e)| serde_json::json!({"field": rvui::field_id(*f), "message": e})).collect::<Vec<_>>(),
-            "catalogueEntries": Catalogue::v1().offered().len(),
+            "catalogueEntries": catalogue::loaded(s).map_or(0, |c| c.0.offered(s.cat.preview).filter(|e| e.categorie == Categorie::Alimentation).count()),
+            "catalogue": catalogue::info(s),
             "refugeTargets": s.ctx.refuge_targets,
             "routeRefuges": s.ctx.route_refuges.as_ref().map(|r| serde_json::json!({
                 "open": r.open, "unverified": r.unverified,

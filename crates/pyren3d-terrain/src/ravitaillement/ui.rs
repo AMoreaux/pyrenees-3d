@@ -9,9 +9,10 @@ use crate::physio::sac::{Article, ArticleField, CarbKind};
 use crate::sortie::text::{comma, hm};
 
 use super::arret::{duration_text, RefugeStop};
-use super::au_refuge::{catalogue::Entree, AuRefuge, AuRefugeDraft, AuRefugeSac, Mode, PREMIER};
+use super::au_refuge::{AuRefuge, AuRefugeDraft, AuRefugeSac, Mode, PREMIER};
 use super::proximite::{RefugeSite, RouteRefuges};
 use super::saisons::Etat;
+use crate::catalogue::Entree;
 
 fn esc(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -261,7 +262,8 @@ pub struct AuRefugeView<'a> {
     pub sac: &'a AuRefugeSac,
     /// The Sac's US-28 articles (presets: their typed values are copied).
     pub presets: &'a [Article],
-    /// The catalogue's offered entries (empty: the group is hidden).
+    /// The US-38 catalogue's offered Alimentation entries (empty — not
+    /// loaded — the group is hidden).
     pub catalogue: Vec<&'a Entree>,
     /// Guarded refuges and gîtes `(osm id, name)`.
     pub targets: &'a [(String, String)],
@@ -402,8 +404,8 @@ fn form_markup(f: &AuRefugeFormView<'_>, targets: &[(String, String)]) -> String
 
 /// The « Au refuge » sub-section of the Alimentation column (choice
 /// 36.1 C): the articles, their mode and target; « + Ajouter » picks
-/// « Personnalisé », an article of the Sac (its typed values copied) or —
-/// once US-38 fills it — the catalogue (hidden while empty).
+/// « Personnalisé », an article of the Sac (its typed values copied) or an
+/// Alimentation entry of the US-38 catalogue (hidden while not loaded).
 pub fn au_refuge_section(v: &AuRefugeView<'_>) -> String {
     let mut html = String::from(
         r#"<div class="rv-sac" role="group" aria-labelledby="rv-sac-t"><p class="sac-k" id="rv-sac-t">Au refuge</p>"#,
@@ -446,7 +448,7 @@ pub fn au_refuge_section(v: &AuRefugeView<'_>) -> String {
                     opts.push_str(&format!(
                         r#"<option value="cat:{}">{}</option>"#,
                         esc(&e.id),
-                        esc(&e.nom)
+                        esc(&e.nom_copie())
                     ));
                 }
                 opts.push_str("</optgroup>");

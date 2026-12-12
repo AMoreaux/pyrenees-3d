@@ -50,6 +50,7 @@ use super::hydratation::{sanitise_contenants, Contenant};
 use super::params::Alimentation;
 use super::profile::parse_number;
 use super::thermique::{sanitise_couches, Couche};
+use crate::catalogue::copie::Copie;
 
 /// Visitor's copy (and the account's local copy), `localStorage`.
 pub const LOCAL_KEY: &str = "pyren3d.sac.v1";
@@ -59,7 +60,7 @@ pub const NAME_MAX_CHARS: usize = 40;
 pub const CARBS_MAX_G: f64 = 200.0;
 pub const MASS_MIN_G: f64 = 1.0;
 pub const MASS_MAX_G: f64 = 2_000.0;
-pub const QTY_MAX: u32 = 50;
+pub const QTY_MAX: u32 = 99;
 pub const MAX_ARTICLES: usize = 30;
 /// « Durée prévue (h) ».
 pub const DURATION_MIN_H: f64 = 0.25;
@@ -111,6 +112,10 @@ pub struct Article {
     pub kind: CarbKind,
     pub masse_g_par_portion: f64,
     pub quantite: u32,
+    /// US-38: the copy of a catalogue entry (`origine`, `reference`,
+    /// `modifie`); absent in Sacs saved before (« Personnalisé »).
+    #[serde(flatten)]
+    pub copie: Copie,
 }
 
 /// Fields of the article form.
@@ -148,7 +153,7 @@ impl ArticleField {
 pub const ERR_NAME: &str = "Nom requis, 40 caractères au plus.";
 pub const ERR_CARBS: &str = "Glucides par portion : de 0 à 200 g.";
 pub const ERR_MASS: &str = "Masse par portion : de 1 à 2 000 g.";
-pub const ERR_QTY: &str = "Quantité : un nombre entier de 1 à 50.";
+pub const ERR_QTY: &str = "Quantité : un nombre entier de 1 à 99.";
 pub const ERR_DURATION: &str = "Durée prévue : de 0,25 à 48 h.";
 pub const ERR_FULL: &str = "Le sac contient déjà 30 articles.";
 
@@ -255,6 +260,7 @@ impl ArticleDraft {
             kind: self.kind,
             masse_g_par_portion: num(&self.masse).unwrap_or(f64::NAN),
             quantite: qty,
+            copie: Default::default(),
         };
         let errors = article.errors();
         if errors.is_empty() {
@@ -815,6 +821,7 @@ mod tests {
             kind: CarbKind::GlucoseFructose,
             masse_g_par_portion: 32.0,
             quantite: 4,
+            copie: Default::default(),
         }
     }
 
@@ -825,6 +832,7 @@ mod tests {
             kind: CarbKind::Glucose,
             masse_g_par_portion: 55.0,
             quantite: 2,
+            copie: Default::default(),
         }
     }
 
@@ -835,7 +843,7 @@ mod tests {
         bad.nom = "  ".into();
         bad.glucides_g_par_portion = 201.0;
         bad.masse_g_par_portion = 0.5;
-        bad.quantite = 51;
+        bad.quantite = 100;
         let e = bad.errors();
         assert_eq!(
             e,

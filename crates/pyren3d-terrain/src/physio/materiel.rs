@@ -33,6 +33,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::params::{Materiel as MParams, MaterielRow, Params};
+use crate::catalogue::copie::Copie;
 use crate::osm_areas::AreaFlags;
 use crate::vegetation::photo::PhotoSample;
 use crate::vegetation::place::{neve_probability, terrain_at, PhotoRule, PlacementEnv};
@@ -113,14 +114,101 @@ impl Item {
 }
 
 /// « Emporté » and the mass typed by the user.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ItemSac {
     pub emporte: bool,
     pub masse_kg: f64,
+    /// US-38: the product name of a catalogue copy (« Petzl Leopard »).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nom: Option<String>,
+    /// US-38: the terrains the item is made for (D38-12); `None` (typed
+    /// rows, Sacs saved before): every usage, the US-34 behaviour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usages: Option<Usages>,
+    /// US-38: the copy of a catalogue entry.
+    #[serde(flatten)]
+    pub copie: Copie,
+}
+
+impl ItemSac {
+    /// The usages the matrix reads (every usage when none is given).
+    pub fn usages_or_all(&self) -> Usages {
+        self.usages.unwrap_or(Usages::ALL)
+    }
+}
+
+/// US-38: what an item of the catalogue is made for (`usages` ⊂ névé /
+/// glacier / pente raide). An item counts as « bon matériel » on its usages
+/// only: crampons without `pente_raide` do not lift the US-34 refusal on a
+/// steep slope (θ beyond the piolet threshold of the row), crampons without
+/// `glacier` do not on a glacier, without `neve` on snow, névé or frozen
+/// ground. The thresholds, the refusal and the gestures stay the US-34 ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usages {
+    pub neve: bool,
+    pub glacier: bool,
+    pub pente_raide: bool,
+}
+
+impl Default for Usages {
+    fn default() -> Self {
+        Usages::ALL
+    }
+}
+
+impl Usages {
+    pub const ALL: Usages = Usages {
+        neve: true,
+        glacier: true,
+        pente_raide: true,
+    };
+
+    /// From the catalogue keys (`neve`, `glacier`, `pente_raide`).
+    pub fn from_keys<S: AsRef<str>>(keys: &[S]) -> Self {
+        let has = |k: &str| keys.iter().any(|x| x.as_ref() == k);
+        Usages {
+            neve: has("neve"),
+            glacier: has("glacier"),
+            pente_raide: has("pente_raide"),
+        }
+    }
+
+    /// « névé, glacier, pente raide ».
+    pub fn text(self) -> String {
+        let mut v = Vec::new();
+        if self.neve {
+            v.push("névé");
+        }
+        if self.glacier {
+            v.push("glacier");
+        }
+        if self.pente_raide {
+            v.push("pente raide");
+        }
+        v.join(", ")
+    }
+
+    /// The item is good gear for this class at this need.
+    pub fn covers(self, class: Class, need: Need) -> bool {
+        let terrain = match class {
+            Class::Dry => true,
+            Class::Glacier => self.glacier,
+            Class::Snow | Class::Frozen => self.neve,
+        };
+        terrain && (need < Need::Piolet || self.pente_raide)
+    }
+}
+
+/// US-38: the usages of the crampons and the piolet carried (read by the
+/// matrix with what is on).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GearUsages {
+    pub crampons: Usages,
+    pub piolet: Usages,
 }
 
 /// The « Matériel technique » section of the Sac.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MaterielSac {
     pub crampons: ItemSac,
     pub piolet: ItemSac,
@@ -132,6 +220,9 @@ impl Default for MaterielSac {
         let row = |i: Item| ItemSac {
             emporte: false,
             masse_kg: i.default_kg(),
+            nom: None,
+            usages: None,
+            copie: Copie::default(),
         };
         Self {
             crampons: row(Item::Crampons),
@@ -165,11 +256,19 @@ pub fn parse_mass_kg(text: &str) -> Result<f64, &'static str> {
 }
 
 impl MaterielSac {
-    pub fn get(&self, i: Item) -> ItemSac {
+    pub fn get(&self, i: Item) -> &ItemSac {
         match i {
-            Item::Crampons => self.crampons,
-            Item::Piolet => self.piolet,
-            Item::Batons => self.batons,
+            Item::Crampons => &self.crampons,
+            Item::Piolet => &self.piolet,
+            Item::Batons => &self.batons,
+        }
+    }
+
+    /// US-38: the usages the matrix reads for the crampons and the piolet.
+    pub fn usages(&self) -> GearUsages {
+        GearUsages {
+            crampons: self.crampons.usages_or_all(),
+            piolet: self.piolet.usages_or_all(),
         }
     }
 
@@ -237,6 +336,16 @@ impl MaterielSac {
                     if let Some(m) = row.get("masse_kg").and_then(|x| x.as_f64()) {
                         r.masse_kg = m;
                     }
+                    // US-38: the copy of a catalogue entry (optional).
+                    r.nom = row
+                        .get("nom")
+                        .and_then(|x| x.as_str())
+                        .map(|n| n.trim().chars().take(40).collect::<String>())
+                        .filter(|n| !n.is_empty());
+                    r.usages = row
+                        .get("usages")
+                        .and_then(|x| serde_json::from_value::<Usages>(x.clone()).ok());
+                    r.copie = serde_json::from_value::<Copie>(row.clone()).unwrap_or_default();
                 }
             }
         }
@@ -608,6 +717,8 @@ pub struct Equip {
     pub crampons: bool,
     pub piolet: bool,
     pub batons: bool,
+    /// US-38: the usages of the items carried (every usage by default).
+    pub usages: GearUsages,
 }
 
 /// What a blocked step lacks.
@@ -676,6 +787,13 @@ pub fn evaluate(p: &MParams, g: Ground, wx: Option<Wx>, e: Equip) -> Impact {
     let (class, label) = classify(p, g, wx);
     let theta = g.theta_deg;
     let need = need_of(class.row(p), theta);
+    // US-38: an item counts on its usages only (crampons without
+    // `pente_raide` on a steep slope are as if absent for the refusal).
+    let e = Equip {
+        crampons: e.crampons && e.usages.crampons.covers(class, need),
+        piolet: e.piolet && e.usages.piolet.covers(class, need),
+        ..e
+    };
     let mut out = Impact {
         class,
         label,
@@ -923,8 +1041,13 @@ pub struct GearRun {
 
 impl GearRun {
     pub fn new(sac: MaterielSac) -> Self {
+        let equip = Equip {
+            usages: sac.usages(),
+            ..Equip::default()
+        };
         Self {
             sac,
+            equip,
             ..Self::default()
         }
     }
@@ -965,7 +1088,6 @@ impl GearRun {
     /// The Sac's section changed (the switch « Emporté », a mass): the run
     /// carries the new items; an item left at home is no longer on.
     pub fn follow(&mut self, sac: MaterielSac) {
-        self.sac = sac;
         if !sac.crampons.emporte {
             self.equip.crampons = false;
         }
@@ -975,6 +1097,8 @@ impl GearRun {
         if !sac.batons.emporte {
             self.equip.batons = false;
         }
+        self.equip.usages = sac.usages();
+        self.sac = sac;
     }
 
     /// Starts the gestures in order (one standing stop, their durations

@@ -11,11 +11,23 @@ hooks), `app_sac.rs` (frame loop), `sac.js` (transport), `sac.css`.
 
 ## Articles
 
-Typed by the user from the packaging: name (1–40 characters),
-carbohydrates per portion (0–200 g), type (glucose seul, or glucose +
-fructose), mass per portion (1–2 000 g), quantity (1–50), at most 30
-articles. No commercial catalogue, no preset value anywhere: the Sac is
-empty by default. Loading a stored Sac drops invalid articles.
+Typed by the user from the packaging (« Personnalisé »), or copied from the
+US-38 catalogue of real products (see [`catalogue.md`](catalogue.md)): name
+(1–40 characters), carbohydrates per portion (0–200 g), type (glucose seul,
+or glucose + fructose), mass per portion (1–2 000 g), quantity (1–99; was
+1–50 before US-38, to match the drawer's cap of 99), at most 30 articles.
+No preset value anywhere: the Sac is empty by default. Loading a stored Sac
+drops invalid articles.
+
+US-38: every « + Ajouter » of the Sac (Alimentation, Eau, Vêtements,
+Matériel technique) opens the Catalogue drawer in the right half of the
+panel, in the state « Prête » only (hidden during a run); « + Personnalisé
+(saisie manuelle) » opens the forms described here. Each line is a copy
+(`origine`, `reference { id, revision, statut }`, `modifie`, optional keys
+of the existing JSON: old Sacs load unchanged); typed lines carry the cyan
+« Personnalisé » pill, edited copies « modifié », retired entries
+« retiré du catalogue », and in « Prête » a changed entry proposes
+« Valeurs mises à jour dans le catalogue · Appliquer · Garder ».
 
 ## Model (`modele-physio.v1.json`, group `alimentation`)
 
@@ -161,8 +173,9 @@ articles to take in a guarded refuge — name, carbohydrates per portion,
 type, mass, quantity, mode « consommé sur place » / « emporté », target (a
 guarded refuge or gîte, or « premier refuge gardé ouvert »). « + Ajouter au
 refuge… »: « Personnalisé » (blank, nothing invented), a copy of one of the
-Sac's articles (values typed by the user), or the catalogue
-(`catalogue-aliments.v1.json`, shipped empty for US-38: the group is hidden).
+Sac's articles (values typed by the user), or the US-38 catalogue (its
+Alimentation entries offered, values copied; the group is hidden while the
+catalogue is not loaded).
 Stored under `pyren3d.sac.au_refuge.v1` and the nullable column
 `public.sac.au_refuge` (migration `20261212120000_au_refuge.sql`; without it
 the articles stay on this device, discreet message). Nothing is carried at

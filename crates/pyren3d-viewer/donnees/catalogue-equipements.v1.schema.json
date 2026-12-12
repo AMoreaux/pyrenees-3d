@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "catalogue-equipements.v1.schema.json",
+  "title": "Catalogue d'équipements et de ravitaillement (US-38)",
+  "description": "Catalogue statique de vraies produits, valeurs relevées sur les fiches fabricant. Champs libres x_… ignorés par l'appli.",
+  "type": "object",
+  "required": ["version_schema", "revision", "avertissement", "articles"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "version_schema": { "const": 1 },
+    "revision": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "avertissement": { "type": "string" },
+    "articles": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/article" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "article": {
+      "type": "object",
+      "required": ["id", "categorie", "marque", "produit", "masse_g", "verification"],
+      "additionalProperties": false,
+      "patternProperties": { "^x_": {} },
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "categorie": {
+          "enum": ["alimentation", "hydratation", "vetement", "alpinisme"]
+        },
+        "marque": { "type": "string", "minLength": 1 },
+        "produit": { "type": "string", "minLength": 1 },
+        "variante": { "type": "string", "minLength": 1 },
+        "masse_g": { "type": "number", "exclusiveMinimum": 0 },
+        "alias": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "verification": {
+          "type": "object",
+          "required": ["statut"],
+          "additionalProperties": false,
+          "properties": {
+            "statut": { "enum": ["a_verifier", "verifie"] },
+            "le": { "$ref": "#/$defs/date" }
+          },
+          "allOf": [
+            {
+              "if": { "properties": { "statut": { "const": "verifie" } }, "required": ["statut"] },
+              "then": { "required": ["statut", "le"] }
+            }
+          ]
+        },
+        "source": {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": ["fiche_fabricant", "emballage", "pesee_personnelle", "norme", "hypothese_designer"]
+            },
+            "url": { "type": "string", "format": "uri" },
+            "consulte_le": { "$ref": "#/$defs/date" }
+          },
+          "allOf": [
+            {
+              "if": { "properties": { "type": { "const": "fiche_fabricant" } }, "required": ["type"] },
+              "then": { "required": ["type", "url", "consulte_le"] }
+            }
+          ]
+        },
+        "notes": { "type": "string" },
+        "retire": { "type": "boolean" },
+        "alimentation": { "$ref": "#/$defs/alimentation" },
+        "hydratation": { "$ref": "#/$defs/hydratation" },
+        "vetement": { "$ref": "#/$defs/vetement" },
+        "alpinisme": { "$ref": "#/$defs/alpinisme" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "categorie": { "const": "alimentation" } }, "required": ["categorie"] },
+          "then": { "required": ["alimentation"] }
+        },
+        {
+          "if": { "properties": { "categorie": { "const": "hydratation" } }, "required": ["categorie"] },
+          "then": { "required": ["hydratation"] }
+        },
+        {
+          "if": { "properties": { "categorie": { "const": "vetement" } }, "required": ["categorie"] },
+          "then": { "required": ["vetement"] }
+        },
+        {
+          "if": { "properties": { "categorie": { "const": "alpinisme" } }, "required": ["categorie"] },
+          "then": { "required": ["alpinisme"] }
+        }
+      ]
+    },
+    "alimentation": {
+      "type": "object",
+      "required": ["forme", "glucides_g", "type_glucides"],
+      "additionalProperties": false,
+      "properties": {
+        "forme": { "enum": ["gel", "puree", "barre", "boisson", "solide"] },
+        "glucides_g": { "type": "number", "minimum": 0 },
+        "type_glucides": { "enum": ["glucose_seul", "glucose_fructose", "non_precise"] },
+        "ratio_glucose_fructose": {
+          "type": "object",
+          "required": ["glucose", "fructose"],
+          "additionalProperties": false,
+          "properties": {
+            "glucose": { "type": "number", "exclusiveMinimum": 0 },
+            "fructose": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        },
+        "dilution_ml": { "type": "number", "exclusiveMinimum": 0 },
+        "sodium_mg": { "type": "number", "minimum": 0 },
+        "cafeine_mg": { "type": "number", "minimum": 0 }
+      }
+    },
+    "hydratation": {
+      "type": "object",
+      "required": ["type", "volume_ml"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["flasque", "poche", "bouteille", "flasque_filtrante", "filtre"] },
+        "volume_ml": { "type": "number", "exclusiveMinimum": 0 },
+        "filtration": {
+          "type": "object",
+          "required": ["retient", "ne_traite_pas"],
+          "additionalProperties": false,
+          "properties": {
+            "retient": { "type": "array", "items": { "type": "string" } },
+            "ne_traite_pas": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "vetement": {
+      "type": "object",
+      "required": ["couche", "zone", "type_iso9920", "clo", "impermeable", "coupe_vent"],
+      "additionalProperties": false,
+      "properties": {
+        "couche": { "enum": ["base", "intermediaire", "isolante", "externe"] },
+        "zone": { "type": "string", "minLength": 1 },
+        "type_iso9920": {
+          "enum": ["maillot_court", "maillot_long", "short", "collant", "pantalon", "polaire", "veste", "veste_isolante", "autre"]
+        },
+        "clo": {
+          "type": ["number", "null"],
+          "allOf": [
+            {
+              "if": { "type": "number" },
+              "then": { "exclusiveMinimum": 0 }
+            }
+          ]
+        },
+        "clo_origine": { "type": "string", "minLength": 1 },
+        "impermeable": { "type": "boolean" },
+        "coupe_vent": { "type": "boolean" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "clo": { "type": "number" } }, "required": ["clo"] },
+          "then": { "required": ["clo_origine"] }
+        }
+      ],
+      "dependencies": {
+        "clo_origine": ["clo"]
+      }
+    },
+    "alpinisme": {
+      "type": "object",
+      "required": ["type", "usages"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["crampons", "piolet", "batons"] },
+        "usages": {
+          "type": "array",
+          "items": { "enum": ["neve", "glacier", "pente_raide"] },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "materiau": { "type": "string", "minLength": 1 },
+        "longueur_cm": { "type": "number", "exclusiveMinimum": 0 },
+        "fixation": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

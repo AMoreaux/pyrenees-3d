@@ -242,3 +242,16 @@ second where T ≤ 0 °C at the runner with H ≥ 0,5 — précarious progressio
 then « Chausser (2 min) » (pill by hand, pause on alert in the autoplay).
 The Sac's hourly band forecasts it (crampons pictogram, « Gel prévu
 au-dessus de 2 900 m dès 9 h 30 »).
+
+## US-38: catalogue copies and usages
+
+A row can be filled from the US-38 catalogue (« + Ajouter » of « Matériel
+technique »): the product's name, its real mass, and its `usages` ⊂ névé /
+glacier / pente raide. The matrix counts an item as good gear on its usages
+only: crampons without `pente_raide` are as if absent for the refusal where
+θ exceeds the piolet threshold of the class row, without `glacier` on a
+glacier, without `neve` on snow, névé or frozen ground. Typed rows and Sacs
+saved before count for every usage (behaviour above unchanged). Crampons on
+but not made for the terrain: no gesture helps, the autoplay pauses on the
+alert and the ghost stops (« Partiel »). The bâtons stay mass only (PO 34.1
+A). See [`catalogue.md`](catalogue.md).

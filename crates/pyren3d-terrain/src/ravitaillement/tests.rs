@@ -2,7 +2,6 @@
 //! articles, the counters and the markup (natively testable criteria).
 
 use super::arret::{duration_text, supply_s, water_s};
-use super::au_refuge::catalogue::Catalogue;
 use super::au_refuge::{AuRefuge, AuRefugeDraft, AuRefugeSac, Mode, COLUMN, PREMIER};
 use super::proximite::*;
 use super::saisons::*;
@@ -415,6 +414,7 @@ fn au_refuge_validation_invents_nothing() {
         kind: CarbKind::GlucoseFructose,
         masse_g_par_portion: 32.0,
         quantite: 6,
+        copie: Default::default(),
     };
     let mut d = AuRefugeDraft::from_sac_article(&gel);
     d.mode = Mode::Emporte;
@@ -479,10 +479,35 @@ fn au_refuge_storage_local_and_row_column() {
 }
 
 #[test]
-fn catalogue_is_shipped_empty_and_hidden() {
-    let c = Catalogue::v1();
-    assert_eq!(c.version, 1);
-    assert!(c.entrees.is_empty() && c.offered().is_empty());
+fn catalogue_group_is_fed_by_the_us38_alimentation_entries() {
+    // 36.1 C × US-38: the « Catalogue » group lists the verified, not
+    // retired Alimentation entries of the US-38 catalogue (hidden while it
+    // is not loaded: `catalogue: vec![]` below).
+    let c = crate::catalogue::tests::shipped();
+    let offered: Vec<&crate::catalogue::Entree> = c
+        .offered(false)
+        .filter(|e| e.categorie == crate::catalogue::Categorie::Alimentation)
+        .collect();
+    assert!(!offered.is_empty());
+    let gel = offered.iter().find(|e| e.id == "maurten-gel-100").unwrap();
+    let d = AuRefugeDraft::from_catalogue(gel).unwrap();
+    assert_eq!(d.article.nom, "Maurten Gel 100");
+    assert_eq!(d.article.glucides, "25");
+    assert_eq!(d.article.masse, "40");
+    assert_eq!(d.article.quantite, "1");
+    assert_eq!(d.article.kind, CarbKind::GlucoseFructose);
+    // `non_precise` is read as glucose only (D38-11).
+    let bar = offered
+        .iter()
+        .find(|e| e.id == "clif-bar-chocolate-chip")
+        .unwrap();
+    assert_eq!(
+        AuRefugeDraft::from_catalogue(bar).unwrap().article.kind,
+        CarbKind::Glucose
+    );
+    // Another category is not offered there.
+    let flask = c.get("salomon-soft-flask-500-42").unwrap();
+    assert!(AuRefugeDraft::from_catalogue(flask).is_none());
     let mut sac = AuRefugeSac::default();
     sac.add(sandwich()).unwrap();
     let presets = vec![Article {
@@ -491,19 +516,29 @@ fn catalogue_is_shipped_empty_and_hidden() {
         kind: CarbKind::Glucose,
         masse_g_par_portion: 32.0,
         quantite: 4,
+        copie: Default::default(),
     }];
     let targets = vec![(RENCLUSA.to_string(), "Refugio de la Renclusa".to_string())];
     let html = au_refuge_section(&AuRefugeView {
         sac: &sac,
         presets: &presets,
-        catalogue: c.offered(),
+        catalogue: offered.clone(),
         targets: &targets,
         form: None,
     });
     assert!(html.contains("Au refuge"));
     assert!(html.contains("Personnalisé"));
     assert!(html.contains("Articles du Sac") && html.contains("value=\"sac:0\""));
-    assert!(!html.contains("Catalogue"), "hidden while empty");
+    assert!(html.contains(r#"<optgroup label="Catalogue">"#));
+    assert!(html.contains(r#"value="cat:maurten-gel-100">Maurten Gel 100<"#));
+    let hidden = au_refuge_section(&AuRefugeView {
+        sac: &sac,
+        presets: &presets,
+        catalogue: vec![],
+        targets: &targets,
+        form: None,
+    });
+    assert!(!hidden.contains("Catalogue"), "hidden while not loaded");
     assert!(html.contains("Sandwich · 60\u{202f}g de glucides saisis · consommé sur place"));
     assert!(html.contains("Refugio de la Renclusa"));
     let mut d = AuRefugeDraft::personnalise();

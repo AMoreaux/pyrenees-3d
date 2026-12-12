@@ -198,7 +198,10 @@ impl App {
     }
 
     fn sac_refill(&mut self) {
-        let (_, in_reach) = self.water_near();
+        let (near, in_reach) = self.water_near();
+        // US-38 (38.1 A): a source without a potability tag with a filter
+        // in the Sac: « Remplir et filtrer » (the source keeps its label).
+        let unsure = near.as_ref().is_some_and(|n| !n.potable);
         let Some(rt) = self.trail_realiste_mut() else {
             return;
         };
@@ -214,7 +217,13 @@ impl App {
             );
             return;
         }
-        match rt.refill() {
+        let filtered = unsure && rt.has_filter();
+        let result = if filtered {
+            rt.refill_filtered()
+        } else {
+            rt.refill()
+        };
+        match result {
             Err(e) => ui::show_pill(e, 3.0, false, now_s()),
             Ok(stand_s) => {
                 if let Some(run) = self.trail_run_mut() {
@@ -222,6 +231,7 @@ impl App {
                         water: None,
                         stand_s,
                         auto: false,
+                        filtered,
                     });
                 }
             }
@@ -376,6 +386,7 @@ impl App {
                     dehydrated: (d > p.hydratation.seuil_deshydratation).then(|| (d, h.cap(p))),
                     near: near.as_ref().filter(|_| in_reach).map(|n| n.potable),
                     empty: h.all_empty(),
+                    filter: h.has_filter(),
                 })
             });
         let shown = ui::pill_text();
@@ -571,6 +582,10 @@ impl App {
             refuge_targets: self.refuge_targets(),
             route_refuges,
             refuge_depart,
+            // US-38: « Prête »: no run, or the run not started yet.
+            ready: self
+                .trail_run()
+                .is_none_or(|r| r.phase == pyren3d_terrain::sortie::sim::Phase::Ready),
         }
     }
 

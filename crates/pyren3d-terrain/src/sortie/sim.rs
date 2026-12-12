@@ -257,6 +257,9 @@ pub enum EventKind {
         water: Option<usize>,
         stand_s: f64,
         auto: bool,
+        /// US-38 « Remplir et filtrer » (a source without a potability
+        /// tag, a filter in the Sac, decision 38.1 A).
+        filtered: bool,
     },
     Layer {
         index: usize,
@@ -854,17 +857,33 @@ impl Sortie {
         }
     }
 
+    /// US-38: water point `index` of the route is a source without a
+    /// potability tag.
+    fn unsure_water(&self, index: usize) -> bool {
+        self.route
+            .as_ref()
+            .and_then(|r| r.water.iter().find(|w| w.index == index))
+            .is_some_and(|w| !w.potable)
+    }
+
     /// The action an alert proposed (« Remplir ? », « Manger ? »…).
     fn apply(&mut self, kind: AlertKind) {
         match kind {
             AlertKind::AskEat { item } => self.eat(item, false),
             AlertKind::AskDrink => self.drink_policy(false),
             AlertKind::AskRefill { water } | AlertKind::NonPotable { water } => {
-                if let Ok(s) = self.rt.refill() {
+                let filtered = self.unsure_water(water) && self.rt.has_filter();
+                let r = if filtered {
+                    self.rt.refill_filtered()
+                } else {
+                    self.rt.refill()
+                };
+                if let Ok(s) = r {
                     self.push(EventKind::Refill {
                         water: Some(water),
                         stand_s: s,
                         auto: false,
+                        filtered,
                     });
                 }
             }
@@ -1347,7 +1366,13 @@ impl Sortie {
             self.watch.steep = steep;
             self.watch.water_done += water.len();
             for w in water {
-                if !w.potable {
+                // US-38 (decision 38.1 A): with a filter in the Sac a source
+                // without a potability tag is filled « filtrée », like a
+                // potable point, without a pause (autoplay and ghost); the
+                // source keeps « potabilité non garantie ». Without a filter
+                // the US-32 alert is unchanged.
+                let filtered = !w.potable && self.rt.has_filter();
+                if !w.potable && !filtered {
                     self.alert(AlertKind::NonPotable { water: w.index }, &mut out);
                 } else if self
                     .rt
@@ -1357,11 +1382,17 @@ impl Sortie {
                 {
                     match self.setup.gestion {
                         Gestion::Auto => {
-                            if let Ok(stand) = self.rt.refill() {
+                            let r = if filtered {
+                                self.rt.refill_filtered()
+                            } else {
+                                self.rt.refill()
+                            };
+                            if let Ok(stand) = r {
                                 let e = EventKind::Refill {
                                     water: Some(w.index),
                                     stand_s: stand,
                                     auto: true,
+                                    filtered,
                                 };
                                 self.push(e.clone());
                                 out.actions.push(e);
@@ -1446,7 +1477,10 @@ impl Sortie {
                     return;
                 };
                 let gs = gestures_for(missing, g.equip);
-                let in_sac = g.absent(missing).is_empty();
+                // US-38: gear on but not made for this terrain (crampons
+                // without `pente_raide` on a steep slope): no gesture helps,
+                // the refusal stands (alert, ghost stop).
+                let in_sac = g.absent(missing).is_empty() && !gs.is_empty();
                 let busy = g.busy();
                 if in_sac && self.auto && self.setup.gestion == Gestion::Auto && !busy {
                     // « Automatique »: the gear goes on at the last
@@ -1532,7 +1566,7 @@ impl Sortie {
         if g.busy() || self.rt.standing_still() {
             return;
         }
-        let (sac, e) = (g.sac, g.equip);
+        let (sac, e) = (g.sac.clone(), g.equip);
         let h = self.params.materiel.hysteresis;
         let d = self.cursor_d;
         if here.need >= Need::Slowed {
@@ -1968,7 +2002,7 @@ pub fn equip(
 /// snapshot; the Sac itself never changes). Without this call the step
 /// has no gear model (the US-32 behaviour).
 pub fn equip_gear(rt: &mut Realiste, materiel: &MaterielSac) {
-    rt.gear = Some(GearRun::new(*materiel));
+    rt.gear = Some(GearRun::new(materiel.clone()));
 }
 
 /// [`realiste_for`] with the gear (the app's and the ghost's Réaliste).
