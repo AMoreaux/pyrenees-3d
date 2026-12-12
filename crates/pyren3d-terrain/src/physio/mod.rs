@@ -27,7 +27,11 @@
 //!   insulation, thermal state, `g_V`, the Souffle in the cold, « Mettre /
 //!   Retirer »;
 //! * [`thermique_ui`]: US-31, the Vêtements column, the isolation bar, the
-//!   HUD, « Vous avez froid », bilan rows.
+//!   HUD, « Vous avez froid », bilan rows;
+//! * [`materiel`]: US-34, crampons / piolet / bâtons in the Sac, winter
+//!   classes and θ, the impact matrix, the step refusal, the gestures;
+//! * [`materiel_ui`]: US-34, the « Matériel technique » section, the HUD
+//!   line, the pills, bilan rows.
 //!
 //! Nothing here is ever broadcast by the multiplayer (US-24).
 
@@ -35,6 +39,8 @@ pub mod compare;
 pub mod estimate;
 pub mod hydratation;
 pub mod hydratation_ui;
+pub mod materiel;
+pub mod materiel_ui;
 pub mod model;
 pub mod params;
 pub mod points_eau;

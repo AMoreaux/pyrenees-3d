@@ -22,9 +22,30 @@
 //! grouped, always pause the autoplay; the ghost gives each the default
 //! resolution of Space (continue without the proposed action) and lists it.
 //! Nothing here reads a clock or a random number.
+//!
+//! **US-34 « Matériel ».** With the run's gear ([`Realiste::gear`], always
+//! set by the app and the ghost), each step evaluates the impact matrix at
+//! the runner (class and θ of the profile, or of [`Sortie::manual_ground`]
+//! by hand; frozen state from the weather of this second): the malus joins
+//! `m_tech`, the caps and the walking gait reach the engine. Along a route
+//! the metres this second would enter are checked one by one: a step into
+//! a point whose gear is missing stops at the last practicable metre;
+//! « Automatique » then puts the gear on there (chausser, sortir le
+//! piolet) if the Sac holds it, else (or « Me demander ») it is a pause on
+//! alert, and the ghost stops (« Partiel »). The policy also takes the
+//! bâtons out at the start, stows the piolet and takes the crampons off
+//! after 150 m without need if nothing is required in the next 300 m, and
+//! a freeze under the feet without crampons is an alert (précarious
+//! progression). Everything is decided inside the step from the frozen
+//! profile and weather: ×1, ×50 and the ghost do the same gestures at the
+//! same simulated seconds.
 
 use super::route::{Partial, RouteProfile};
 use crate::physio::hydratation::Hydration;
+use crate::physio::materiel::{
+    evaluate, gestures_for, step_allowed, wx_at, Class, Equip, GearRun, Gesture, Ground, Impact,
+    Label, MaterielSac, Missing, Need,
+};
 use crate::physio::model::{Conditions as AtConditions, Modifiers, Surface};
 use crate::physio::params::{Params, Sortie as SParams};
 use crate::physio::session::{Frame, Realiste, StepInput};
@@ -124,6 +145,24 @@ pub enum AlertKind {
     },
     /// The followed track was hidden (viewer).
     TrackHidden,
+    /// US-34: the next metre asks for gear that is not on. `in_sac`: every
+    /// missing item is in the Sac (« Me demander »: the alert proposes the
+    /// gesture); else « Reprendre la main » or « Terminer la sortie ».
+    /// `at_m`: distance travelled at the last practicable metre.
+    GearMissing {
+        missing: Missing,
+        class: Class,
+        label: Label,
+        deg: u32,
+        at_m: u32,
+        in_sac: bool,
+    },
+    /// US-34: the ground freezes under the feet without crampons on
+    /// (« Le sol gèle · chausser les crampons ? »); `in_sac`: crampons in
+    /// the Sac.
+    GroundFreezes {
+        in_sac: bool,
+    },
 }
 
 impl AlertKind {
@@ -145,6 +184,8 @@ impl AlertKind {
             AlertKind::AskRefill { .. } => "remplir",
             AlertKind::AskLayer { .. } => "couche",
             AlertKind::TrackHidden => "trace-masquee",
+            AlertKind::GearMissing { .. } => "materiel-requis",
+            AlertKind::GroundFreezes { .. } => "sol-gele",
         }
     }
 }
@@ -192,6 +233,16 @@ pub enum EventKind {
     Cold,
     SouffleEmptied,
     Arrival,
+    /// US-34: a gesture of the gear (its start; it stands `duration_s`).
+    Gesture {
+        gesture: Gesture,
+        duration_s: f64,
+        auto: bool,
+    },
+    /// US-34: a step refused for missing gear.
+    Blocked(GearBlock),
+    /// US-34: the ground froze under the feet without crampons.
+    Freeze,
     // Game events (not part of the simulation: they depend on how the run
     // was played, not on its states).
     Start {
@@ -235,6 +286,47 @@ impl EventKind {
 pub struct Event {
     pub t_s: u32,
     pub kind: EventKind,
+}
+
+/// US-34: a refused step (the persistent pill, the bilan, the ghost).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GearBlock {
+    /// Simulated second and distance travelled at the last practicable
+    /// metre, its position and height.
+    pub t_s: u32,
+    pub d_m: f64,
+    pub x: f64,
+    pub y: f64,
+    pub h: f64,
+    pub missing: Missing,
+    pub class: Class,
+    pub label: Label,
+    pub theta_deg: f64,
+    /// Every missing item is in the Sac (a gesture is possible).
+    pub in_sac: bool,
+}
+
+impl GearBlock {
+    /// « crampons requis (glacier 14°) ».
+    pub fn cause(&self) -> String {
+        format!(
+            "{} ({} {:.0}°)",
+            self.missing.lower(),
+            crate::physio::materiel::class_name(self.class, self.label),
+            self.theta_deg
+        )
+    }
+
+    pub fn alert(&self) -> AlertKind {
+        AlertKind::GearMissing {
+            missing: self.missing,
+            class: self.class,
+            label: self.label,
+            deg: self.theta_deg.round().max(0.0) as u32,
+            at_m: self.d_m.round().max(0.0) as u32,
+            in_sac: self.in_sac,
+        }
+    }
 }
 
 /// One simulated second, at the end of its step.
@@ -352,6 +444,9 @@ pub struct StepOut {
     pub arrived: bool,
     /// The ghost stops here (« Partiel »).
     pub stopped: bool,
+    /// US-34: the ground froze under the feet this step (the pill
+    /// « Chausser (2 min) » by hand).
+    pub freeze: bool,
 }
 
 /// Fixed inputs of a run.
@@ -406,6 +501,12 @@ struct Watch {
     /// asked again before this second.
     ask_eat_after: u32,
     ask_layer_after: u32,
+    /// US-34: precarious at the previous step (freeze detection).
+    precarious_was: Option<bool>,
+    /// Last distance where the crampons / the piolet were of use.
+    crampons_use_d: f64,
+    piolet_use_d: f64,
+    batons_done: bool,
 }
 
 /// The run.
@@ -439,6 +540,18 @@ pub struct Sortie {
     pub mode_s: [u32; 7],
     /// Real time played (pauses excluded), s.
     pub real_played_s: f64,
+    /// US-34, by hand: the class and θ under the runner (the viewer's
+    /// 2 m cache), read by the next step.
+    pub manual_ground: Option<Ground>,
+    /// US-34: the matrix at the runner during the last step.
+    pub gear_impact: Option<Impact>,
+    /// US-34: the refusal in force (the persistent pill), and all of them.
+    pub gear_block: Option<GearBlock>,
+    pub blocks: Vec<GearBlock>,
+    /// US-34: the ghost stopped on this refusal.
+    pub gear_stop: Option<GearBlock>,
+    /// US-34: each freeze alert `(t s, précarious seconds after it)`.
+    pub freezes: Vec<(u32, u32)>,
     watch: Watch,
     params: &'static Params,
 }
@@ -472,6 +585,12 @@ impl Sortie {
             mult_index: 0,
             mode_s: [0; 7],
             real_played_s: 0.0,
+            manual_ground: None,
+            gear_impact: None,
+            gear_block: None,
+            blocks: Vec::new(),
+            gear_stop: None,
+            freezes: Vec::new(),
             watch: Watch::default(),
             params,
         }
@@ -543,12 +662,20 @@ impl Sortie {
         if self.phase != Phase::Paused {
             return;
         }
+        let mut hand = false;
         if let Some(alert) = self.pending.take() {
             if apply {
                 self.rt.paused = false;
                 self.apply(alert.kind);
             }
             self.push(EventKind::Decision { applied: apply });
+            // US-34: the autoplay cannot go on past missing gear: Space
+            // (or « Reprendre la main ») gives the hand back at ×1 here.
+            hand = !apply && matches!(alert.kind, AlertKind::GearMissing { .. });
+        }
+        if hand && self.auto {
+            self.auto = false;
+            self.push(EventKind::TakeBack);
         }
         self.phase = Phase::Running;
         self.rt.paused = false;
@@ -596,8 +723,102 @@ impl Sortie {
             }
             AlertKind::AskLayer { index, .. } => self.layer(index, false),
             AlertKind::SouffleTwice => self.rt.control.down(),
+            AlertKind::GearMissing {
+                missing,
+                in_sac: true,
+                ..
+            } => {
+                let gs = self
+                    .rt
+                    .gear
+                    .as_ref()
+                    .map(|g| gestures_for(missing, g.equip))
+                    .unwrap_or_default();
+                let _ = self.gear_gesture(&gs, false);
+            }
+            AlertKind::GroundFreezes { in_sac: true } => {
+                let _ = self.gear_gesture(&[Gesture::Chausser], false);
+            }
             _ => {}
         }
+    }
+
+    /// US-34: starts gestures (a Sac or pill button, an alert's action or
+    /// the policy) and stamps them; the runner stands their total.
+    pub fn gear_gesture(&mut self, gs: &[Gesture], auto: bool) -> Result<f64, &'static str> {
+        let total = self.rt.gesture(gs, auto)?;
+        let mut at = f64::from(self.clock_s);
+        for &g in gs {
+            let d = g.duration_s();
+            self.events.push(Event {
+                t_s: at as u32,
+                kind: EventKind::Gesture {
+                    gesture: g,
+                    duration_s: d,
+                    auto,
+                },
+            });
+            at += d;
+        }
+        self.gear_block = None;
+        Ok(total)
+    }
+
+    /// US-34, by hand: the viewer refused a step (or the refusal ended).
+    /// A new refusal is logged (bilan) once.
+    pub fn note_block(&mut self, block: Option<GearBlock>) {
+        match block {
+            Some(b) => {
+                let new = self.gear_block.is_none_or(|o| {
+                    o.missing != b.missing || o.class != b.class || (o.d_m - b.d_m).abs() > 5.0
+                });
+                if new && self.phase == Phase::Running {
+                    self.blocks.push(b);
+                    self.push(EventKind::Blocked(b));
+                }
+                self.gear_block = Some(b);
+            }
+            None => self.gear_block = None,
+        }
+    }
+
+    /// US-34: the gear on (default when the gear model is off).
+    pub fn equip(&self) -> Equip {
+        self.rt.gear.as_ref().map(|g| g.equip).unwrap_or_default()
+    }
+
+    /// US-34: the matrix at `ground` and altitude `z` now, for the current
+    /// equipment (the viewer's per-frame refusal reads it too).
+    pub fn gear_eval(&self, ground: Ground, z: f64) -> Impact {
+        let wx = self
+            .setup
+            .weather
+            .values_at(self.scene_unix_s())
+            .map(|(v, _)| wx_at(&v, z));
+        evaluate(&self.params.materiel, ground, wx, self.equip())
+    }
+
+    /// US-34: the first metre ahead along the route (within `max_m` of
+    /// distance `from_d`) whose gear is not on: `(distance to it, impact)`.
+    /// Reads the profile and the weather of this second.
+    pub fn gear_ahead(&self, from_d: f64, max_m: f64) -> Option<(f64, Impact)> {
+        let route = self.route.as_ref()?;
+        self.rt.gear.as_ref()?;
+        let values = self
+            .setup
+            .weather
+            .values_at(self.scene_unix_s())
+            .map(|(v, _)| v);
+        let e = self.equip();
+        let mp = &self.params.materiel;
+        let i0 = route.index_at(from_d);
+        route.pts[i0..]
+            .iter()
+            .take_while(|q| q.d <= from_d + max_m)
+            .find_map(|q| {
+                let imp = evaluate(mp, q.ground, values.as_ref().map(|v| wx_at(v, q.h)), e);
+                imp.blocked().then_some((q.d - from_d, imp))
+            })
     }
 
     fn eat(&mut self, item: usize, auto: bool) {
@@ -715,22 +936,59 @@ impl Sortie {
         let dt = s.pas_s;
         let t_unix = self.scene_unix_s();
         // Where the runner is, and the terrain under it.
-        let (here, slope, difficulty, surface, boost) = match motion {
+        let (here, slope, difficulty, surface, boost, ground) = match motion {
             Motion::Route => {
                 let Some(route) = self.route.as_ref().filter(|r| !r.pts.is_empty()) else {
                     return out;
                 };
                 let q = route.at(self.cursor_d);
-                ([q.x, q.y, q.h], q.slope, q.difficulty, q.surface, false)
+                (
+                    [q.x, q.y, q.h],
+                    q.slope,
+                    q.difficulty,
+                    q.surface,
+                    false,
+                    q.ground,
+                )
             }
-            Motion::Manual(m) => (m.pos, m.slope, m.difficulty, m.surface, m.boost),
+            Motion::Manual(m) => (
+                m.pos,
+                m.slope,
+                m.difficulty,
+                m.surface,
+                m.boost,
+                self.manual_ground.unwrap_or_default(),
+            ),
         };
         let altitude = here[2];
         // The weather at this simulated instant (fixed at the start).
         let weather = self.setup.weather.at(t_unix, altitude);
         let grip = weather.map(|c| c.grip()).unwrap_or_default();
-        let tech = m_tech_with_grip(p, MeteoParams::v1(), difficulty, surface, grip);
+        let mut tech = m_tech_with_grip(p, MeteoParams::v1(), difficulty, surface, grip);
+        // US-34: the matrix at the runner (none without the gear model).
+        let values = self
+            .rt
+            .gear
+            .as_ref()
+            .and_then(|_| self.setup.weather.values_at(t_unix))
+            .map(|(v, _)| v);
+        let imp = self.rt.gear.as_ref().map(|g| {
+            evaluate(
+                &p.materiel,
+                ground,
+                values.as_ref().map(|v| wx_at(v, altitude)),
+                g.equip,
+            )
+        });
+        if let Some(i) = imp {
+            tech += i.extra_m_tech;
+        }
+        self.gear_impact = imp;
         self.rt.mods = physio_modifiers(Modifiers::default(), weather.as_ref());
+        if let Some(i) = imp {
+            self.rt.mods.v_max_mps = i.v_max;
+            self.rt.mods.walk_only = i.walk_only;
+        }
         if let Some(h) = self.rt.hydration.as_mut() {
             h.apparent_c = weather.map(|c| c.apparent_c);
         }
@@ -738,6 +996,7 @@ impl Sortie {
             t.weather = weather.as_ref().map(ThermalWeather::of);
         }
         // The movement of this second.
+        let mut refused: Option<Impact> = None;
         let (pos, moved, speed) = match motion {
             Motion::Route => {
                 let route = self.route.as_ref().expect("route");
@@ -750,7 +1009,23 @@ impl Sortie {
                 let (effort, _, _) = self.rt.effort(false);
                 let v = self.rt.speed(effort, probe).max(0.0);
                 let total = route.total_m();
-                let d1 = (self.cursor_d + v * dt).min(total);
+                let mut d1 = (self.cursor_d + v * dt).min(total);
+                // US-34: each metre entered this second, in order; the
+                // first one refused stops the runner at the metre before.
+                if let (Some(here_imp), Some(g)) = (imp, self.rt.gear.as_ref()) {
+                    let i0 = route.index_at(self.cursor_d);
+                    let i1 = route.index_at(d1);
+                    for k in (i0 + 1)..=i1 {
+                        let q = route.pts[k];
+                        let wx = values.as_ref().map(|v| wx_at(v, q.h));
+                        let ti = evaluate(&p.materiel, q.ground, wx, g.equip);
+                        if !step_allowed(&here_imp, &ti) {
+                            d1 = route.pts[k - 1].d.max(self.cursor_d);
+                            refused = Some(ti);
+                            break;
+                        }
+                    }
+                }
                 let moved = (d1 - self.cursor_d).max(0.0);
                 self.cursor_d = d1;
                 let q = route.at(d1);
@@ -795,6 +1070,10 @@ impl Sortie {
         out.frame = Some(frame);
         let raining = weather.is_some_and(|c| c.precipitating);
         self.watch_state(&frame, &mut out);
+        if let Some(i) = imp {
+            let on_route = matches!(motion, Motion::Route);
+            self.gear_step(i, refused, moved, on_route, values.as_ref(), &mut out);
+        }
         if self.auto {
             self.policies(raining, &mut out);
         }
@@ -873,6 +1152,192 @@ impl Sortie {
             out.stopped = true;
         }
         out
+    }
+
+    /// US-34 after the movement: the refusal (gesture at the last
+    /// practicable metre, alert, ghost stop), the freeze under the feet,
+    /// the précarious time, the policy « Matériel ».
+    fn gear_step(
+        &mut self,
+        here: Impact,
+        refused: Option<Impact>,
+        moved: f64,
+        on_route: bool,
+        values: Option<&crate::weather::openmeteo::CellValues>,
+        out: &mut StepOut,
+    ) {
+        let dt = sp(self.params).pas_s;
+        // Précarious progression and the freeze under the feet.
+        let prec = here.precarious;
+        if let Some(g) = self.rt.gear.as_mut() {
+            if prec {
+                g.precarious_s += dt;
+            }
+        }
+        if prec && self.watch.precarious_was == Some(false) {
+            let in_sac = self
+                .rt
+                .gear
+                .as_ref()
+                .is_some_and(|g| g.sac.crampons.emporte);
+            self.push(EventKind::Freeze);
+            self.freezes.push((self.clock_s, 0));
+            out.freeze = true;
+            if self.auto {
+                self.alert(AlertKind::GroundFreezes { in_sac }, out);
+            }
+        } else if prec && self.watch.precarious_was == Some(true) {
+            if let Some(f) = self.freezes.last_mut() {
+                f.1 += dt as u32;
+            }
+        }
+        self.watch.precarious_was = Some(prec);
+        // The refusal along the route.
+        match refused.and_then(|t| t.missing.map(|m| (t, m))) {
+            Some((t, missing)) => {
+                let Some(g) = self.rt.gear.as_ref() else {
+                    return;
+                };
+                let gs = gestures_for(missing, g.equip);
+                let in_sac = g.absent(missing).is_empty();
+                let busy = g.busy();
+                if in_sac && self.auto && self.setup.gestion == Gestion::Auto && !busy {
+                    // « Automatique »: the gear goes on at the last
+                    // practicable metre.
+                    let before = self.events.len();
+                    if self.gear_gesture(&gs, true).is_ok() {
+                        let acts: Vec<EventKind> = self.events[before..]
+                            .iter()
+                            .map(|e| e.kind.clone())
+                            .collect();
+                        out.actions.extend(acts);
+                    }
+                    return;
+                }
+                let last = self.samples.last().copied();
+                let b = GearBlock {
+                    t_s: self.clock_s,
+                    d_m: last.map_or(0.0, |q| q.d),
+                    x: last.map_or(0.0, |q| q.x),
+                    y: last.map_or(0.0, |q| q.y),
+                    h: last.map_or(0.0, |q| q.h),
+                    missing,
+                    class: t.class,
+                    label: t.label,
+                    theta_deg: t.theta_deg,
+                    in_sac,
+                };
+                let new = self
+                    .gear_block
+                    .is_none_or(|o| o.missing != b.missing || (o.d_m - b.d_m).abs() > 1.0);
+                self.gear_block = Some(b);
+                if new {
+                    self.blocks.push(b);
+                    self.push(EventKind::Blocked(b));
+                    self.alert(b.alert(), out);
+                    if self.setup.ghost {
+                        // The ghost stops at the last practicable point.
+                        self.partial = true;
+                        self.gear_stop = Some(b);
+                        out.stopped = true;
+                    }
+                }
+            }
+            // By hand the viewer sets and clears the refusal
+            // (`note_block`); along a route it ends once the runner moves.
+            None => {
+                if on_route && moved > 0.0 {
+                    self.gear_block = None;
+                }
+            }
+        }
+        if self.auto && self.setup.gestion == Gestion::Auto && !out.stopped {
+            self.gear_policy(here, values, out);
+        }
+    }
+
+    /// Whether a metre within `ahead_m` after the runner asks `pred` of
+    /// its need (frozen state of this second).
+    fn need_ahead(
+        &self,
+        ahead_m: f64,
+        values: Option<&crate::weather::openmeteo::CellValues>,
+        pred: impl Fn(Need) -> bool,
+    ) -> bool {
+        let Some(route) = self.route.as_ref() else {
+            return false;
+        };
+        let mp = &self.params.materiel;
+        let from = self.cursor_d;
+        let i0 = route.index_at(from);
+        route.pts[i0..]
+            .iter()
+            .take_while(|q| q.d <= from + ahead_m)
+            .any(|q| {
+                let wx = values.map(|v| wx_at(v, q.h));
+                pred(evaluate(mp, q.ground, wx, Equip::default()).need)
+            })
+    }
+
+    /// « Automatique » (autoplay and ghost): bâtons out at the start;
+    /// piolet stowed and crampons off after 150 m without need when
+    /// nothing is required in the next 300 m (bâtons back out with the
+    /// piolet stowed).
+    fn gear_policy(
+        &mut self,
+        here: Impact,
+        values: Option<&crate::weather::openmeteo::CellValues>,
+        out: &mut StepOut,
+    ) {
+        let Some(g) = self.rt.gear.as_ref() else {
+            return;
+        };
+        if g.busy() || self.rt.standing_still() {
+            return;
+        }
+        let (sac, e) = (g.sac, g.equip);
+        let h = self.params.materiel.hysteresis;
+        let d = self.cursor_d;
+        if here.need >= Need::Slowed {
+            self.watch.crampons_use_d = d;
+        }
+        if here.need == Need::Piolet {
+            self.watch.piolet_use_d = d;
+        }
+        let mut todo: Option<Gesture> = None;
+        if !self.watch.batons_done {
+            self.watch.batons_done = true;
+            if sac.batons.emporte && !e.batons && !e.piolet {
+                todo = Some(Gesture::SortirBatons);
+            }
+        }
+        if todo.is_none()
+            && e.piolet
+            && d - self.watch.piolet_use_d >= h.sans_besoin_m
+            && !self.need_ahead(h.sans_exigence_m, values, |n| n == Need::Piolet)
+        {
+            todo = Some(Gesture::RangerPiolet {
+                batons: sac.batons.emporte,
+            });
+        }
+        if todo.is_none()
+            && e.crampons
+            && !e.piolet
+            && d - self.watch.crampons_use_d >= h.sans_besoin_m
+            && !self.need_ahead(h.sans_exigence_m, values, Need::requires)
+        {
+            todo = Some(Gesture::Dechausser);
+        }
+        if let Some(gesture) = todo {
+            let before = self.events.len();
+            if self.gear_gesture(&[gesture], true).is_ok() {
+                let acts: Vec<EventKind> = self.events[before..]
+                    .iter()
+                    .map(|e| e.kind.clone())
+                    .collect();
+                out.actions.extend(acts);
+            }
+        }
     }
 
     /// Raises an alert: an event, the list, and in the autoplay a pause
@@ -1111,6 +1576,24 @@ pub fn equip(
     ));
     thermal.load(v, &sac.vetements);
     rt.thermal = Some(thermal);
+}
+
+/// US-34: the run's gear from the Sac's « Matériel technique » (a
+/// snapshot; the Sac itself never changes). Without this call the step
+/// has no gear model (the US-32 behaviour).
+pub fn equip_gear(rt: &mut Realiste, materiel: &MaterielSac) {
+    rt.gear = Some(GearRun::new(*materiel));
+}
+
+/// [`realiste_for`] with the gear (the app's and the ghost's Réaliste).
+pub fn realiste_for_with(
+    profile: &crate::physio::profile::Profile,
+    sac: &crate::physio::sac::Sac,
+    materiel: &MaterielSac,
+) -> Realiste {
+    let mut rt = realiste_for(profile, sac);
+    equip_gear(&mut rt, materiel);
+    rt
 }
 
 /// A Réaliste for `profile` carrying `sac` (the app's, and the ghost's).

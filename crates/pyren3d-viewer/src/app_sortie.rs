@@ -9,9 +9,11 @@
 //!
 //! Child module of `app`. The page side is `crate::sortie`.
 
-use pyren3d_terrain::fantome::generate::{points, summary, GhostRun, Summary};
+use pyren3d_terrain::fantome::generate::{
+    gear_to_add, ghost_gear, points, summary, GhostRun, Summary,
+};
 use pyren3d_terrain::fantome::gpx_out::{
-    file_name, write_gpx, GhostMeta, GhostMode, GhostPoint, GhostWeather, ProfileOrigin,
+    file_name, write_gpx_with, GhostMeta, GhostMode, GhostPoint, GhostWeather, ProfileOrigin,
 };
 use pyren3d_terrain::fantome::tz::{paris_civil, paris_to_utc};
 use pyren3d_terrain::fantome::ui::{popover_markup, PopState, PopoverView};
@@ -20,8 +22,8 @@ use pyren3d_terrain::sortie::bilan::{build, worth_keeping, BilanContext, StoredB
 use pyren3d_terrain::sortie::clock::{fallback_text, multiplier_index, step_index, Accumulator};
 use pyren3d_terrain::sortie::route::{snap, GraphTech, RouteInput, RouteProfile};
 use pyren3d_terrain::sortie::sim::{
-    realiste_for, AlertKind, EventKind, Gestion, ManualInput, Motion, Phase, Setup, SimWeather,
-    Sortie,
+    realiste_for_with, AlertKind, EventKind, Gestion, ManualInput, Motion, Phase, Setup,
+    SimWeather, Sortie,
 };
 use pyren3d_terrain::sortie::text::{alert_question, hms};
 use pyren3d_terrain::sortie::ui::{
@@ -305,6 +307,11 @@ impl App {
                     Phase::Running => run.pause(),
                     Phase::Ended => {}
                 }
+                // US-34: Space at a missing-gear alert gives the hand back
+                // at ×1 on the spot.
+                if auto && self.trail_run().is_some_and(|r| !r.auto) {
+                    self.sortie_take_back();
+                }
                 true
             }
             TrailKey::Autoplay => {
@@ -582,7 +589,7 @@ impl App {
             }
         };
         let (water, potable) = self.water_points_local();
-        Some(RouteProfile::build(
+        let mut profile = RouteProfile::build(
             sp(),
             &RouteInput {
                 name,
@@ -594,7 +601,22 @@ impl App {
                 water_radius_m: Params::v1().hydratation.remplir_m,
                 is_loop,
             },
-        ))
+        );
+        // US-34 (D32-16): the winter class and θ of every metre, once.
+        let t0 = super::now_ms();
+        let height = |x: f64, y: f64| ground(x, y);
+        profile.enrich_ground(&|x, y, surface| {
+            let flags = areas.map(|a| a.flags_at(x, y)).unwrap_or_default();
+            pyren3d_terrain::physio::materiel::ground_at(
+                x,
+                y,
+                &height,
+                flags,
+                surface == pyren3d_terrain::physio::model::Surface::Snow,
+            )
+        });
+        super::app_materiel::note_profile_ms(super::now_ms() - t0, profile.pts.len());
+        Some(profile)
     }
 
     // --- weather and sun -------------------------------------------------------
@@ -602,6 +624,15 @@ impl App {
     /// The weather a run (or a ghost) reads, fixed now: `key` `live` or a
     /// scenario (`None`: the Habillage choice). No network call.
     fn sim_weather(&self, key: Option<&str>) -> SimWeather {
+        // US-34, tests only: `pyren3dMaterielSet({ weather })`.
+        if let Some(values) = self.gear.forced {
+            return SimWeather::Fixed {
+                values,
+                source: pyren3d_terrain::weather::Source::Scenario(
+                    pyren3d_terrain::weather::ScenarioId::BeauFroid,
+                ),
+            };
+        }
         let choice = match key {
             Some("live") => Choice::Live,
             Some(k) => ScenarioId::from_key(k).map_or(Choice::Live, Choice::Scenario),
@@ -741,7 +772,8 @@ impl App {
                     }
                     let _ = pos;
                 }
-                if choice == "hand" {
+                // US-34: « Continuer » past missing gear is the hand back too.
+                if choice == "hand" || self.trail_run().is_some_and(|r| !r.auto && r.started()) {
                     self.sortie_take_back();
                 }
             }
@@ -1553,7 +1585,8 @@ impl App {
         let Some(route) = g.route.clone() else {
             return;
         };
-        let mut rt = realiste_for(&profile, &sac);
+        // US-34: the Sac's gear too (a copy: the ghost changes nothing).
+        let mut rt = realiste_for_with(&profile, &sac, &crate::sac::materiel());
         rt.control.set(g.zone);
         let start = g.start_unix_s as f64;
         let setup = Setup {
@@ -1592,7 +1625,8 @@ impl App {
         let to_lonlat = |x: f64, y: f64| projection.to_wgs84(x, y);
         g.points = points(&run.sortie, &to_lonlat);
         if let Some(meta) = meta {
-            g.bytes = write_gpx(&meta, &g.points).len();
+            let gear = ghost_gear(&run.sortie);
+            g.bytes = write_gpx_with(&meta, gear.as_ref(), &g.points).len();
         }
         g.summary = Some(s);
     }
@@ -1669,7 +1703,8 @@ impl App {
         if g.summary.is_none() {
             return;
         }
-        let text = write_gpx(&meta, &g.points);
+        let gear = g.run.as_ref().and_then(|r| ghost_gear(&r.sortie));
+        let text = write_gpx_with(&meta, gear.as_ref(), &g.points);
         let name = file_name(meta.route_name.as_deref(), meta.start_unix_s);
         page::download(&name, &text, self.sortie.dry);
         if !self.sortie.dry {
@@ -1761,7 +1796,22 @@ impl App {
             bytes: g.bytes,
             all_alerts: g.all_alerts,
         };
-        page::paint_ghost(Some(&popover_markup(&view)));
+        // US-34: « Ajouter au Sac : crampons, piolet » when the gear stopped
+        // the ghost.
+        let html = popover_markup(&view);
+        let add = g
+            .run
+            .as_ref()
+            .filter(|r| r.done)
+            .map(|r| {
+                pyren3d_terrain::physio::materiel_ui::ghost_add_markup(&gear_to_add(&r.sortie))
+            })
+            .unwrap_or_default();
+        let html = match html.rfind("<footer") {
+            Some(at) if !add.is_empty() => format!("{}{}{}", &html[..at], add, &html[at..]),
+            _ => html,
+        };
+        page::paint_ghost(Some(&html));
     }
 
     // --- hooks ------------------------------------------------------------------

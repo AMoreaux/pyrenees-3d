@@ -35,6 +35,9 @@ pub enum DiscoverAction {
     Destination(String),
     /// US-29: « Point d'eau sur le parcours » flipped.
     Water,
+    /// US-34: « Matériel technique » chip (`tous`, `aucun`, `crampons`,
+    /// `crampons-piolet`).
+    Gear(String),
     Sort(String),
     /// Row under the pointer (rank in the list).
     Hover(Option<usize>),
@@ -176,6 +179,8 @@ pub fn wire(document: &web_sys::Document) {
             push(DiscoverAction::Destination(d));
         } else if chip("data-water").is_some() {
             push(DiscoverAction::Water);
+        } else if let Some(g) = chip("data-gear") {
+            push(DiscoverAction::Gear(g));
         } else if let Some(row) = closest(ev, "[data-route]") {
             if let Some(i) = rank_of(&row) {
                 push(DiscoverAction::Select(i));
@@ -232,6 +237,21 @@ fn set_hidden(el: &Element, hidden: bool) {
         let _ = el.set_attribute("hidden", "");
     } else if !hidden && el.has_attribute("hidden") {
         let _ = el.remove_attribute("hidden");
+    }
+}
+
+/// US-34: the « Matériel technique » chips follow the filter.
+pub fn sync_gear(current: &str) {
+    let Some(panel) = element("discover-panel") else {
+        return;
+    };
+    if let Ok(chips) = panel.query_selector_all("[data-gear]") {
+        for k in 0..chips.length() {
+            if let Some(el) = chips.item(k).and_then(|n| n.dyn_into::<Element>().ok()) {
+                let on = el.get_attribute("data-gear").as_deref() == Some(current);
+                set_attr(&el, "aria-pressed", if on { "true" } else { "false" });
+            }
+        }
     }
 }
 

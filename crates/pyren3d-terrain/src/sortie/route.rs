@@ -10,6 +10,7 @@
 //! and is « Partiel ».
 
 use crate::discover::graph::{Graph, Leg};
+use crate::physio::materiel::Ground;
 use crate::physio::model::Surface;
 use crate::physio::params::Sortie as SParams;
 use crate::physio::points_eau::polyline_distance;
@@ -30,6 +31,9 @@ pub struct ProfilePoint {
     /// Trail grade (`None` off trail) and ground, for `m_tech`.
     pub difficulty: Option<Difficulty>,
     pub surface: Surface,
+    /// US-34: the winter class fixed before the start and θ, the steepest
+    /// terrain slope over 25 m ([`RouteProfile::enrich_ground`]).
+    pub ground: Ground,
 }
 
 /// A water point within reach of the route (≤ 15 m).
@@ -234,6 +238,7 @@ impl RouteProfile {
                 slope: 0.0,
                 difficulty,
                 surface,
+                ground: Ground::default(),
             });
         }
         // Slope over 25 m: central difference of the heights 12,5 m apart.
@@ -277,6 +282,17 @@ impl RouteProfile {
             links,
             partial,
             is_loop: input.is_loop,
+        }
+    }
+
+    /// US-34 (D32-16): the winter class and θ of every metre, computed
+    /// once before the start from the DEM, the OSM glaciers, the US-25
+    /// `snow` surface and the US-21 Relief rule (`sample(x, y, surface)`,
+    /// see `physio::materiel::ground_at`). The autoplay and the ghost read
+    /// only these values.
+    pub fn enrich_ground(&mut self, sample: &dyn Fn(f64, f64, Surface) -> Ground) {
+        for q in &mut self.pts {
+            q.ground = sample(q.x, q.y, q.surface);
         }
     }
 

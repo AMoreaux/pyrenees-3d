@@ -118,3 +118,17 @@ estimated time)` from 15 min on; the times are those of the plain estimate
   « Générer un fantôme (GPX) » left of « Partir en Réaliste »
   ([`fantome.md`](fantome.md)); the ghost reads a snapshot of the Sac and
   consumes nothing.
+
+## US-34: « Matériel technique »
+
+Under the Vêtements column: crampons (paire), piolet, bâtons (paire), each
+« Emporté » and a typed mass marked « hypothèse » (0,90 / 0,50 / 0,40 kg
+proposed); in a run, « au sac / aux pieds / en main » and the gesture
+buttons (« Chausser · 2 min », « Déchausser · 1 min », « Sortir · 15 s »,
+« Ranger · 15 s »). The mass line reads « Masse du sac 3,9 kg dont matériel
+1,8 kg »; every carried item counts in `carried_kg`. With a followed route:
+« Itinéraire suivi », its badge and the thresholds of its classes. Stored
+under its own local key (`pyren3d.materiel.v1`) and in the nullable
+`public.sac.materiel` column (the `Sac` / `SacRow` structures are
+unchanged: the column is added to the row JSON when the table has it).
+See [`materiel.md`](materiel.md).

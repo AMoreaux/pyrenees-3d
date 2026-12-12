@@ -502,6 +502,10 @@ pub struct Filters {
     /// given to [`select_with_water`]. Hydration does not enter the
     /// estimated times nor the badges in v1.
     pub water_point: bool,
+    /// US-34: « Matériel technique : aucun / crampons / crampons et
+    /// piolet » (strict). The need of each route is given to
+    /// [`select_with_gear`].
+    pub materiel: crate::physio::materiel::GearFilter,
 }
 
 impl Default for Filters {
@@ -515,6 +519,7 @@ impl Default for Filters {
             kinds: [true; 3],
             destinations: [true; 4],
             water_point: false,
+            materiel: crate::physio::materiel::GearFilter::All,
         }
     }
 }
@@ -544,6 +549,7 @@ impl Filters {
             self.kinds.iter().any(|k| !k),
             self.destinations.iter().any(|k| !k),
             self.water_point,
+            self.materiel != crate::physio::materiel::GearFilter::All,
         ]
         .iter()
         .filter(|&&a| a)
@@ -605,6 +611,26 @@ impl SortKey {
 /// water data (see [`select_with_water`]) the water filter keeps nothing.
 pub fn select(routes: &[Route], filters: &Filters, sort: SortKey) -> Vec<usize> {
     select_with_water(routes, &[], filters, sort)
+}
+
+/// [`select_with_water`] with the gear each route needs (`needs[i]` for
+/// `routes[i]`, US-34): the filter « Matériel technique » keeps the
+/// routes asking at most the chosen gear (a route without data asks
+/// nothing).
+pub fn select_with_gear(
+    routes: &[Route],
+    water: &[crate::physio::points_eau::RouteWater],
+    needs: &[crate::physio::materiel::Need],
+    filters: &Filters,
+    sort: SortKey,
+) -> Vec<usize> {
+    let mut out = select_with_water(routes, water, filters, sort);
+    out.retain(|&i| {
+        filters
+            .materiel
+            .passes(needs.get(i).copied().unwrap_or_default())
+    });
+    out
 }
 
 /// [`select`] with the water points of each route (`water[i]` for

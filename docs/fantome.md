@@ -255,3 +255,21 @@ simulation events and alerts; two generations give byte-identical
 (`ghost_equals_autoplay_x1_and_is_byte_identical_twice`). Conditions: same
 wasm binary, no clock or random number in the engine (the generation time
 only enters `<metadata><time>`), f64 only.
+
+## US-34: gear
+
+The ghost reads a copy of the Sac's « Matériel technique » and always the
+« Automatique » policy (gestures at the last practicable point, 150 m /
+300 m hysteresis): chausser writes 120 immobile `<trkpt>`, déchausser 60.
+Missing gear stops it at the last practicable point: « Partiel », name
+« (partiel) », alert « 2:41 · Bloqué · crampons requis (glacier 14°) ·
+s'arrête à 6,1 km », and the mini-summary offers « Ajouter au Sac :
+crampons, piolet » (opens the Sac). A freeze under the feet continues in
+précarious progression (« 3:05 · Sol gelé sans crampons · 6 min en
+progression précaire »). `<metadata><desc>` adds, after « Zone d'effort
+cible », « Matériel : crampons, piolet, bâtons (1,8 kg). » or « Matériel :
+aucun. » and, when stopped, « Bloqué : crampons requis (glacier 14°) à
+6,1 km. »; `<p3d:fantome>` adds `<p3d:materiel>crampons,piolet,batons</p3d:materiel>`
+(empty if none), ignored by the M4 detection. Writer entry points:
+`write_gpx_with` / `description_with` (`GhostGear`); `write_gpx` without
+gear keeps the US-32 output byte for byte. See [`materiel.md`](materiel.md).

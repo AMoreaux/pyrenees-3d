@@ -129,8 +129,51 @@ fn zone_label(zone: u8) -> String {
     format!("Z{}", zone.clamp(1, 5))
 }
 
+/// US-34: the gear of the ghost, for `<desc>` and `<p3d:materiel>`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GhostGear {
+    /// Carried items, French names in the fixed order (« crampons, piolet,
+    /// bâtons »).
+    pub names: Vec<String>,
+    /// The extension value: `crampons,piolet,batons` (empty if none).
+    pub keys: String,
+    /// Their mass, g.
+    pub mass_g: f64,
+    /// The ghost stopped on missing gear: `(cause, distance m)`, e.g.
+    /// `("crampons requis (glacier 14°)", 6_100.0)`.
+    pub blocked: Option<(String, f64)>,
+}
+
+/// « Matériel : crampons, piolet, bâtons (1,8 kg). » or « Matériel :
+/// aucun. », then « Bloqué : crampons requis (glacier 14°) à 6,1 km. »
+pub fn gear_sentence(g: &GhostGear) -> String {
+    let mut out = if g.names.is_empty() {
+        "Matériel\u{a0}: aucun.".to_string()
+    } else {
+        format!(
+            "Matériel\u{a0}: {} ({}\u{a0}kg).",
+            g.names.join(", "),
+            crate::sortie::text::comma(g.mass_g / 1_000.0, 1)
+        )
+    };
+    if let Some((cause, at_m)) = &g.blocked {
+        let _ = write!(
+            out,
+            " Bloqué\u{a0}: {cause} à {}.",
+            crate::sortie::text::km(*at_m).replace('\u{202f}', "\u{a0}")
+        );
+    }
+    out
+}
+
 /// `<metadata><desc>`: the fixed sentences of the spec, in order.
 pub fn description(meta: &GhostMeta) -> String {
+    description_with(meta, None)
+}
+
+/// [`description`] with the US-34 gear sentence after « Zone d'effort
+/// cible » (the app always passes it; still no profile value).
+pub fn description_with(meta: &GhostMeta, gear: Option<&GhostGear>) -> String {
     let mut out = String::with_capacity(640);
     out.push_str("Trace simulée par Pyrénées 3D, pas une sortie réelle. ");
     match &meta.mode {
@@ -183,6 +226,10 @@ pub fn description(meta: &GhostMeta) -> String {
         "Zone d'effort cible\u{a0}: {} (FC). ",
         zone_label(meta.zone)
     );
+    if let Some(g) = gear {
+        out.push_str(&gear_sentence(g));
+        out.push(' ');
+    }
     out.push_str("Gestion\u{a0}: automatique\u{a0}; ");
     match meta.alerts.len() {
         0 => out.push_str("aucune alerte. "),
@@ -295,6 +342,13 @@ pub fn hr_byte(hr: f64) -> u8 {
 
 /// The whole GPX document.
 pub fn write_gpx(meta: &GhostMeta, points: &[GhostPoint]) -> String {
+    write_gpx_with(meta, None, points)
+}
+
+/// [`write_gpx`] with the US-34 gear: the « Matériel » sentence of the
+/// description and `<p3d:materiel>` in `<p3d:fantome>` (ignored by the M4
+/// detection, which reads only the namespace).
+pub fn write_gpx_with(meta: &GhostMeta, gear: Option<&GhostGear>, points: &[GhostPoint]) -> String {
     let hr = meta.include_hr;
     let bound = if hr { POINT_BOUND_HR } else { POINT_BOUND };
     let budget = HEADER_BOUND + 3 * meta.route_name.as_deref().map_or(0, str::len) + 1_024;
@@ -325,7 +379,7 @@ pub fn write_gpx(meta: &GhostMeta, points: &[GhostPoint]) -> String {
     let name = ghost_name(meta);
     out.push_str("  <metadata>\n");
     push_element(&mut out, "    ", "name", &name);
-    push_element(&mut out, "    ", "desc", &description(meta));
+    push_element(&mut out, "    ", "desc", &description_with(meta, gear));
     push_element(&mut out, "    ", "time", &iso_utc(meta.generated_unix_s));
     push_element(&mut out, "    ", "keywords", KEYWORDS);
     out.push_str("    <extensions>\n      <p3d:fantome>\n");
@@ -342,6 +396,9 @@ pub fn write_gpx(meta: &GhostMeta, points: &[GhostPoint]) -> String {
     );
     push_element(&mut out, "        ", "p3d:zone", &zone_label(meta.zone));
     push_element(&mut out, "        ", "p3d:meteo", &meteo_key(&meta.weather));
+    if let Some(g) = gear {
+        push_element(&mut out, "        ", "p3d:materiel", &g.keys);
+    }
     out.push_str("      </p3d:fantome>\n    </extensions>\n  </metadata>\n");
 
     out.push_str("  <trk>\n");

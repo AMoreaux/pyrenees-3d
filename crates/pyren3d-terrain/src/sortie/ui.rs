@@ -180,6 +180,17 @@ pub fn guard_markup(total_s: u32) -> String {
 /// The pause on alert: the question, Space to continue without the action,
 /// the action when there is one, « Reprendre la main ».
 pub fn alert_markup(kind: AlertKind, at_s: u32) -> String {
+    // US-34: gear missing from the Sac: the autoplay cannot go on —
+    // « Reprendre la main » (focus) or « Terminer la sortie »; Space gives
+    // the hand back at ×1 on the spot.
+    if matches!(kind, AlertKind::GearMissing { in_sac: false, .. }) {
+        return format!(
+            r#"<div class="so-alert" role="alertdialog" aria-labelledby="so-alert-t" data-kind="{key}"><p class="so-alert-k">Pause sur alerte · {at}</p><p class="so-alert-t" id="so-alert-t">{q}</p><div class="so-guard-b"><button type="button" class="so-btn so-primary" data-so="alert-hand" autofocus>Reprendre la main <kbd>Espace</kbd></button><button type="button" class="so-btn" data-so="end">Terminer la sortie</button></div></div>"#,
+            key = kind.key(),
+            at = hms(at_s),
+            q = esc(alert_question(kind)),
+        );
+    }
     let action = alert_action(kind)
         .map(|a| format!(r#"<button type="button" class="so-btn so-primary" data-so="alert-apply">{}</button>"#, esc(a)))
         .unwrap_or_default();
@@ -496,8 +507,13 @@ pub fn bilan_markup(
         Export::Gone => format!(r#"<button type="button" class="so-btn" data-so="export" disabled aria-disabled="true" title="{EXPORT_GONE}">Exporter le fantôme (GPX)</button>"#),
     };
     format!(
-        r#"<div class="so-bilan" role="dialog" aria-modal="true" aria-labelledby="so-bt">{head}<div class="so-body"><div class="so-figs">{figures}</div>{chart}<div class="so-cols"><section class="so-sec"><h3>Temps par zone de FC</h3>{zones}</section>{nutrition}{water}{thermal}{souffle}</div><section class="so-sec so-events"><h3>Événements clés</h3><ol>{events}</ol></section><section class="so-sec">{estimate}<div class="rb-compare">{compare}</div></section>{credit}</div><footer class="so-foot">{export_btn}<button type="button" class="so-btn" data-so="delete-bilan">Supprimer ce bilan</button><button type="button" class="so-btn so-primary" data-so="close-bilan">Fermer</button></footer></div>"#,
+        r#"<div class="so-bilan" role="dialog" aria-modal="true" aria-labelledby="so-bt">{head}<div class="so-body"><div class="so-figs">{figures}</div>{chart}<div class="so-cols"><section class="so-sec"><h3>Temps par zone de FC</h3>{zones}</section>{nutrition}{water}{thermal}{materiel}{souffle}</div><section class="so-sec so-events"><h3>Événements clés</h3><ol>{events}</ol></section><section class="so-sec">{estimate}<div class="rb-compare">{compare}</div></section>{credit}</div><footer class="so-foot">{export_btn}<button type="button" class="so-btn" data-so="delete-bilan">Supprimer ce bilan</button><button type="button" class="so-btn so-primary" data-so="close-bilan">Fermer</button></footer></div>"#,
         chart = chart(b, axis),
+        materiel = b
+            .materiel
+            .as_ref()
+            .map(crate::physio::materiel_ui::bilan_markup)
+            .unwrap_or_default(),
     )
 }
 
@@ -580,6 +596,7 @@ mod tests {
             }),
             weather: Some("du jour".into()),
             partial: false,
+            materiel: None,
         }
     }
 

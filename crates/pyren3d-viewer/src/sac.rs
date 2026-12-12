@@ -40,6 +40,12 @@ use pyren3d_terrain::physio::hydratation::{
 use pyren3d_terrain::physio::hydratation_ui::{
     water_dynamic_texts, ContenantFormView, NearPoint, WaterPanel, WaterRunView,
 };
+use pyren3d_terrain::physio::materiel::{
+    self as mat, parse_mass_kg, GearRun, Gesture, Item, MaterielSac,
+};
+use pyren3d_terrain::physio::materiel_ui::{
+    add_to_panel, mass_line, section_markup, MaterielPanel,
+};
 use pyren3d_terrain::physio::params::Params;
 use pyren3d_terrain::physio::points_eau::RouteWater;
 use pyren3d_terrain::physio::sac::{
@@ -89,6 +95,8 @@ pub enum SacAction {
     Refill,
     /// US-31 « Mettre / Retirer » layer `i` of the run (30 s standing).
     Layer(usize),
+    /// US-34 « Chausser », « Sortir le piolet »… (standing still).
+    Gear(Vec<Gesture>),
 }
 
 /// US-31: the run's layers and thermal balance seen from the Sac.
@@ -183,6 +191,10 @@ pub struct Ctx {
     pub clothing: Option<ClothingSnap>,
     pub bar: BarView,
     pub cold_shown: u32,
+    /// US-34: the run's gear (started run), and the followed itinerary
+    /// `(name, badge, hint lines)`.
+    pub gear: Option<GearRun>,
+    pub gear_route: Option<pyren3d_terrain::physio::materiel_ui::RouteHint>,
 }
 
 impl Default for Ctx {
@@ -207,6 +219,8 @@ impl Default for Ctx {
             clothing: None,
             bar: BarView::Loading,
             cold_shown: 0,
+            gear: None,
+            gear_route: None,
         }
     }
 }
@@ -249,6 +263,11 @@ struct State {
     verrors: Vec<(CoucheField, &'static str)>,
     /// The account's table has no `vetements` column yet.
     clothing_column_missing: bool,
+    /// US-34: the « Matériel technique » section, its own local key and
+    /// column; the account's table may not have the column yet.
+    materiel: MaterielSac,
+    materiel_column_missing: bool,
+    mat_error: Option<&'static str>,
 }
 
 impl Default for State {
@@ -278,6 +297,9 @@ impl Default for State {
             vform: None,
             verrors: Vec::new(),
             clothing_column_missing: false,
+            materiel: MaterielSac::default(),
+            materiel_column_missing: false,
+            mat_error: None,
         }
     }
 }
@@ -313,6 +335,22 @@ fn write_local(sac: &Sac) {
     if let Some(s) = storage() {
         let _ = s.set_item(LOCAL_KEY, &sac.to_local_json());
     }
+}
+
+fn read_local_materiel() -> Option<MaterielSac> {
+    let text = storage()?.get_item(mat::LOCAL_KEY).ok().flatten()?;
+    MaterielSac::from_local_json(&text)
+}
+
+fn write_local_materiel(m: &MaterielSac) {
+    if let Some(s) = storage() {
+        let _ = s.set_item(mat::LOCAL_KEY, &m.to_local_json());
+    }
+}
+
+/// US-34: the Sac's « Matériel technique » (the preparation).
+pub fn materiel() -> MaterielSac {
+    st(|s| s.materiel)
 }
 
 fn alimentation() -> &'static pyren3d_terrain::physio::params::Alimentation {
@@ -400,6 +438,7 @@ pub fn frame(ctx: Ctx) {
             s.server = Server::Unknown;
             s.water_column_missing = false;
             s.clothing_column_missing = false;
+            s.materiel_column_missing = false;
             s.last_error = None;
             s.message = None;
         }
@@ -433,9 +472,11 @@ fn start() {
         ));
     }
     let local = read_local().unwrap_or_default();
+    let gear = read_local_materiel().unwrap_or_default();
     st(|s| {
         s.dev = dev;
         s.sac = local;
+        s.materiel = gear;
         s.version += 1;
     });
 }
@@ -483,13 +524,22 @@ async fn load_server(uid: String) {
             if no_clothing {
                 st(|s| s.clothing_column_missing = true);
             }
+            // US-34: a table without `materiel` yet: the local gear stays.
+            let no_gear = !value.is_null() && value.get(mat::COLUMN).is_none();
+            if no_gear {
+                st(|s| s.materiel_column_missing = true);
+            }
+            let server_gear = MaterielSac::from_row(&value);
             st(|s| s.server = Server::Loaded);
             match core::on_sign_in(row.is_some(), &local) {
                 SignIn::UseServer => {
                     if let Some(sac) = row {
                         write_local(&sac);
+                        let gear = server_gear.unwrap_or_else(|| st(|s| s.materiel));
+                        write_local_materiel(&gear);
                         st(|s| {
                             s.sac = sac;
+                            s.materiel = gear;
                             s.version += 1;
                             s.painted.clear();
                         });
@@ -518,12 +568,13 @@ async fn load_server(uid: String) {
 /// read. One request at a time; a change during it sends once more after
 /// (no retry loop on failure: the next change tries again).
 fn persist() {
-    let sac = st(|s| {
+    let (sac, gear) = st(|s| {
         s.version += 1;
         s.painted.clear();
-        s.sac.clone()
+        (s.sac.clone(), s.materiel)
     });
     write_local(&sac);
+    write_local_materiel(&gear);
     save_server();
 }
 
@@ -538,14 +589,21 @@ fn save_server() {
     }
     st(|s| s.saving = true);
     wasm_bindgen_futures::spawn_local(async move {
-        let (row, with_water, with_clothing) = st(|s| {
+        let (row, with_water, with_clothing, gear) = st(|s| {
             (
                 SacRow::new(&uid, &s.sac),
                 !s.water_column_missing,
                 !s.water_column_missing && !s.clothing_column_missing,
+                s.materiel,
             )
         });
-        let text = row.to_json_with(with_water, with_clothing).to_string();
+        // US-34: the gear in its own column, only when the table has it.
+        let with_gear = with_clothing && !st(|s| s.materiel_column_missing);
+        let mut json = row.to_json_with(with_water, with_clothing);
+        if with_gear {
+            mat::add_to_row(&mut json, &gear);
+        }
+        let text = json.to_string();
         let reply = parsed(js_save(&text).await);
         let again = st(|s| {
             s.saving = false;
@@ -556,6 +614,8 @@ fn save_server() {
                         Some(WATER_COLUMN_MESSAGE.to_string())
                     } else if s.clothing_column_missing {
                         Some(CLOTHING_COLUMN_MESSAGE.to_string())
+                    } else if s.materiel_column_missing {
+                        Some(GEAR_COLUMN_MESSAGE.to_string())
                     } else {
                         None
                     };
@@ -588,6 +648,15 @@ fn save_server() {
                     s.resave = true;
                     s.message = Some(CLOTHING_COLUMN_MESSAGE.to_string());
                 }
+                // US-34: same for the gear column.
+                Err(f)
+                    if with_gear
+                        && core::missing_column(f.code.as_deref(), &f.message, mat::COLUMN) =>
+                {
+                    s.materiel_column_missing = true;
+                    s.resave = true;
+                    s.message = Some(GEAR_COLUMN_MESSAGE.to_string());
+                }
                 Err(f) => {
                     let t = failure_text(f);
                     s.message = Some(format!(
@@ -599,7 +668,8 @@ fn save_server() {
             s.painted.clear();
             let missing_retry = reply.is_err()
                 && ((with_water && s.water_column_missing)
-                    || (with_clothing && s.clothing_column_missing));
+                    || (with_clothing && s.clothing_column_missing)
+                    || (with_gear && s.materiel_column_missing));
             std::mem::take(&mut s.resave) && (reply.is_ok() || missing_retry)
         });
         if again {
@@ -607,6 +677,10 @@ fn save_server() {
         }
     });
 }
+
+/// US-34: the account's table predates the gear column.
+const GEAR_COLUMN_MESSAGE: &str =
+    "Compte : le matériel technique est gardé sur cet appareil (base du compte à mettre à jour).";
 
 /// US-31: the account's table predates the clothing column.
 const CLOTHING_COLUMN_MESSAGE: &str =
@@ -720,6 +794,28 @@ fn host() -> Option<Element> {
     element("sac-dialog")
 }
 
+/// US-34: the « Matériel technique » section under the Vêtements column.
+fn with_gear(s: &State, html: String) -> String {
+    let route = s
+        .ctx
+        .gear_route
+        .as_ref()
+        .map(|(n, b, l)| (n.as_str(), *b, l.clone()));
+    let section = section_markup(&MaterielPanel {
+        sac: &s.materiel,
+        run: s.ctx.gear.as_ref(),
+        paused: s.ctx.run.as_ref().is_some_and(|r| r.paused),
+        route,
+        error: s.mat_error,
+    });
+    add_to_panel(&html, &section)
+}
+
+/// « 3,9 kg dont matériel 1,8 kg ».
+fn gear_mass_line(s: &State) -> String {
+    mass_line(s.sac.mass_g(), s.materiel.mass_g())
+}
+
 thread_local! {
     /// US-32: a route or an active track is chosen (the ghost button).
     static GHOST_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -739,23 +835,35 @@ fn paint() {
         if !s.open {
             return None;
         }
-        s.painted = with_view(s, true, |v, w, c| {
-            pyren3d_terrain::fantome::ui::add_sac_ghost(
-                &panel_markup_full(alimentation(), v, Some(w), Some(c)),
-                GHOST_READY.with(std::cell::Cell::get),
-            )
-        });
-        Some(with_view(s, false, |v, w, c| {
-            pyren3d_terrain::fantome::ui::add_sac_ghost(
-                &panel_markup_full(alimentation(), v, Some(w), Some(c)),
-                GHOST_READY.with(std::cell::Cell::get),
-            )
-        }))
+        s.painted = with_gear(
+            s,
+            with_view(s, true, |v, w, c| {
+                pyren3d_terrain::fantome::ui::add_sac_ghost(
+                    &panel_markup_full(alimentation(), v, Some(w), Some(c)),
+                    GHOST_READY.with(std::cell::Cell::get),
+                )
+            }),
+        );
+        Some((
+            with_gear(
+                s,
+                with_view(s, false, |v, w, c| {
+                    pyren3d_terrain::fantome::ui::add_sac_ghost(
+                        &panel_markup_full(alimentation(), v, Some(w), Some(c)),
+                        GHOST_READY.with(std::cell::Cell::get),
+                    )
+                }),
+            ),
+            gear_mass_line(s),
+        ))
     });
     match html {
-        Some(html) => {
+        Some((html, mass)) => {
             host.set_inner_html(&html);
             let _ = host.remove_attribute("hidden");
+            if let Some(el) = element("sac-mass") {
+                el.set_text_content(Some(&mass));
+            }
         }
         None => {
             let _ = host.set_attribute("hidden", "");
@@ -768,12 +876,15 @@ fn paint() {
 /// focus and caret); the per-frame texts are written by id.
 fn paint_if_changed() {
     let changed = st(|s| {
-        with_view(s, true, |v, w, c| {
-            pyren3d_terrain::fantome::ui::add_sac_ghost(
-                &panel_markup_full(alimentation(), v, Some(w), Some(c)),
-                GHOST_READY.with(std::cell::Cell::get),
-            )
-        }) != s.painted
+        with_gear(
+            s,
+            with_view(s, true, |v, w, c| {
+                pyren3d_terrain::fantome::ui::add_sac_ghost(
+                    &panel_markup_full(alimentation(), v, Some(w), Some(c)),
+                    GHOST_READY.with(std::cell::Cell::get),
+                )
+            }),
+        ) != s.painted
     });
     if changed {
         paint();
@@ -784,6 +895,11 @@ fn paint_if_changed() {
             let mut t = dynamic_texts(alimentation(), v);
             t.extend(water_dynamic_texts(w));
             t.extend(clothing_dynamic_texts(c));
+            // US-34: the Sac's mass includes the gear.
+            let line = gear_mass_line(s);
+            for e in t.iter_mut().filter(|e| e.0 == "sac-mass") {
+                e.1 = line.clone();
+            }
             t
         })
     });
@@ -1053,6 +1169,23 @@ fn action(name: &str, index: Option<usize>, value: Option<String>) {
         "go" => {
             st(|s| s.actions.push(SacAction::Go));
         }
+        // US-34: « Emporté » and the gestures.
+        "mat-toggle" => {
+            if let Some(item) = value.as_deref().and_then(Item::from_key) {
+                st(|s| {
+                    let r = s.materiel.get_mut(item);
+                    r.emporte = !r.emporte;
+                    s.mat_error = None;
+                });
+                persist();
+                paint();
+            }
+        }
+        "mat-gesture" => {
+            if let Some(g) = value.as_deref().and_then(Gesture::from_key) {
+                st(|s| s.actions.push(SacAction::Gear(vec![g])));
+            }
+        }
         // US-29: the Eau column.
         "drink" => st(|s| s.actions.push(SacAction::Drink)),
         "refill" => st(|s| s.actions.push(SacAction::Refill)),
@@ -1276,6 +1409,17 @@ pub fn wire(document: &web_sys::Document) {
             {
                 duration_input(&input.value(), true);
             }
+            // US-34: a mass of the « Matériel technique » rows.
+            if let Some(input) = event
+                .target()
+                .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
+                .filter(|i| i.id().starts_with("sac-mat-"))
+            {
+                let id = input.id();
+                if let Some(item) = Item::from_key(id.trim_start_matches("sac-mat-")) {
+                    mass_input(item, &input.value());
+                }
+            }
         });
     }
     // Escape while open (capture phase, before the viewer): the form first,
@@ -1306,6 +1450,24 @@ pub fn wire(document: &web_sys::Document) {
         handler.forget();
         expose_hooks(&window);
     }
+}
+
+/// US-34: a typed mass (decimal comma, kg); refused outside 0,01 … 3 kg.
+fn mass_input(item: Item, text: &str) {
+    match parse_mass_kg(text) {
+        Ok(kg) => {
+            st(|s| {
+                s.materiel.get_mut(item).masse_kg = kg;
+                s.mat_error = None;
+            });
+            persist();
+        }
+        Err(e) => st(|s| {
+            s.mat_error = Some(e);
+            s.painted.clear();
+        }),
+    }
+    paint();
 }
 
 fn info_json() -> String {
@@ -1398,7 +1560,27 @@ fn info_json() -> String {
                 "context": b.context,
             }),
         };
-        serde_json::json!({
+        let gear = s.ctx.gear.as_ref().map(|g| {
+            serde_json::json!({
+                "equip": { "crampons": g.equip.crampons, "piolet": g.equip.piolet, "batons": g.equip.batons },
+                "busy": g.busy(),
+                "leftS": g.left_s(),
+                "current": g.current.map(|c| c.0.key()),
+                "cramponsS": g.crampons_s,
+                "precariousS": g.precarious_s,
+                "gestures": g.log.len(),
+            })
+        });
+        let extra = serde_json::json!({
+            "materiel": s.materiel,
+            "materielMassG": s.materiel.mass_g(),
+            "massLine": gear_mass_line(s),
+            "materielColumnMissing": s.materiel_column_missing,
+            "materielError": s.mat_error,
+            "gear": gear,
+            "gearRoute": s.ctx.gear_route.as_ref().map(|(n, b, l)| serde_json::json!({"name": n, "badge": b, "lines": l})),
+        });
+        let mut out = serde_json::json!({
             "open": s.open,
             "articles": s.sac.articles,
             "vetements": s.sac.vetements,
@@ -1456,8 +1638,14 @@ fn info_json() -> String {
             "errors": s.errors.iter().map(|(f, e)| serde_json::json!({"field": f.id(), "message": e})).collect::<Vec<_>>(),
             "message": s.message,
             "version": s.version,
-        })
-        .to_string()
+        });
+        // US-34.
+        if let (Some(o), Some(e)) = (out.as_object_mut(), extra.as_object()) {
+            for (k, v) in e {
+                o.insert(k.clone(), v.clone());
+            }
+        }
+        out.to_string()
     })
 }
 
@@ -1524,6 +1712,28 @@ fn debug_set(options: JsValue) -> String {
                 }
             }
             s.vform = None;
+        }
+        // US-34: `materiel: {crampons: true | {emporte, masse_kg}, …}`.
+        if let Some(o) = v["materiel"].as_object() {
+            for (k, val) in o {
+                let Some(item) = Item::from_key(k) else {
+                    continue;
+                };
+                let r = s.materiel.get_mut(item);
+                if let Some(b) = val.as_bool() {
+                    r.emporte = b;
+                }
+                if let Some(b) = val.get("emporte").and_then(|x| x.as_bool()) {
+                    r.emporte = b;
+                }
+                if let Some(m) = val
+                    .get("masse_kg")
+                    .and_then(|x| x.as_f64())
+                    .filter(|m| parse_mass_kg(&m.to_string()).is_ok())
+                {
+                    r.masse_kg = m;
+                }
+            }
         }
         if v.get("duree_h").is_some() {
             s.sac.duree_prevue_h = v["duree_h"]

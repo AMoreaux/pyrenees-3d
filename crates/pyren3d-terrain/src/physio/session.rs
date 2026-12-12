@@ -44,8 +44,17 @@
 //! hydration tick (« Chaud » → more sweat → the US-29 drift). « Mettre /
 //! Retirer » ([`Realiste::toggle_layer`]) stands the runner 30 s, like
 //! « Remplir ». No layer: the US-29 step bit for bit.
+//!
+//! **US-34 « Matériel ».** [`Realiste::gear`] (`None` in the earlier tests)
+//! carries the run's crampons, piolet and bâtons: every carried item joins
+//! `carried_kg` to the gram (worn or packed), a gesture (chausser 2 min,
+//! déchausser 1 min, piolet / bâtons 15 s) stands the runner still like a
+//! layer change, and the gesture timer ticks with the session. The terrain
+//! matrix itself (malus, caps, refusal) is applied by the run's step
+//! (`sortie::sim`). No gear carried: the US-31 step bit for bit.
 
 use super::hydratation::{combined_drift_scale, Hydration, HydrationBilan};
+use super::materiel::GearRun;
 use super::model::{drift, Conditions, Effort, Engine, Modifiers, PhysioState, Readout};
 use super::sac::Fuel;
 use super::thermique::{Thermal, ThermalBilan};
@@ -400,6 +409,8 @@ pub struct Realiste {
     /// US-31: the run's layers and thermal balance (`None`: no clothing
     /// model, the US-29 behaviour).
     pub thermal: Option<Thermal>,
+    /// US-34: the run's gear (`None`: no gear model, the US-31 behaviour).
+    pub gear: Option<GearRun>,
 }
 
 impl Realiste {
@@ -415,6 +426,7 @@ impl Realiste {
             fuel: Fuel::default(),
             hydration: None,
             thermal: None,
+            gear: None,
         }
     }
 
@@ -425,7 +437,8 @@ impl Realiste {
         let mut m = self.mods;
         let carried_g = self.fuel.carried_g()
             + self.hydration.as_ref().map_or(0.0, Hydration::carried_g)
-            + self.thermal.as_ref().map_or(0.0, Thermal::carried_g);
+            + self.thermal.as_ref().map_or(0.0, Thermal::carried_g)
+            + self.gear.as_ref().map_or(0.0, GearRun::carried_g);
         if carried_g > 0.0 {
             m.carried_kg += carried_g / 1_000.0;
         }
@@ -464,9 +477,34 @@ impl Realiste {
         self.thermal.as_ref().is_some_and(Thermal::changing)
     }
 
-    /// The runner stands for « Remplir » or a layer change.
+    /// US-34: a gesture of the gear under way (the runner stands).
+    pub fn gesturing(&self) -> bool {
+        self.gear.as_ref().is_some_and(GearRun::busy)
+    }
+
+    /// The runner stands for « Remplir », a layer change or a gesture.
     pub fn standing_still(&self) -> bool {
-        self.refilling() || self.changing_layer()
+        self.refilling() || self.changing_layer() || self.gesturing()
+    }
+
+    /// US-34 « Chausser », « Sortir le piolet »… (a Sac or pill button, or
+    /// the autoplay): the gestures in order, one standing stop. Not in
+    /// pause, not during another stop. Returns the standing time, s.
+    pub fn gesture(
+        &mut self,
+        gs: &[super::materiel::Gesture],
+        auto: bool,
+    ) -> Result<f64, &'static str> {
+        if self.paused {
+            return Err(super::materiel::ERR_PAUSED);
+        }
+        if self.refilling() || self.changing_layer() {
+            return Err(super::materiel::ERR_BUSY);
+        }
+        self.gear
+            .as_mut()
+            .ok_or(super::materiel::ERR_NOT_CARRIED)?
+            .start(gs, auto)
     }
 
     /// Speed of the model for a slope (the movement probe of the frame);
@@ -513,7 +551,7 @@ impl Realiste {
         if self.paused {
             return Err(super::hydratation::ERR_PAUSED);
         }
-        if self.refilling() {
+        if self.refilling() || self.gesturing() {
             return Err(super::thermique::ERR_BUSY);
         }
         let v = &self.engine.params.vetements;
@@ -564,6 +602,10 @@ impl Realiste {
             h.g_v_clothing = g_v;
             h.tick(hp, readout.vo2r, input.dt);
         }
+        // US-34: the gesture in progress, the time in crampons.
+        if let Some(g) = self.gear.as_mut() {
+            g.tick(input.dt);
+        }
         self.session.record(
             input.dt,
             input.moved_m,
@@ -599,6 +641,10 @@ impl Realiste {
         let water = self.hydration.as_ref().map(Hydration::bilan);
         if let Some(h) = self.hydration.as_mut() {
             h.reset();
+        }
+        // US-34: the gear back in the pack, counters at 0.
+        if let Some(g) = self.gear.as_mut() {
+            *g = GearRun::new(g.sac);
         }
         // US-31: the thermal figures, then layers back to their start.
         let thermal = self.thermal.as_ref().and_then(Thermal::bilan);

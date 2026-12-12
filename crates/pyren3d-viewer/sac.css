@@ -583,3 +583,87 @@
   flex: none;
   width: 20px;
 }
+
+/* US-34 « Matériel technique », under the Vêtements column. */
+.sac-mat {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.mat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mat-head .sac-h {
+  margin: 0 0 8px;
+  color: #f3f5f7;
+}
+
+.mat-hyp {
+  margin-bottom: 8px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #b7c0cc;
+  font-size: 9.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.mat-row {
+  flex-wrap: wrap;
+}
+
+.mat-row.is-on {
+  border-color: rgba(255, 122, 61, 0.55);
+  background: rgba(255, 122, 61, 0.1);
+}
+
+.mat-mass {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+}
+
+.mat-in {
+  width: 44px;
+  height: 22px;
+  padding: 0 4px;
+  text-align: right;
+}
+
+.mat-go {
+  height: 24px;
+  font-size: 11px;
+}
+
+.mat-route {
+  margin-top: 10px;
+}
+
+.mat-rname {
+  margin: 2px 0 4px;
+  font-size: 12px;
+}
+
+.mat-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 1px solid #ff7a3d;
+  border-radius: 9px;
+  background: rgba(255, 122, 61, 0.18);
+  color: #f3f5f7;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.mat-foot {
+  margin: 4px 0 0;
+  font-size: 10px;
+}

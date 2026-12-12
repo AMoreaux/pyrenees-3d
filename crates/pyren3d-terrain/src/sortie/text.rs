@@ -108,6 +108,35 @@ pub fn alert_label(k: AlertKind, t: u32, s: &Sortie) -> String {
             )
         }
         AlertKind::TrackHidden => format!("{at} · Trace masquée"),
+        AlertKind::GearMissing {
+            missing,
+            class,
+            label,
+            deg,
+            at_m,
+            ..
+        } => {
+            let cause = format!(
+                "{} ({} {deg}°)",
+                missing.lower(),
+                crate::physio::materiel::class_name(class, label)
+            );
+            if s.setup.ghost {
+                format!(
+                    "{at} · Bloqué · {cause} · s’arrête à {}",
+                    km(f64::from(at_m))
+                )
+            } else {
+                format!("{at} · Bloqué · {cause} · à {}", km(f64::from(at_m)))
+            }
+        }
+        AlertKind::GroundFreezes { .. } => {
+            let prec = s.freezes.iter().find(|f| f.0 == t).map_or(0, |f| f.1);
+            format!(
+                "{at} · Sol gelé sans crampons · {} en progression précaire",
+                duration(f64::from(prec))
+            )
+        }
     }
 }
 
@@ -133,6 +162,23 @@ pub fn alert_question(k: AlertKind) -> &'static str {
         }
         AlertKind::AskLayer { .. } => "Même état thermique depuis 5 min · retirer une couche ?",
         AlertKind::TrackHidden => "Trace suivie masquée",
+        AlertKind::GearMissing {
+            missing: crate::physio::materiel::Missing::Crampons,
+            in_sac: true,
+            ..
+        } => "Crampons requis · chausser les crampons ?",
+        AlertKind::GearMissing {
+            missing: crate::physio::materiel::Missing::Piolet,
+            in_sac: true,
+            ..
+        } => "Piolet requis · sortir le piolet ?",
+        AlertKind::GearMissing { in_sac: true, .. } => {
+            "Crampons et piolet requis · chausser et sortir le piolet ?"
+        }
+        AlertKind::GearMissing { .. } => {
+            "Matériel requis absent du Sac · l’autoplay ne peut pas continuer"
+        }
+        AlertKind::GroundFreezes { .. } => "Le sol gèle · chausser les crampons ?",
     }
 }
 
@@ -146,6 +192,20 @@ pub fn alert_action(k: AlertKind) -> Option<&'static str> {
         AlertKind::AskLayer { worn: true, .. } => Some("Mettre"),
         AlertKind::AskLayer { .. } => Some("Retirer"),
         AlertKind::SlopeOutOfModel { .. } => Some("Continuer (hors modèle)"),
+        AlertKind::GearMissing {
+            missing: crate::physio::materiel::Missing::Crampons,
+            in_sac: true,
+            ..
+        } => Some("Chausser (2 min)"),
+        AlertKind::GearMissing {
+            missing: crate::physio::materiel::Missing::Piolet,
+            in_sac: true,
+            ..
+        } => Some("Sortir le piolet (15 s)"),
+        AlertKind::GearMissing { in_sac: true, .. } => {
+            Some("Chausser et sortir le piolet · 2 min 15")
+        }
+        AlertKind::GroundFreezes { in_sac: true } => Some("Chausser (2 min)"),
         _ => None,
     }
 }
@@ -202,6 +262,18 @@ pub fn event_label(k: &EventKind) -> Option<String> {
         EventKind::Fallback { from, to } => {
             format!("Repli {}", super::clock::fallback_text(*from, *to))
         }
+        EventKind::Gesture {
+            gesture,
+            duration_s,
+            auto,
+        } => format!(
+            "{} · {}{}",
+            gesture.verb(),
+            crate::physio::materiel::duration_text(*duration_s),
+            if *auto { " (auto)" } else { "" }
+        ),
+        EventKind::Blocked(b) => format!("Bloqué · {}", b.cause()),
+        EventKind::Freeze => "Sol gelé sans crampons".to_string(),
         EventKind::Alert(_) | EventKind::Start { .. } | EventKind::Pause | EventKind::Resume => {
             return None
         }
