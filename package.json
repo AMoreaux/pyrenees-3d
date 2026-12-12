@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "catalogue:verifier": "node tools/catalogue-verifier.mjs"
+  }
+}

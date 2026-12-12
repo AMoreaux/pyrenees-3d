@@ -62,17 +62,18 @@ use serde::{Deserialize, Serialize};
 use super::model::{dehydration_cap, Zones};
 use super::params::{Hydratation as HParams, Params};
 use super::profile::{parse_number, Profile};
+use crate::catalogue::copie::Copie;
 
 /// Limits of a container (the form, the load and the migration agree).
 pub const NAME_MAX_CHARS: usize = 40;
 pub const CAPACITY_L: (f64, f64) = (0.1, 3.0);
-pub const QTY: (u32, u32) = (1, 6);
+pub const QTY: (u32, u32) = (1, 9);
 pub const EMPTY_MASS_G: (f64, f64) = (0.0, 1_000.0);
 pub const MAX_CONTENANTS: usize = 10;
 
 pub const ERR_NAME: &str = "Nom requis, 40 caractères au plus.";
 pub const ERR_CAPACITY: &str = "Contenance : de 0,1 à 3,0 L.";
-pub const ERR_QTY: &str = "Quantité : un nombre entier de 1 à 6.";
+pub const ERR_QTY: &str = "Quantité : un nombre entier de 1 à 9.";
 pub const ERR_EMPTY_MASS: &str = "Masse à vide : de 0 à 1 000 g (ou vide).";
 pub const ERR_FULL: &str = "Le sac contient déjà 10 contenants.";
 
@@ -81,6 +82,7 @@ pub const ERR_EMPTY: &str = "Contenants vides : remplissez à un point d’eau."
 pub const ERR_ALREADY_FULL: &str = "Contenants déjà pleins.";
 pub const ERR_PAUSED: &str = "En pause : reprenez (Espace).";
 pub const ERR_TOO_FAR: &str = "Aucun point d’eau à 15 m.";
+pub const ERR_NO_FILTER: &str = "Aucun filtre dans le sac.";
 
 fn yes() -> bool {
     true
@@ -99,6 +101,17 @@ pub struct Contenant {
     pub masse_vide_g: Option<f64>,
     #[serde(default = "yes")]
     pub plein_au_depart: bool,
+    /// US-38: a filter (flasque filtrante, filtre): « Remplir et filtrer »
+    /// at a source without a potability tag (decision 38.1 A).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub filtre: bool,
+    /// US-38: the copy of a catalogue entry.
+    #[serde(flatten)]
+    pub copie: Copie,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Fields of the container form.
@@ -195,6 +208,8 @@ pub struct ContenantDraft {
     pub quantite: String,
     pub masse_vide: String,
     pub plein: bool,
+    /// US-38: « Filtre » (flasque filtrante, filtre).
+    pub filtre: bool,
 }
 
 impl Default for ContenantDraft {
@@ -205,6 +220,7 @@ impl Default for ContenantDraft {
             quantite: String::new(),
             masse_vide: String::new(),
             plein: true,
+            filtre: false,
         }
     }
 }
@@ -225,6 +241,7 @@ impl ContenantDraft {
             quantite: c.quantite.to_string(),
             masse_vide: c.masse_vide_g.map(num_text).unwrap_or_default(),
             plein: c.plein_au_depart,
+            filtre: c.filtre,
         }
     }
 
@@ -264,6 +281,8 @@ impl ContenantDraft {
             quantite: qty,
             masse_vide_g: masse,
             plein_au_depart: self.plein,
+            filtre: self.filtre,
+            copie: Default::default(),
         };
         let errors = c.errors();
         if errors.is_empty() {
@@ -457,6 +476,8 @@ pub struct StockContenant {
     pub contenance_l: f64,
     pub masse_vide_g: f64,
     pub plein_au_depart: bool,
+    /// US-38: a filter (flasque filtrante, filtre).
+    pub filtre: bool,
     /// Litres left in each unit.
     pub units: Vec<f64>,
 }
@@ -468,6 +489,7 @@ impl StockContenant {
             contenance_l: c.contenance_l,
             masse_vide_g: c.masse_vide_g.unwrap_or(0.0),
             plein_au_depart: c.plein_au_depart,
+            filtre: c.filtre,
             units: vec![c.water_start_l() / f64::from(c.quantite.max(1)); c.quantite as usize],
         }
     }
@@ -517,6 +539,12 @@ pub struct Hydration {
     /// US-31: `g_V` of the clothing (1 without clothing or out of
     /// « Chaud »), set by `Realiste::step` before each tick.
     pub g_v_clothing: f64,
+    /// US-38: the last refill was « Remplir et filtrer » at a source
+    /// without a potability tag (the water is « filtrée »; the source keeps
+    /// « potabilité non garantie »).
+    pub filtree: bool,
+    /// US-38: refills « filtrées » this session.
+    pub filtered_refills: u32,
 }
 
 impl Hydration {
@@ -535,6 +563,8 @@ impl Hydration {
             refill_left_s: 0.0,
             factors: SweatFactors::default(),
             g_v_clothing: 1.0,
+            filtree: false,
+            filtered_refills: 0,
         }
     }
 
@@ -575,6 +605,13 @@ impl Hydration {
 
     pub fn has_containers(&self) -> bool {
         !self.stock.is_empty()
+    }
+
+    /// US-38 (decision 38.1 A): a filter is in the Sac — a source without a
+    /// potability tag can be filled « filtrée », by hand, in autoplay and in
+    /// the ghost, without a pause.
+    pub fn has_filter(&self) -> bool {
+        self.stock.iter().any(|s| s.filtre)
     }
 
     pub fn water_left_l(&self) -> f64 {
@@ -687,6 +724,20 @@ impl Hydration {
         let wait = h.remplissage_s_par_contenant * n as f64;
         self.refill_left_s += wait;
         self.refills += 1;
+        self.filtree = false;
+        Ok(wait)
+    }
+
+    /// US-38 « Remplir et filtrer » at a source without a potability tag:
+    /// the same refill (20 s per container, the US-32 game hypothesis), the
+    /// water marked « filtrée ». Needs a filter in the Sac.
+    pub fn refill_filtered(&mut self, h: &HParams) -> Result<f64, &'static str> {
+        if !self.has_filter() {
+            return Err(ERR_NO_FILTER);
+        }
+        let wait = self.refill(h)?;
+        self.filtree = true;
+        self.filtered_refills += 1;
         Ok(wait)
     }
 
@@ -721,6 +772,8 @@ pub(crate) mod tests {
             quantite: 2,
             masse_vide_g: Some(30.0),
             plein_au_depart: true,
+            filtre: false,
+            copie: Default::default(),
         }
     }
 
@@ -734,9 +787,11 @@ pub(crate) mod tests {
         let bad = Contenant {
             nom: " ".into(),
             contenance_l: 3.5,
-            quantite: 7,
+            quantite: 10,
             masse_vide_g: Some(1_200.0),
             plein_au_depart: true,
+            filtre: false,
+            copie: Default::default(),
         };
         assert_eq!(
             bad.errors(),
@@ -770,6 +825,7 @@ pub(crate) mod tests {
             quantite: "1".into(),
             masse_vide: "".into(),
             plein: false,
+            filtre: false,
         };
         let c = d.validate().unwrap();
         assert_eq!(c.nom, "Poche à eau");
@@ -992,6 +1048,8 @@ pub(crate) mod tests {
                 quantite: 1,
                 masse_vide_g: None,
                 plein_au_depart: false,
+                filtre: false,
+                copie: Default::default(),
             },
         ]);
         assert_eq!(hy.units_to_fill(), 1);

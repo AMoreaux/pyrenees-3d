@@ -7,10 +7,9 @@
 //! No value is invented (rule US-28): an article is either typed
 //! (« Personnalisé ») or copied from a source whose values were typed or
 //! verified elsewhere — an article of the Sac (typed by the user) or an
-//! entry of the food catalogue [`catalogue`] (`catalogue-aliments.v1.json`,
-//! shipped empty: the US-38 catalogue of real brands fills it, each entry
-//! with its verification status; the picker hides the group while it is
-//! empty).
+//! Alimentation entry of the US-38 catalogue (`crate::catalogue`, fetched
+//! by the viewer: verified entries only, not retired, decision 38.2; the
+//! picker hides the group while it is not loaded).
 //!
 //! Stored with the Sac: its own `localStorage` key and its own nullable
 //! column `public.sac.au_refuge` (migration `20261212120000_au_refuge.sql`),
@@ -91,6 +90,7 @@ impl AuRefuge {
             kind: self.kind,
             masse_g_par_portion: self.masse_g_par_portion,
             quantite: self.quantite,
+            copie: Default::default(),
         }
     }
 
@@ -171,15 +171,11 @@ impl AuRefugeDraft {
         }
     }
 
-    /// Copied from a catalogue entry (its verified values).
-    pub fn from_catalogue(e: &catalogue::Entree) -> Self {
-        Self::from_sac_article(&Article {
-            nom: e.nom.clone(),
-            glucides_g_par_portion: e.glucides_g_par_portion,
-            kind: e.kind,
-            masse_g_par_portion: e.masse_g_par_portion,
-            quantite: 1,
-        })
+    /// Copied from a US-38 catalogue entry of the Alimentation block (its
+    /// values: name, carbohydrates, type — `non_precise` read as glucose
+    /// only —, mass); quantity 1. `None` for another category.
+    pub fn from_catalogue(e: &crate::catalogue::Entree) -> Option<Self> {
+        e.to_article("").map(|a| Self::from_sac_article(&a))
     }
 
     pub fn from_article(a: &AuRefuge) -> Self {
@@ -291,55 +287,4 @@ impl AuRefugeSac {
 /// « 1 » / « 2,5 » typed in a field → number (decimal comma).
 pub fn number(text: &str) -> Option<f64> {
     parse_number(text).ok().flatten()
-}
-
-/// The food catalogue (`catalogue-aliments.v1.json`), shipped empty: the
-/// US-38 catalogue of real brands fills it (decision 38.2: each entry
-/// carries its verification status; only verified entries are offered).
-pub mod catalogue {
-    use serde::Deserialize;
-    use std::sync::OnceLock;
-
-    use crate::physio::sac::CarbKind;
-
-    pub const CATALOGUE_JSON: &str = include_str!("catalogue-aliments.v1.json");
-
-    #[derive(Clone, Debug, PartialEq, Deserialize)]
-    pub struct Entree {
-        pub id: String,
-        pub nom: String,
-        #[serde(default)]
-        pub marque: Option<String>,
-        pub glucides_g_par_portion: f64,
-        pub kind: CarbKind,
-        pub masse_g_par_portion: f64,
-        /// `verifie`, `a_verifier`… (38.2).
-        pub statut_verification: String,
-        pub source: String,
-    }
-
-    #[derive(Clone, Debug, PartialEq, Deserialize)]
-    pub struct Catalogue {
-        pub version: u32,
-        pub entrees: Vec<Entree>,
-    }
-
-    impl Catalogue {
-        pub fn parse(text: &str) -> Result<Self, String> {
-            serde_json::from_str(text).map_err(|e| format!("catalogue-aliments : {e}"))
-        }
-
-        pub fn v1() -> &'static Catalogue {
-            static C: OnceLock<Catalogue> = OnceLock::new();
-            C.get_or_init(|| Catalogue::parse(CATALOGUE_JSON).expect("catalogue-aliments.v1.json"))
-        }
-
-        /// The entries offered: verified ones only.
-        pub fn offered(&self) -> Vec<&Entree> {
-            self.entrees
-                .iter()
-                .filter(|e| e.statut_verification == "verifie")
-                .collect()
-        }
-    }
 }

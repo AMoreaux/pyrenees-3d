@@ -225,3 +225,11 @@ limited to the Souffle (no simple published law).
   the GPX immobile points of a change are the 30 s of `change_left_s`.
 
 Nothing of the clothing is ever broadcast by the multiplayer (US-24).
+
+## US-38: catalogue copies
+
+A layer can be copied from the US-38 catalogue: ISO 9920 type, mass,
+waterproof, and a new « coupe-vent » flag (stored and shown; the engine still
+reads the type's clo, D38-10: a product clo is accepted only with its
+origin). The layer form gets a « Coupe-vent » switch. See
+[`catalogue.md`](catalogue.md).

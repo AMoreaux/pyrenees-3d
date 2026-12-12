@@ -29,6 +29,7 @@ fn gels(n: u32) -> Article {
         kind: CarbKind::GlucoseFructose,
         masse_g_par_portion: 32.0,
         quantite: n,
+        copie: Default::default(),
     }
 }
 
@@ -39,6 +40,8 @@ fn flasks(n: u32) -> Contenant {
         quantite: n,
         masse_vide_g: Some(30.0),
         plein_au_depart: true,
+        filtre: false,
+        copie: Default::default(),
     }
 }
 
@@ -50,6 +53,8 @@ fn couche(nom: &str, t: TypeCouche, worn: bool, imper: bool) -> Couche {
         impermeable: imper,
         clo: None,
         portee_au_depart: worn,
+        coupe_vent: false,
+        copie: Default::default(),
     }
 }
 

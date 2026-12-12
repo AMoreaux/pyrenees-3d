@@ -102,6 +102,7 @@ use serde::{Deserialize, Serialize};
 
 use super::params::Vetements as VParams;
 use super::profile::parse_number;
+use crate::catalogue::copie::Copie;
 
 /// 1 clo in m²·K/W.
 pub const CLO: f64 = 0.155;
@@ -209,6 +210,16 @@ pub struct Couche {
     /// Worn at the start (the switch of MockSac).
     #[serde(default = "yes")]
     pub portee_au_depart: bool,
+    /// US-38: windproof (stored and shown; the engine reads the type).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub coupe_vent: bool,
+    /// US-38: the copy of a catalogue entry.
+    #[serde(flatten)]
+    pub copie: Copie,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Fields of the layer form.
@@ -288,6 +299,8 @@ pub struct CoucheDraft {
     pub clo: String,
     pub impermeable: bool,
     pub portee: bool,
+    /// US-38: « Coupe-vent » (stored and shown).
+    pub coupe_vent: bool,
 }
 
 impl Default for CoucheDraft {
@@ -299,6 +312,7 @@ impl Default for CoucheDraft {
             clo: String::new(),
             impermeable: false,
             portee: true,
+            coupe_vent: false,
         }
     }
 }
@@ -320,6 +334,7 @@ impl CoucheDraft {
             clo: c.clo.map(num_text).unwrap_or_default(),
             impermeable: c.impermeable,
             portee: c.portee_au_depart,
+            coupe_vent: c.coupe_vent,
         }
     }
 
@@ -355,6 +370,8 @@ impl CoucheDraft {
             impermeable: self.impermeable,
             clo,
             portee_au_depart: self.portee,
+            coupe_vent: self.coupe_vent,
+            copie: Default::default(),
         };
         let errors = c.errors();
         if errors.is_empty() {
@@ -1076,6 +1093,8 @@ pub(crate) mod tests {
             impermeable: true,
             clo: None,
             portee_au_depart: false,
+            coupe_vent: false,
+            copie: Default::default(),
         }
     }
 
@@ -1087,6 +1106,8 @@ pub(crate) mod tests {
             impermeable: false,
             clo: None,
             portee_au_depart: false,
+            coupe_vent: false,
+            copie: Default::default(),
         }
     }
 
@@ -1098,6 +1119,8 @@ pub(crate) mod tests {
             impermeable: false,
             clo: None,
             portee_au_depart: true,
+            coupe_vent: false,
+            copie: Default::default(),
         }
     }
 

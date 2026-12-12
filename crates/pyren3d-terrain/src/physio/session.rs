@@ -557,6 +557,27 @@ impl Realiste {
             .refill(h)
     }
 
+    /// US-38 « Remplir et filtrer » (a source without a potability tag, a
+    /// filter in the Sac): as [`Self::refill`], the water « filtrée ».
+    pub fn refill_filtered(&mut self) -> Result<f64, &'static str> {
+        if self.paused {
+            return Err(super::hydratation::ERR_PAUSED);
+        }
+        if self.at_refuge() {
+            return Err(crate::ravitaillement::ERR_BUSY);
+        }
+        let h = &self.engine.params.hydratation;
+        self.hydration
+            .as_mut()
+            .ok_or(super::hydratation::ERR_NO_CONTAINER)?
+            .refill_filtered(h)
+    }
+
+    /// US-38: a filter is in the run's Sac.
+    pub fn has_filter(&self) -> bool {
+        self.hydration.as_ref().is_some_and(|h| h.has_filter())
+    }
+
     /// US-31 « Mettre / Retirer » (a Sac button): layer `i` worn or not,
     /// the runner stands 30 s. Not in pause, one change at a time, not
     /// while refilling. Returns the standing time, s.
@@ -661,7 +682,7 @@ impl Realiste {
         }
         // US-34: the gear back in the pack, counters at 0.
         if let Some(g) = self.gear.as_mut() {
-            *g = GearRun::new(g.sac);
+            *g = GearRun::new(g.sac.clone());
         }
         // US-31: the thermal figures, then layers back to their start.
         let thermal = self.thermal.as_ref().and_then(Thermal::bilan);
@@ -1076,6 +1097,7 @@ mod tests {
                 kind: CarbKind::GlucoseFructose,
                 masse_g_par_portion: 32.0,
                 quantite: 4,
+                copie: Default::default(),
             }],
             ..Sac::default()
         });
@@ -1142,6 +1164,7 @@ mod tests {
                 kind: super::super::sac::CarbKind::Glucose,
                 masse_g_par_portion: 40.0,
                 quantite: 5,
+                copie: Default::default(),
             }],
             ..flasks()
         };

@@ -12,7 +12,8 @@
 //! * [`arret`]: the stop (2 min + 20 s per container, + 8 min), immobile,
 //!   paused by Space, interrupted by a direction key;
 //! * [`au_refuge`]: the Sac's « Au refuge » articles (choice 36.1 C), the
-//!   empty food catalogue left for US-38, local copy and account column;
+//!   « Catalogue » presets fed by the US-38 catalogue, local copy and
+//!   account column;
 //! * [`ui`]: the proposal card, the pills, the progress bar, the Sac's
 //!   sub-section and counters, the bilan lines and the Découvrir badge.
 //!

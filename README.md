@@ -149,7 +149,7 @@ Live weather from Open-Meteo (CC BY 4.0, free non-commercial tier), or one of fi
 
 **O** (`KeyO`, every mode; ignored in a field and with Ctrl, Alt or Meta) opens or closes the Sac: forecast banner at the reference altitude with the Open-Meteo credit, then Vêtements (US-31) / Alimentation / Eau (US-29), « Masse du sac », « Apport prévu » against the published landmark (30–60 g/h, up to 90 g/h with glucose + fructose beyond 2 h 30) and « Partir en Réaliste ». Details in [`docs/sac.md`](docs/sac.md).
 
-- Articles typed by the user from the packaging (name, carbohydrates per portion, glucose or glucose + fructose, mass, quantity); no catalogue, no default value. Visitor: `localStorage` `pyren3d.sac.v1`, never sent; account: also the `public.sac` row (owner-only RLS, `supabase/migrations/20261211170000_sac.sql`); the local copy keeps working when the table or the network is missing.
+- Articles typed by the user from the packaging (name, carbohydrates per portion, glucose or glucose + fructose, mass, quantity), or copied from the US-38 catalogue; no default value. Visitor: `localStorage` `pyren3d.sac.v1`, never sent; account: also the `public.sac` row (owner-only RLS, `supabase/migrations/20261211170000_sac.sql`); the local copy keeps working when the table or the network is missing.
 - Réaliste: « Manger » takes one portion of the run's stock; after 15 min it is absorbed at most at 60 g/h (90 g/h for glucose + fructose after 2,5 h) and spares the glycogen 1 for 1, never above the use of the moment; hatched zone in Énergie for the grams being absorbed; reminder after 45 min without carbohydrates (can be turned off); « Réserves basses (25 %) · Sac : O »; « Glucides pris » in the bilan. Découvrir's « Ravitaillement nécessaire » counts the packed carbohydrates (times unchanged).
 - Dev hooks: `window.pyren3dSacInfo()`, `window.pyren3dSacOpen(bool)`, `window.pyren3dSacSet({ articles, rappel, duree_h, clear })`, `window.pyren3dSacEat(index)`, `window.pyren3dRealisteSet({ advance_s, moving })`; `?sac=dev-compte` / `?sac=dev-sans-table` (dev only) emulate an account with an in-memory or a missing table.
 
@@ -192,6 +192,10 @@ Water and carbohydrates at the US-20 refuges in the Trail Réaliste, by type, so
 ## Destination au clic et panneau d'actions (US-37)
 
 In Trail Réaliste a click (5 px at most; a drag turns the camera) poses a provisional pin: route on the US-19 graph weighted by the US-25 time at the current zone (A*), straight draped approach off trail to the 8 nearest graph points within 1 km (PO 37.1 A, slope 50°, lakes, gear, DEM checks; lake pins slide to the shore within 50 m), glass preview card with « ≈ » then the simulated arrival time, « Aller ici » → US-32 autoplay (PO 37.2 A, ×1 from the manual), waypoints (≤ 10), « Revenir au départ » (« Autre chemin »), « Choisir sur la carte » view, destination kept when a direction key takes the hand back. Dock effort slider (Z1–Z5 + Relance) and a rail Boire / Manger / Vêtement / Crampons / Piolet / Bâtons / Ravitailler calling the Sac's functions. No new key, nothing broadcast. Details in [`docs/destination.md`](docs/destination.md).
+
+## Catalogue d'équipements et de ravitaillement (US-38)
+
+Real products (26 verified entries: gels, drink mix, purée, bar, flasks, reservoir, Katadyn filters, jackets, base layer, crampons, ice axes, poles) in a static versioned file `crates/pyren3d-viewer/donnees/catalogue-equipements.v1.json`, fetched at runtime (never compiled into the wasm, never in Supabase), checked by `npm run catalogue:verifier` and by `cargo test`. Every « + Ajouter » of the Sac opens the Catalogue drawer (state « Prête » only): case- and accent-insensitive search by word start, category and brand chips, « − n + » counters (caps 99 / 9, 5 s undo), « Récents » in `localStorage`, « + Personnalisé (saisie manuelle) », tooltips with the source as text; no logo, link, price or ranking. Each line of the Sac is a copy (`origine`, `reference`, `modifie`) with « Appliquer · Garder » when a newer revision changed its entry. A filter in the Sac makes « Remplir et filtrer » at an untagged source (PO 38.1 A, autoplay and ghost too); gear counts on its usages only (crampons without « pente raide » do not lift the US-34 refusal). Details and the procedure to add an article in [`docs/catalogue.md`](docs/catalogue.md).
 
 ## Run the viewer
 
@@ -399,6 +403,8 @@ The follow-up for a Git build is two edits to `vercel-build.sh`: fetch the strip
 ```sh
 cargo test --workspace
 node --test crates/pyren3d-viewer/auth.test.mjs   # the JS bridge, against a fake supabase-js (no network)
+npm run catalogue:verifier                          # US-38: the shipped catalogue against its schema and id registry
+node --test crates/pyren3d-viewer/catalogue.test.mjs
 ```
 
 The account logic (OTP flags, neutral « user not found », saved view lifetime, last write wins, storage paths, sign-out, status transitions, row mapping) is unit-tested in `pyren3d-terrain`; nothing in the tests calls the live project.

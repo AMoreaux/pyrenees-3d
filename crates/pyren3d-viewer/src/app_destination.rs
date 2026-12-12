@@ -1920,7 +1920,9 @@ impl App {
                 g_on.duration_s()
             },
         };
-        let sac = gear.map(|g| g.sac).unwrap_or_else(crate::sac::materiel);
+        let sac = gear
+            .map(|g| g.sac.clone())
+            .unwrap_or_else(crate::sac::materiel);
         let equip = gear.map(|g| g.equip).unwrap_or_default();
         let crampons = item(
             sac.crampons.emporte,

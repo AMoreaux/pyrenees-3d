@@ -153,12 +153,15 @@ type (glucose / glucose + fructose), mass, quantity, mode (« consommé sur
 place » / « emporté ») and target (a guarded refuge or gîte, or « premier
 refuge gardé ouvert »). « + Ajouter au refuge… » offers « Personnalisé »
 (blank, nothing filled in), the Sac's own articles (their typed values
-copied) and — once US-38 fills it — the catalogue. **Interpretation of 36.1
-C**: no US-38 catalogue exists yet and no value may be invented, so the
-catalogue is a module and a versioned file `catalogue-aliments.v1.json`
-shipped **empty** (entries carry a `statut_verification`, only `verifie`
-ones are offered, decision 38.2); the picker hides the group while it is
-empty. Stored under its own local key `pyren3d.sac.au_refuge.v1` and the
+copied) and the « Catalogue » group: since US-38 it lists the Alimentation
+entries of the catalogue of real products
+(`crates/pyren3d-viewer/donnees/catalogue-equipements.v1.json`, fetched at
+runtime; verified entries only, not retired, decision 38.2 A; see
+[`catalogue.md`](catalogue.md)), a choice copying its values (name,
+carbohydrates, type — `non_precise` read as glucose only —, mass). The
+interim empty hook `catalogue-aliments.v1.json` of US-36 is removed; the
+picker hides the group while the catalogue is not loaded. Stored under its
+own local key `pyren3d.sac.au_refuge.v1` and the
 nullable column `public.sac.au_refuge` (migration
 `supabase/migrations/20261212120000_au_refuge.sql`, additive and idempotent,
 owner-only RLS of `public.sac`, nothing granted to `anon`); an account whose

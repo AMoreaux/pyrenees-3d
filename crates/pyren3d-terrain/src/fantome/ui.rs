@@ -174,8 +174,15 @@ pub fn popover_markup(v: &PopoverView<'_>) -> String {
                         )
                     })
                     .collect();
+                // US-38: the products eaten, by name (never in the GPX).
+                let apports = crate::fantome::generate::apports_line(&s.apports);
+                let apports = if apports.is_empty() {
+                    String::new()
+                } else {
+                    format!(r#"<p class="fg-apports">{}</p>"#, esc(&apports))
+                };
                 format!(
-                    r#"<div class="fg-figs">{figures}</div>{partial}<section class="fg-sec"><h3>Allure selon la pente</h3><div class="fg-slopes">{}</div></section><section class="fg-sec"><h3>Alertes et vigilance</h3><ul class="fg-alerts">{alerts}{vigil}</ul></section>"#,
+                    r#"<div class="fg-figs">{figures}</div>{partial}{apports}<section class="fg-sec"><h3>Allure selon la pente</h3><div class="fg-slopes">{}</div></section><section class="fg-sec"><h3>Alertes et vigilance</h3><ul class="fg-alerts">{alerts}{vigil}</ul></section>"#,
                     slope_rows(&s.classes)
                 )
             }
@@ -338,6 +345,7 @@ mod tests {
             unresolved: vec![],
             sac: "4 portions · 1,0 L · 2 couches".into(),
             meteo: None,
+            apports: vec![],
         }
     }
 

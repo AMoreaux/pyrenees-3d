@@ -68,7 +68,7 @@ pub fn couche_meta(v: &VParams, c: &Couche) -> String {
         } else {
             " (saisi)"
         }
-    )
+    ) + if c.coupe_vent { " · coupe-vent" } else { "" }
 }
 
 /// The one-line form of [`couche_meta`] in the Sac's rows:
@@ -85,7 +85,7 @@ pub fn couche_meta_short(v: &VParams, c: &Couche) -> String {
         format_g(c.masse_g),
         format_clo(c.clo_used(v)),
         if c.clo_is_default() { "*" } else { "" }
-    )
+    ) + if c.coupe_vent { " · coupe-vent" } else { "" }
 }
 
 /// HUD: « confort », « froid », « chaud », « couche 25 s ».
@@ -490,7 +490,7 @@ fn vform_markup(v: &VParams, f: &CoucheFormView<'_>) -> String {
         None => "requis".to_string(),
     };
     format!(
-        r#"<form class="sac-form" id="sac-vform" novalidate>{nom}<label class="sac-fl" for="{TYPE_SELECT_ID}"><span>Type</span><select id="{TYPE_SELECT_ID}" class="sac-select">{options}</select></label>{masse}{clo}<div class="sac-fl"><span>Imperméable</span><button type="button" class="sac-switch" role="switch" data-sac="vimp" aria-checked="{imp}" aria-label="Imperméable"><span class="sac-knob"></span></button></div><div class="sac-fl"><span>Portée au départ</span><button type="button" class="sac-switch" role="switch" data-sac="vporte" aria-checked="{porte}" aria-label="Portée au départ"><span class="sac-knob"></span></button></div><div class="sac-form-btns"><button type="submit" class="sac-btn sac-primary" data-sac="vsave">{save}</button><button type="button" class="sac-btn" data-sac="vcancel">Annuler</button></div></form>"#,
+        r#"<form class="sac-form" id="sac-vform" novalidate>{nom}<label class="sac-fl" for="{TYPE_SELECT_ID}"><span>Type</span><select id="{TYPE_SELECT_ID}" class="sac-select">{options}</select></label>{masse}{clo}<div class="sac-fl"><span>Imperméable</span><button type="button" class="sac-switch" role="switch" data-sac="vimp" aria-checked="{imp}" aria-label="Imperméable"><span class="sac-knob"></span></button></div><div class="sac-fl"><span>Coupe-vent</span><button type="button" class="sac-switch" role="switch" data-sac="vvent" aria-checked="{vent}" aria-label="Coupe-vent"><span class="sac-knob"></span></button></div><div class="sac-fl"><span>Portée au départ</span><button type="button" class="sac-switch" role="switch" data-sac="vporte" aria-checked="{porte}" aria-label="Portée au départ"><span class="sac-knob"></span></button></div><div class="sac-form-btns"><button type="submit" class="sac-btn sac-primary" data-sac="vsave">{save}</button><button type="button" class="sac-btn" data-sac="vcancel">Annuler</button></div></form>"#,
         nom = vfield(
             CoucheField::Nom,
             "Nom",
@@ -520,6 +520,7 @@ fn vform_markup(v: &VParams, f: &CoucheFormView<'_>) -> String {
         ),
         imp = f.draft.impermeable,
         porte = f.draft.portee,
+        vent = f.draft.coupe_vent,
         save = if f.editing.is_some() {
             "Enregistrer"
         } else {
@@ -577,7 +578,7 @@ pub fn vetements_column(v: &VParams, c: &ClothingPanel<'_>) -> String {
             continue;
         }
         html.push_str(&format!(
-            r#"<div class="sac-item sac-vrow"><div class="sac-it"><p class="sac-name" title="{n}">{n}</p><p class="sac-meta" title="{long}">{}</p></div><button type="button" class="sac-switch sac-vworn" role="switch" data-sac="vworn" data-i="{i}" aria-checked="{}" aria-label="Portée au départ : {n}" title="Portée au départ"><span class="sac-knob"></span></button><button type="button" class="sac-x sac-vedit" data-sac="vedit" data-i="{i}" aria-label="Modifier {n}" title="Modifier">✎</button><button type="button" class="sac-x" data-sac="vdel" data-i="{i}" aria-label="Supprimer {n}" title="Supprimer">×</button></div>"#,
+            r#"<div class="sac-item sac-vrow"><div class="sac-it"><p class="sac-name" title="{n}">{n}</p><!--cat:v:{i}--><p class="sac-meta" title="{long}">{}</p></div><button type="button" class="sac-switch sac-vworn" role="switch" data-sac="vworn" data-i="{i}" aria-checked="{}" aria-label="Portée au départ : {n}" title="Portée au départ"><span class="sac-knob"></span></button><button type="button" class="sac-x sac-vedit" data-sac="vedit" data-i="{i}" aria-label="Modifier {n}" title="Modifier">✎</button><button type="button" class="sac-x" data-sac="vdel" data-i="{i}" aria-label="Supprimer {n}" title="Supprimer">×</button></div>"#,
             esc(&couche_meta_short(v, couche)),
             couche.portee_au_depart,
             n = esc(&couche.nom),

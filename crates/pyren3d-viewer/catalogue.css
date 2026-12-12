@@ -1,0 +1,441 @@
+/* Catalogue (US-38, maquette « Sac en préparation, tiroir Catalogue ») :
+   the drawer in the right half of the Sac, the compact « Dans le Sac » list
+   on the left, the per-line pills. Neutral (D38-9): plain text, one accent
+   for the app's own actions, no brand colour, logo or image. */
+
+.sac-card:has(.cat-split) {
+  width: 920px;
+}
+
+.cat-split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+/* « Dans le Sac » */
+.cat-left-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.cat-left-t {
+  margin: 0;
+  color: #b7c0cc;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cat-left-h .sac-dim {
+  margin: 0;
+  color: #8592a3;
+  font-size: 10px;
+}
+
+.cat-sec-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cat-sec .cat-k,
+.cat-k {
+  margin: 10px 0 4px;
+  color: #8592a3;
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.cat-add {
+  font-size: 11px;
+}
+
+.mat-head .cat-add {
+  margin-left: auto;
+}
+
+.cat-in {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 11.5px;
+}
+
+.cat-in-n {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cat-in-m {
+  margin: 0;
+  color: #8592a3;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* Pills of the Sac's lines */
+.cat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0;
+}
+
+.cat-in .cat-pills {
+  margin: 0;
+}
+
+.cat-pill {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 7px;
+  font-size: 9px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.cat-pill.is-perso {
+  background: rgba(95, 212, 230, 0.16);
+  color: #5fd4e6;
+}
+
+.cat-pill.is-mod,
+.cat-pill.is-ret {
+  background: rgba(255, 255, 255, 0.08);
+  color: #b7c0cc;
+}
+
+.cat-pill.is-check {
+  background: rgba(240, 180, 76, 0.16);
+  color: #f0b44c;
+}
+
+.cat-maj {
+  color: #b7c0cc;
+  font-size: 10px;
+}
+
+.cat-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #ff7a3d;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cat-link:hover {
+  text-decoration: underline;
+}
+
+/* The drawer */
+.cat-drawer {
+  padding: 12px 16px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.cat-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.cat-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cat-sub {
+  flex: 1;
+  margin: 0;
+  color: #8592a3;
+  font-size: 10px;
+}
+
+.cat-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 28px;
+  border: 1px solid #ff7a3d;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cat-loupe {
+  position: absolute;
+  left: 11px;
+  top: 9px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid #b7c0cc;
+  border-radius: 50%;
+}
+
+.cat-loupe::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  width: 5px;
+  height: 1.5px;
+  background: #b7c0cc;
+  transform: rotate(45deg);
+  transform-origin: left center;
+}
+
+#cat-q {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #f3f5f7;
+  font: 13px Inter, "Segoe UI", sans-serif;
+}
+
+#cat-q::placeholder {
+  color: #8592a3;
+}
+
+.cat-count {
+  color: #8592a3;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.cat-clear {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #b7c0cc;
+  font: 600 12px/20px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.cat-clear:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.cat-chips,
+.cat-brands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.cat-chip {
+  height: 22px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #b7c0cc;
+  font: 11px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.cat-chip[aria-checked="true"] {
+  border-color: #ff7a3d;
+  background: rgba(255, 122, 61, 0.22);
+  color: #f3f5f7;
+}
+
+.cat-brands .cat-k {
+  margin: 0 2px 0 0;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 10px;
+}
+
+/* Brand chips: one neutral style for every brand (D38-5, D38-9). */
+.cat-brand {
+  height: 18px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 9px;
+  background: none;
+  color: #b7c0cc;
+  font: 10px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.cat-brand[aria-pressed="true"] {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.12);
+  color: #f3f5f7;
+}
+
+.cat-more {
+  border-style: dashed;
+}
+
+.cat-list {
+  max-height: 260px;
+  margin: 10px 0 0;
+  padding: 0;
+  overflow: auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  list-style: none;
+}
+
+.cat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+  border-radius: 6px;
+}
+
+.cat-row.is-sel {
+  border-color: rgba(255, 122, 61, 0.8);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cat-rt {
+  flex: 1;
+  min-width: 0;
+}
+
+.cat-name {
+  margin: 0;
+  font-size: 12px;
+}
+
+.cat-meta {
+  margin: 1px 0 0;
+  color: #8592a3;
+  font-size: 9.5px;
+}
+
+.cat-plus {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ff7a3d;
+  font: 15px/22px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.cat-plus[disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cat-ctr {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  border: 1px solid #ff7a3d;
+  border-radius: 6px;
+  background: rgba(255, 122, 61, 0.12);
+}
+
+.cat-ctr button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #f3f5f7;
+  font: 13px/22px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.cat-ctr button[disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cat-n {
+  min-width: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.cat-perso-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.cat-perso {
+  height: 24px;
+  padding: 0 12px;
+  border: 1px dashed rgba(183, 192, 204, 0.6);
+  border-radius: 6px;
+  background: none;
+  color: #f3f5f7;
+  font: 11px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.cat-perso:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cat-keys {
+  color: #8592a3;
+  font-size: 10px;
+}
+
+.cat-empty {
+  margin: 12px 0 0;
+  color: #b7c0cc;
+  font-size: 12px;
+}
+
+.cat-undo {
+  margin: 8px 0 0;
+  color: #b7c0cc;
+  font-size: 11px;
+}
+
+.cat-foot {
+  margin: 10px 0 0;
+  color: #8592a3;
+  font-size: 9.5px;
+}
+
+.fg-apports {
+  margin: 6px 0 0;
+  color: #b7c0cc;
+  font-size: 11px;
+}

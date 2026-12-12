@@ -209,6 +209,8 @@ fn flasks(n: u32) -> Contenant {
         quantite: n,
         masse_vide_g: Some(30.0),
         plein_au_depart: true,
+        filtre: false,
+        copie: Default::default(),
     }
 }
 
@@ -220,6 +222,7 @@ fn full_sac() -> Sac {
             kind: CarbKind::GlucoseFructose,
             masse_g_par_portion: 32.0,
             quantite: 6,
+            copie: Default::default(),
         }],
         contenants: vec![flasks(2)],
         vetements: vec![
@@ -230,6 +233,8 @@ fn full_sac() -> Sac {
                 impermeable: false,
                 clo: None,
                 portee_au_depart: true,
+                coupe_vent: false,
+                copie: Default::default(),
             },
             Couche {
                 nom: "Veste".into(),
@@ -238,6 +243,8 @@ fn full_sac() -> Sac {
                 impermeable: true,
                 clo: None,
                 portee_au_depart: false,
+                coupe_vent: false,
+                copie: Default::default(),
             },
         ],
         ..Sac::default()

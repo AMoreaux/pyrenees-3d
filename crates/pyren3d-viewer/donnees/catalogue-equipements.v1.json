@@ -1,0 +1,479 @@
+{
+  "$schema": "./catalogue-equipements.v1.schema.json",
+  "version_schema": 1,
+  "revision": "2026-12-12",
+  "avertissement": "Marques citées à titre descriptif · ni prix, ni lien, ni classement · valeurs relevées sur les fiches fabricant",
+  "articles": [
+    {
+      "id": "maurten-gel-100",
+      "categorie": "alimentation",
+      "marque": "Maurten",
+      "produit": "Gel 100",
+      "variante": "sachet 40 g",
+      "masse_g": 40,
+      "alias": ["gel"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.maurten.com/products/gel-100-box", "consulte_le": "2026-12-12" },
+      "notes": "Sachet de 40 g, 25 g de glucides (eau, glucose, fructose) ; ≈ 100 kcal.",
+      "x_energie_kcal": 100,
+      "alimentation": {
+        "forme": "gel",
+        "glucides_g": 25,
+        "type_glucides": "glucose_fructose",
+        "cafeine_mg": 0
+      }
+    },
+    {
+      "id": "maurten-gel-160",
+      "categorie": "alimentation",
+      "marque": "Maurten",
+      "produit": "Gel 160",
+      "variante": "sachet 65 g",
+      "masse_g": 65,
+      "alias": ["gel"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.maurten.com/products/us/gel-160-us-ca", "consulte_le": "2026-12-12" },
+      "notes": "Sachet de 65 g, 40 g de glucides en ratio fructose/glucose 0,8:1 ; ≈ 160 kcal.",
+      "x_energie_kcal": 160,
+      "alimentation": {
+        "forme": "gel",
+        "glucides_g": 40,
+        "type_glucides": "glucose_fructose",
+        "ratio_glucose_fructose": { "glucose": 1, "fructose": 0.8 },
+        "cafeine_mg": 0
+      }
+    },
+    {
+      "id": "maurten-drink-mix-160",
+      "categorie": "alimentation",
+      "marque": "Maurten",
+      "produit": "Drink Mix 160",
+      "variante": "sachet 42 g (500 ml)",
+      "masse_g": 42,
+      "alias": ["boisson"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.maurten.com/products/drink-mix-160", "consulte_le": "2026-12-12" },
+      "notes": "Sachet de 42 g, 40 g de glucides une fois dissous dans 500 ml d'eau ; maltodextrine et fructose.",
+      "x_energie_kcal": 160,
+      "alimentation": {
+        "forme": "boisson",
+        "glucides_g": 40,
+        "type_glucides": "glucose_fructose",
+        "dilution_ml": 500,
+        "cafeine_mg": 0
+      }
+    },
+    {
+      "id": "sis-go-isotonic-energy-gel-60ml",
+      "categorie": "alimentation",
+      "marque": "SiS",
+      "produit": "GO Isotonic Energy Gel",
+      "variante": "60 ml",
+      "masse_g": 60,
+      "alias": ["gel"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.scienceinsport.com/it/sis-go-isotonic-gel-60ml-6-pack-arancia", "consulte_le": "2026-12-12" },
+      "notes": "Masse dérivée : 86 kcal ÷ 144 kcal/100 g ≈ 60 g (portion fabricant 60 ml) ; maltodextrine → glucose seul. Deux pages fabricant consultées (page produit Italie et page gamme UE).",
+      "x_energie_kcal": 86,
+      "alimentation": {
+        "forme": "gel",
+        "glucides_g": 22,
+        "type_glucides": "glucose_seul",
+        "cafeine_mg": 0
+      }
+    },
+    {
+      "id": "overstims-gel-antioxydant",
+      "categorie": "alimentation",
+      "marque": "Overstim.s",
+      "produit": "Gel Antioxydant",
+      "variante": "gel 34 g",
+      "masse_g": 34,
+      "alias": ["gel"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.overstims.com/produits-sans-gluten/gel-antioxydant-36-gels", "consulte_le": "2026-12-12" },
+      "notes": "Par gel de 34 g : 102 kcal, 26 g de glucides, 68 mg de sodium ; deux sources de glucides (glucose et fructose).",
+      "x_energie_kcal": 102,
+      "alimentation": {
+        "forme": "gel",
+        "glucides_g": 26,
+        "type_glucides": "glucose_fructose",
+        "sodium_mg": 68
+      }
+    },
+    {
+      "id": "baouw-puree-energetique-mangue-passion-gingembre",
+      "categorie": "alimentation",
+      "marque": "Baouw",
+      "produit": "Purée énergétique bio",
+      "variante": "Mangue, Passion, Gingembre 90 g",
+      "masse_g": 90,
+      "alias": ["compote", "puree"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.baouw-organic-nutrition.com/en_GB/shop/energy-puree-bio-mango-passion-ginger-1221", "consulte_le": "2026-12-12" },
+      "notes": "Par gourde de 90 g : 112 kcal, 19 g de glucides, 11 mg de sodium ; sucres de fruits, type non déclaré → non_precise.",
+      "x_energie_kcal": 112,
+      "alimentation": {
+        "forme": "puree",
+        "glucides_g": 19,
+        "type_glucides": "non_precise",
+        "sodium_mg": 11
+      }
+    },
+    {
+      "id": "clif-bar-chocolate-chip",
+      "categorie": "alimentation",
+      "marque": "Clif",
+      "produit": "Clif Bar",
+      "variante": "Chocolate Chip 68 g",
+      "masse_g": 68,
+      "alias": ["barre"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.eu.clifbar.com/en/products/clif-bar-chocolate-chip/", "consulte_le": "2026-12-12" },
+      "notes": "Par barre de 68 g : 1 085 kJ / 258 kcal, 38 g de glucides, sel 0,31 g (UE) ; type de glucides non précisé.",
+      "x_energie_kcal": 258,
+      "alimentation": {
+        "forme": "barre",
+        "glucides_g": 38,
+        "type_glucides": "non_precise"
+      }
+    },
+    {
+      "id": "salomon-soft-flask-250-28",
+      "categorie": "hydratation",
+      "marque": "Salomon",
+      "produit": "Soft Flask",
+      "variante": "250 ml (bouchon 28 mm)",
+      "masse_g": 24,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.salomon.com/en-gb/product/soft-flask-250ml-8oz-28-lc12437", "consulte_le": "2026-12-12" },
+      "notes": "Masse à vide par unité : 24 g.",
+      "hydratation": {
+        "type": "flasque",
+        "volume_ml": 250
+      }
+    },
+    {
+      "id": "salomon-soft-flask-500-42",
+      "categorie": "hydratation",
+      "marque": "Salomon",
+      "produit": "Soft Flask",
+      "variante": "500 ml (bouchon 42 mm)",
+      "masse_g": 33,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.salomon.com/en-gb/product/soft-flask-500ml-17oz-42-lc10473", "consulte_le": "2026-12-12" },
+      "notes": "Masse à vide par unité : 33 g.",
+      "hydratation": {
+        "type": "flasque",
+        "volume_ml": 500
+      }
+    },
+    {
+      "id": "hydrapak-softflask-speed-500",
+      "categorie": "hydratation",
+      "marque": "HydraPak",
+      "produit": "SoftFlask Speed",
+      "variante": "500 ml",
+      "masse_g": 46,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.hydrapak.com/products/softflask%e2%84%a2-speed-500ml", "consulte_le": "2026-12-12" },
+      "notes": "Capacité 500 ml ; masse à vide 46 g.",
+      "hydratation": {
+        "type": "flasque",
+        "volume_ml": 500
+      }
+    },
+    {
+      "id": "hydrapak-contour-2l",
+      "categorie": "hydratation",
+      "marque": "HydraPak",
+      "produit": "Contour Reservoir",
+      "variante": "2 L",
+      "masse_g": 142,
+      "alias": ["poche", "reservoir"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.hydrapak.com/products/contour%e2%84%a2-2l-reservoir", "consulte_le": "2026-12-12" },
+      "notes": "Capacité 2 L ; masse à vide 142 g (remplace le Shape-Shift 2 L, fiche introuvable sur hydrapak.com).",
+      "hydratation": {
+        "type": "poche",
+        "volume_ml": 2000
+      }
+    },
+    {
+      "id": "katadyn-befree-0-6l",
+      "categorie": "hydratation",
+      "marque": "Katadyn",
+      "produit": "BeFree",
+      "variante": "0,6 L",
+      "masse_g": 59,
+      "alias": ["filtre", "filtrante"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://katadyn.com/cdn/shop/files/8019946_BeFree_0.6L_en.pdf?v=3780423639832013492", "consulte_le": "2026-12-12" },
+      "notes": "Filtre à fibres creuses 0,1 micron, débit jusqu'à 2 l/min, capacité 1 000 L ; masse ≈ 59 g. Ne traite ni les virus ni les produits chimiques (non listés dans « Effect »).",
+      "x_filtre": { "pores_micron": 0.1, "debit_l_min": 2, "capacite_l": 1000 },
+      "hydratation": {
+        "type": "flasque_filtrante",
+        "volume_ml": 600,
+        "filtration": {
+          "retient": ["bactéries", "kystes (protozoaires)", "sédiments"],
+          "ne_traite_pas": ["virus", "produits chimiques"]
+        }
+      }
+    },
+    {
+      "id": "katadyn-befree-1-0l",
+      "categorie": "hydratation",
+      "marque": "Katadyn",
+      "produit": "BeFree",
+      "variante": "1,0 L",
+      "masse_g": 63,
+      "alias": ["filtre", "filtrante"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://katadyn.com/cdn/shop/files/8018007_BeFree_1.0L_en_ccfcf898-ee84-4e0c-9cd3-b86d7e596cc0.pdf", "consulte_le": "2026-12-12" },
+      "notes": "Filtre à fibres creuses 0,1 micron, débit jusqu'à 2 l/min, capacité 1 000 L ; masse ≈ 63 g.",
+      "x_filtre": { "pores_micron": 0.1, "debit_l_min": 2, "capacite_l": 1000 },
+      "hydratation": {
+        "type": "flasque_filtrante",
+        "volume_ml": 1000,
+        "filtration": {
+          "retient": ["bactéries", "kystes (protozoaires)", "sédiments"],
+          "ne_traite_pas": ["virus", "produits chimiques"]
+        }
+      }
+    },
+    {
+      "id": "patagonia-houdini-homme",
+      "categorie": "vetement",
+      "marque": "Patagonia",
+      "produit": "Houdini Jacket",
+      "variante": "homme",
+      "masse_g": 105,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.patagonia.com/product/mens-houdini-windbreaker-jacket/24142.html", "consulte_le": "2026-12-12" },
+      "notes": "Masse 105 g ; nylon ripstop déperlant (DWR), pas imperméable ; windbreaker.",
+      "vetement": {
+        "couche": "externe",
+        "zone": "haut",
+        "type_iso9920": "veste",
+        "clo": null,
+        "impermeable": false,
+        "coupe_vent": true
+      }
+    },
+    {
+      "id": "patagonia-nano-puff-jacket-homme",
+      "categorie": "vetement",
+      "marque": "Patagonia",
+      "produit": "Nano Puff Jacket",
+      "variante": "homme",
+      "masse_g": 369,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.patagonia.com/product/mens-nano-puff-insulated-jacket/84213.html", "consulte_le": "2026-12-12" },
+      "notes": "Masse 369 g ; isolation PrimaLoft Gold Insulation Eco, enveloppe déperlante (DWR).",
+      "vetement": {
+        "couche": "isolante",
+        "zone": "haut",
+        "type_iso9920": "veste_isolante",
+        "clo": null,
+        "impermeable": false,
+        "coupe_vent": false
+      }
+    },
+    {
+      "id": "patagonia-r1-air-crew-homme",
+      "categorie": "vetement",
+      "marque": "Patagonia",
+      "produit": "R1 Air Fleece Crewneck",
+      "variante": "homme",
+      "masse_g": 278,
+      "alias": ["polaire", "r1 air crew"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.patagonia.com/product/mens-r1-air-fleece-midlayer-crewneck/40236.html", "consulte_le": "2026-12-12" },
+      "notes": "Masse 278 g ; polaire technique (fleece).",
+      "vetement": {
+        "couche": "intermediaire",
+        "zone": "haut",
+        "type_iso9920": "polaire",
+        "clo": null,
+        "impermeable": false,
+        "coupe_vent": false
+      }
+    },
+    {
+      "id": "arcteryx-beta-sl-jacket-homme",
+      "categorie": "vetement",
+      "marque": "Arc'teryx",
+      "produit": "Beta SL Jacket",
+      "variante": "homme",
+      "masse_g": 340,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://arcteryx.com/us/en/shop/mens/beta-sl-jacket-0553", "consulte_le": "2026-12-12" },
+      "notes": "Masse 340 g ; GORE-TEX ePE : imperméable, coupe-vent, respirant.",
+      "vetement": {
+        "couche": "externe",
+        "zone": "haut",
+        "type_iso9920": "veste",
+        "clo": null,
+        "impermeable": true,
+        "coupe_vent": true
+      }
+    },
+    {
+      "id": "arcteryx-atom-hoody-homme",
+      "categorie": "vetement",
+      "marque": "Arc'teryx",
+      "produit": "Atom Hoody",
+      "variante": "homme",
+      "masse_g": 355,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://arcteryx.com/us/en/shop/mens/atom-hoody-9556", "consulte_le": "2026-12-12" },
+      "notes": "Masse 355 g ; isolation Coreloft ; « wind resistant » seulement, pas de coupe-vent déclaré.",
+      "vetement": {
+        "couche": "isolante",
+        "zone": "haut",
+        "type_iso9920": "veste_isolante",
+        "clo": null,
+        "impermeable": false,
+        "coupe_vent": false
+      }
+    },
+    {
+      "id": "icebreaker-merino-200-oasis-ls-crew-homme-m",
+      "categorie": "vetement",
+      "marque": "Icebreaker",
+      "produit": "Merino 200 Oasis Long Sleeve Crew",
+      "variante": "homme, taille M",
+      "masse_g": 217,
+      "alias": ["merinos", "sous-couche"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://ap.icebreaker.com/en-nz/products/men-merino-200-oasis-long-sleeve-crew-thermal-top-ib104365401", "consulte_le": "2026-12-12" },
+      "notes": "Masse en taille M : 217 g ; 100 % mérinos, sous-couche (base layers).",
+      "vetement": {
+        "couche": "base",
+        "zone": "haut",
+        "type_iso9920": "maillot_long",
+        "clo": null,
+        "impermeable": false,
+        "coupe_vent": false
+      }
+    },
+    {
+      "id": "petzl-leopard-flexlock",
+      "categorie": "alpinisme",
+      "marque": "Petzl",
+      "produit": "Leopard",
+      "variante": "FLEXLOCK, avec ANTISNOW",
+      "masse_g": 445,
+      "alias": ["fl", "crampons alu"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.petzl.com/us/en/sport/products/ski-mountaineering-crampons/leopard/LEOPARD_SPO_a2mTx000004fB21IAE.html", "consulte_le": "2026-12-12" },
+      "notes": "Masse 445 g (390 g sans ANTISNOW) ; crampons entièrement en aluminium, 10 points. Usages : hypothèse designer D38-12 (aluminium → névé et glacier) ; Petzl le décrit pour le ski de randonnée et les approches neige.",
+      "alpinisme": {
+        "type": "crampons",
+        "usages": ["neve", "glacier"],
+        "materiau": "aluminium",
+        "fixation": "FLEXLOCK"
+      }
+    },
+    {
+      "id": "petzl-irvis-leverlock-fil",
+      "categorie": "alpinisme",
+      "marque": "Petzl",
+      "produit": "Irvis",
+      "variante": "LEVERLOCK UNIVERSEL (FIL)",
+      "masse_g": 740,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.petzl.com/int/en/sport/products/mountaineering-crampons/irvis/IRVIS_SPO_a2m68000000XZcuAAG.html", "consulte_le": "2026-12-12" },
+      "notes": "Masse 740 g (avec FIL), 770 g (avec FIL FLEX) ; 790 g max avec ANTISNOW. Usages : hypothèse designer (acier, crampon d'alpinisme Petzl), à vérifier sur la notice. Remplace l'Irvis Hybrid, fiche non trouvée sur petzl.com.",
+      "alpinisme": {
+        "type": "crampons",
+        "usages": ["neve", "glacier", "pente_raide"],
+        "materiau": "acier",
+        "fixation": "LEVERLOCK UNIVERSEL"
+      }
+    },
+    {
+      "id": "petzl-vasak-leverlock-fil",
+      "categorie": "alpinisme",
+      "marque": "Petzl",
+      "produit": "Vasak",
+      "variante": "LEVERLOCK UNIVERSEL (FIL)",
+      "masse_g": 845,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.petzl.com/int/en/sport/products/mountaineering-crampons/vasak/VASAK_SPO_a2m68000000XZcVAAW.html", "consulte_le": "2026-12-12" },
+      "notes": "Masse 845 g (avec FIL), 875 g (avec FIL FLEX) ; crampons en acier ; 895 g max avec ANTISNOW. Usages : hypothèse designer (acier), à vérifier sur la notice.",
+      "alpinisme": {
+        "type": "crampons",
+        "usages": ["neve", "glacier", "pente_raide"],
+        "materiau": "acier",
+        "fixation": "LEVERLOCK UNIVERSEL"
+      }
+    },
+    {
+      "id": "petzl-ride-45",
+      "categorie": "alpinisme",
+      "marque": "Petzl",
+      "produit": "Ride",
+      "variante": "45 cm",
+      "masse_g": 235,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.petzl.com/us/en/sport/products/ski-mountaineering-axes/ride/RIDE_SPO_a2mTx000004nVefIAE.html", "consulte_le": "2026-12-12" },
+      "notes": "Table de référence : longueur 45 cm, masse 235 g (le texte marketing annonce 240 g ; la table de référence fait foi). Usages : hypothèse designer (piolet de ski-alpinisme).",
+      "alpinisme": {
+        "type": "piolet",
+        "usages": ["neve", "glacier"],
+        "longueur_cm": 45
+      }
+    },
+    {
+      "id": "petzl-gully-45-panne",
+      "categorie": "alpinisme",
+      "marque": "Petzl",
+      "produit": "Gully",
+      "variante": "45 cm, panne (adze)",
+      "masse_g": 275,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.petzl.com/int/en/sport/products/ski-mountaineering-axes/gully/GULLY_SPO_a2mTx000004nVhtIAE.html", "consulte_le": "2026-12-12" },
+      "notes": "Référence U014AB00 : longueur 45 cm, version panne, masse 275 g (version marteau 285 g). Usages : hypothèse designer (piolet d'alpinisme technique).",
+      "alpinisme": {
+        "type": "piolet",
+        "usages": ["neve", "glacier", "pente_raide"],
+        "longueur_cm": 45
+      }
+    },
+    {
+      "id": "petzl-summit-evo-52",
+      "categorie": "alpinisme",
+      "marque": "Petzl",
+      "produit": "Summit Evo",
+      "variante": "52 cm",
+      "masse_g": 400,
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://www.petzl.com/us/en/sport/products/mountaineering-axes/summit-evo/SUMMIT-EVO_SPO_a2mw0000000KhkIAAS.html", "consulte_le": "2026-12-12" },
+      "notes": "Référence U14B 052 : longueur 52 cm, masse 400 g (59 cm : 420 g ; 66 cm : 450 g). Usages : hypothèse designer (piolet d'alpinisme).",
+      "alpinisme": {
+        "type": "piolet",
+        "usages": ["neve", "glacier", "pente_raide"],
+        "longueur_cm": 52
+      }
+    },
+    {
+      "id": "black-diamond-distance-carbon-z-120",
+      "categorie": "alpinisme",
+      "marque": "Black Diamond",
+      "produit": "Distance Carbon Z",
+      "variante": "120 cm (paire)",
+      "masse_g": 280,
+      "alias": ["batons", "bd"],
+      "verification": { "statut": "verifie", "le": "2026-12-12" },
+      "source": { "type": "fiche_fabricant", "url": "https://blackdiamondequipment.com/products/distance-carbon-z-poles", "consulte_le": "2026-12-12" },
+      "notes": "Masse par paire : 256 à 296 g selon 105–130 cm (pas de 5 cm) → 120 cm = 280 g. Usages : hypothèse designer ; effet des bâtons = masse seulement (34.1 A).",
+      "alpinisme": {
+        "type": "batons",
+        "usages": ["neve"],
+        "materiau": "carbone",
+        "longueur_cm": 120
+      }
+    }
+  ]
+}

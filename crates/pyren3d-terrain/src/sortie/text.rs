@@ -271,8 +271,18 @@ pub fn event_label(k: &EventKind) -> Option<String> {
             comma(*l, 2),
             if *auto { " (auto)" } else { "" }
         ),
-        EventKind::Refill { stand_s, auto, .. } => format!(
-            "Remplissage · {}\u{202f}s{}",
+        EventKind::Refill {
+            stand_s,
+            auto,
+            filtered,
+            ..
+        } => format!(
+            "{} · {}\u{202f}s{}",
+            if *filtered {
+                "Remplissage filtré"
+            } else {
+                "Remplissage"
+            },
             comma(*stand_s, 0),
             if *auto { " (auto)" } else { "" }
         ),

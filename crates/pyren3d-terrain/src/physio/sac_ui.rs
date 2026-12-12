@@ -94,6 +94,17 @@ pub fn article_meta(glucides_g: f64, kind: CarbKind, masse_g: f64) -> String {
     )
 }
 
+/// US-38: « Valeurs du catalogue : 25 g · glucose + fructose · 40 g »
+/// (a copy; typed values say « Glucides saisis »).
+pub fn article_meta_catalogue(glucides_g: f64, kind: CarbKind, masse_g: f64) -> String {
+    format!(
+        "Valeurs du catalogue\u{a0}: {} · {} · {}",
+        format_grams(glucides_g),
+        kind.label(),
+        format_grams(masse_g)
+    )
+}
+
 /// The « Apport prévu » block.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Planned {
@@ -657,9 +668,13 @@ fn food_column(v: &PanelView<'_>) -> String {
             continue;
         }
         html.push_str(&format!(
-            r#"<div class="sac-item"><div class="sac-it"><p class="sac-name">{}</p><p class="sac-meta">{}</p></div><button type="button" class="sac-btn sac-small" data-sac="edit" data-i="{i}" aria-label="Modifier {n}">Modifier</button><button type="button" class="sac-x" data-sac="del" data-i="{i}" aria-label="Supprimer {n}" title="Supprimer">×</button></div>"#,
+            r#"<div class="sac-item"><div class="sac-it"><p class="sac-name">{}</p><!--cat:a:{i}--><p class="sac-meta">{}</p></div><button type="button" class="sac-btn sac-small" data-sac="edit" data-i="{i}" aria-label="Modifier {n}">Modifier</button><button type="button" class="sac-x" data-sac="del" data-i="{i}" aria-label="Supprimer {n}" title="Supprimer">×</button></div>"#,
             esc(&article_title(a)),
-            article_meta(a.glucides_g_par_portion, a.kind, a.masse_g_par_portion),
+            if a.copie.is_catalogue() {
+                article_meta_catalogue(a.glucides_g_par_portion, a.kind, a.masse_g_par_portion)
+            } else {
+                article_meta(a.glucides_g_par_portion, a.kind, a.masse_g_par_portion)
+            },
             n = esc(&a.nom),
         ));
     }
@@ -673,7 +688,7 @@ fn food_column(v: &PanelView<'_>) -> String {
         ),
         None => {}
     }
-    html.push_str(r#"<p class="sac-note">Valeurs lues sur l’emballage par l’utilisateur</p>"#);
+    html.push_str(r#"<p class="sac-note">Valeurs copiées du catalogue (US-38) ou lues sur l’emballage par l’utilisateur</p>"#);
     html
 }
 
@@ -797,6 +812,7 @@ mod tests {
             kind: CarbKind::GlucoseFructose,
             masse_g_par_portion: 32.0,
             quantite: 4,
+            copie: Default::default(),
         }
     }
 
@@ -810,6 +826,7 @@ mod tests {
                     kind: CarbKind::Glucose,
                     masse_g_par_portion: 55.0,
                     quantite: 2,
+                    copie: Default::default(),
                 },
             ],
             ..Sac::default()
@@ -1038,7 +1055,7 @@ mod tests {
             "Gel · ×\u{a0}4",
             "Barre &lt;maison&gt;",
             "+ Ajouter un article",
-            "Valeurs lues sur l’emballage par l’utilisateur",
+            "lues sur l’emballage par l’utilisateur",
             "Masse du sac",
             "238\u{202f}g",
             "≈\u{a0}45\u{202f}g/h sur 4\u{202f}h",

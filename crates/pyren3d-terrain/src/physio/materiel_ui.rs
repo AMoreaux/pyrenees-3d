@@ -22,8 +22,12 @@ fn row(item: Item, sac: &MaterielSac, run: Option<&GearRun>, paused: bool) -> St
     let r = sac.get(item);
     let place = run.map_or("au sac", |g| g.place(item));
     let meta = if r.emporte {
+        let usages = r
+            .usages
+            .map(|u| format!(" · {}", u.text()))
+            .unwrap_or_default();
         format!(
-            "{}\u{202f}kg · {}",
+            "{}\u{202f}kg · {}{usages}",
             comma(r.masse_kg, 2),
             if run.is_some() { place } else { "emporté" }
         )
@@ -69,10 +73,12 @@ fn row(item: Item, sac: &MaterielSac, run: Option<&GearRun>, paused: bool) -> St
         )
     };
     format!(
-        r#"<div class="sac-item mat-row{on}" data-item="{k}"><div class="sac-it"><p class="sac-name">{t}</p><p class="sac-meta" id="sac-mat-{k}-meta">{meta}</p></div>{mass}{gesture}<button type="button" class="sac-switch" role="switch" data-sac="mat-toggle" data-v="{k}" aria-checked="{c}" aria-label="Emporté : {t}" title="Emporté"{lock}><span class="sac-knob"></span></button></div>"#,
+        r#"<div class="sac-item mat-row{on}" data-item="{k}"><div class="sac-it"><p class="sac-name">{name}</p><!--cat:m:{k}--><p class="sac-meta" id="sac-mat-{k}-meta">{meta}</p></div>{mass}{gesture}<button type="button" class="sac-switch" role="switch" data-sac="mat-toggle" data-v="{k}" aria-checked="{c}" aria-label="Emporté : {t}" title="Emporté"{lock}><span class="sac-knob"></span></button></div>"#,
         on = if r.emporte { " is-on" } else { "" },
         k = item.key(),
         t = esc(item.title()),
+        // US-38: the product of a catalogue copy.
+        name = esc(&crate::catalogue::ui::item_title(item, sac)),
         gesture = gesture.unwrap_or_default(),
         c = r.emporte,
         // The run's gear is a snapshot: the switch waits for the next run.

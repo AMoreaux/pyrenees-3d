@@ -41,6 +41,8 @@ fn flasks(full: bool) -> Contenant {
         quantite: 2,
         masse_vide_g: Some(30.0),
         plein_au_depart: full,
+        filtre: false,
+        copie: Default::default(),
     }
 }
 

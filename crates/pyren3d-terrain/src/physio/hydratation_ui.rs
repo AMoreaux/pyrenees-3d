@@ -137,6 +137,9 @@ pub fn contenant_meta(c: &Contenant) -> String {
     if let Some(m) = c.masse_vide_g {
         parts.push(format!("{m:.0}\u{202f}g à vide"));
     }
+    if c.filtre {
+        parts.push("filtre".to_string());
+    }
     parts.join(" · ")
 }
 
@@ -208,6 +211,16 @@ pub fn near_text(potable: bool) -> String {
     }
 }
 
+/// US-38: a source without a potability tag, a filter in the Sac:
+/// « Point d'eau (potabilité non garantie) · Remplir et filtrer : O ».
+pub fn near_text_with(potable: bool, filter: bool) -> String {
+    if !potable && filter {
+        format!("Point d’eau ({NON_GARANTIE}) · Remplir et filtrer\u{a0}: O")
+    } else {
+        near_text(potable)
+    }
+}
+
 pub const EMPTY_TEXT: &str = "Flasques vides · Sac\u{a0}: O";
 
 /// « Remplissage · 40 s ».
@@ -241,6 +254,8 @@ pub struct WaterState {
     /// Within 15 m of a water point: potable?
     pub near: Option<bool>,
     pub empty: bool,
+    /// US-38: a filter is in the Sac (« Remplir et filtrer »).
+    pub filter: bool,
 }
 
 /// Priorities: low reserves (US-28, never replaced) > refill under way >
@@ -254,7 +269,7 @@ pub fn water_pill(s: &WaterState, shown: Option<&str>) -> WaterPill {
     } else if let Some((d, cap)) = s.dehydrated {
         Some(dehydration_text(d, cap))
     } else if let Some(p) = s.near {
-        Some(near_text(p))
+        Some(near_text_with(p, s.filter))
     } else if s.empty {
         Some(EMPTY_TEXT.to_string())
     } else {
@@ -421,7 +436,7 @@ fn wform_markup(f: &ContenantFormView<'_>) -> String {
             .map_or("", |(_, e)| *e)
     };
     format!(
-        r#"<form class="sac-form" id="sac-wform" novalidate>{nom}{cap}{qte}{vide}<div class="sac-fl"><span>Plein au départ</span><button type="button" class="sac-switch" role="switch" data-sac="wplein" aria-checked="{plein}" aria-label="Plein au départ"><span class="sac-knob"></span></button></div><div class="sac-form-btns"><button type="submit" class="sac-btn sac-primary" data-sac="wsave">{save}</button><button type="button" class="sac-btn" data-sac="wcancel">Annuler</button></div></form>"#,
+        r#"<form class="sac-form" id="sac-wform" novalidate>{nom}{cap}{qte}{vide}<div class="sac-fl"><span>Plein au départ</span><button type="button" class="sac-switch" role="switch" data-sac="wplein" aria-checked="{plein}" aria-label="Plein au départ"><span class="sac-knob"></span></button></div><div class="sac-fl"><span>Filtre (flasque filtrante, filtre)</span><button type="button" class="sac-switch" role="switch" data-sac="wfiltre" aria-checked="{filtre}" aria-label="Filtre"><span class="sac-knob"></span></button></div><div class="sac-form-btns"><button type="submit" class="sac-btn sac-primary" data-sac="wsave">{save}</button><button type="button" class="sac-btn" data-sac="wcancel">Annuler</button></div></form>"#,
         nom = wfield(
             ContenantField::Nom,
             "Nom (flasque, bidon, poche à eau…)",
@@ -455,6 +470,7 @@ fn wform_markup(f: &ContenantFormView<'_>) -> String {
             "decimal"
         ),
         plein = f.draft.plein,
+        filtre = f.draft.filtre,
         save = if f.editing.is_some() {
             "Enregistrer"
         } else {
@@ -500,7 +516,12 @@ pub fn eau_column(w: &WaterPanel<'_>) -> String {
                 ""
             };
             let potable = run.near.is_none_or(|n| n.potable);
-            let refill_label = if run.can_refill && !potable {
+            // US-38 (38.1 A): a filter in the Sac fills a source without a
+            // potability tag « filtrée »; the source keeps its label.
+            let filter = run.stock.iter().any(|s| s.filtre);
+            let refill_label = if run.can_refill && !potable && filter {
+                "Remplir et filtrer"
+            } else if run.can_refill && !potable {
                 "Remplir ?"
             } else {
                 "Remplir"
@@ -514,6 +535,8 @@ pub fn eau_column(w: &WaterPanel<'_>) -> String {
                 "Approchez-vous à 15 m d’un point d’eau"
             } else if run.units_to_fill == 0 {
                 "Contenants déjà pleins"
+            } else if !potable && filter {
+                "Source : potabilité non garantie · filtre dans le Sac (20 s par contenant)"
             } else if !potable {
                 "Source : potabilité non garantie (à traiter ou filtrer dans la réalité)"
             } else {
@@ -529,7 +552,12 @@ pub fn eau_column(w: &WaterPanel<'_>) -> String {
             ));
             if run.can_refill && !potable {
                 html.push_str(&format!(
-                    r#"<p class="sac-note sac-warn">Source : {NON_GARANTIE}.</p>"#
+                    r#"<p class="sac-note sac-warn">Source : {NON_GARANTIE}.{}</p>"#,
+                    if filter {
+                        " Eau « filtrée » : la filtration ne garantit pas la potabilité (virus, produits chimiques)."
+                    } else {
+                        ""
+                    }
                 ));
             }
         }
@@ -555,7 +583,7 @@ pub fn eau_column(w: &WaterPanel<'_>) -> String {
         }
         let frac = if c.plein_au_depart { 1.0 } else { 0.0 };
         html.push_str(&format!(
-            r#"<div class="sac-item"><div class="sac-it"><p class="sac-name">{}</p><p class="sac-meta">{}</p>{}</div><button type="button" class="sac-btn sac-small" data-sac="wedit" data-i="{i}" aria-label="Modifier {n}">Modifier</button><button type="button" class="sac-x" data-sac="wdel" data-i="{i}" aria-label="Supprimer {n}" title="Supprimer">×</button></div>"#,
+            r#"<div class="sac-item"><div class="sac-it"><p class="sac-name">{}</p><!--cat:w:{i}--><p class="sac-meta">{}</p>{}</div><button type="button" class="sac-btn sac-small" data-sac="wedit" data-i="{i}" aria-label="Modifier {n}">Modifier</button><button type="button" class="sac-x" data-sac="wdel" data-i="{i}" aria-label="Supprimer {n}" title="Supprimer">×</button></div>"#,
             esc(&contenant_title(c)),
             esc(&contenant_meta(c)),
             fill_bar(frac),
@@ -690,6 +718,7 @@ mod tests {
             dehydrated: Some((0.03, 0.97)),
             near: Some(true),
             empty: true,
+            filter: false,
         };
         assert_eq!(
             water_pill(&all, None),
