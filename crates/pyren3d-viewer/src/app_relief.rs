@@ -105,6 +105,11 @@ impl App {
             .effective_max_level(self.relief.base_max, self.layout.max_level)
     }
 
+    /// US-33 (S-5): fine relief tiles requested and not arrived yet.
+    pub(super) fn relief_in_flight(&self) -> usize {
+        self.relief.pending.len()
+    }
+
     fn fine_loaded(&self) -> usize {
         self.meshes
             .keys()

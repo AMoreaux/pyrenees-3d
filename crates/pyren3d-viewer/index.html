@@ -17,16 +17,16 @@
         display: block;
         touch-action: none;
       }
-      #status, #credits {
+      #status {
         position: fixed;
         bottom: 10px;
+        left: 12px;
+        max-width: 46%;
         font-size: 12px;
         line-height: 1.35;
         text-shadow: 0 1px 2px #0b1018;
         pointer-events: none;
       }
-      #status { left: 12px; max-width: 46%; }
-      #credits { right: 12px; max-width: 48%; text-align: right; opacity: 0.9; }
       #credit-mdt05[hidden], #credit-meteo[hidden] { display: none; }
       #fatal[hidden] { display: none; }
       #fatal {
@@ -69,6 +69,7 @@
     <link data-trunk rel="css" href="catalogue.css" />
     <link data-trunk rel="css" href="sortie.css" />
     <link data-trunk rel="css" href="destination.css" />
+    <link data-trunk rel="css" href="ux.css" />
     <link data-trunk rel="copy-file" href="auth.js" />
     <script type="module" src="auth.js"></script>
     <link data-trunk rel="copy-file" href="multiplayer.js" />
@@ -77,6 +78,8 @@
     <script type="module" src="profil.js"></script>
     <link data-trunk rel="copy-file" href="sac.js" />
     <script type="module" src="sac.js"></script>
+    <link data-trunk rel="copy-file" href="ux.js" />
+    <script type="module" src="ux.js"></script>
     <link data-trunk rel="copy-dir" href="assets" />
     <link data-trunk rel="copy-dir" href="donnees" />
   </head>
@@ -101,7 +104,8 @@
     <button type="button" id="trails-toggle" lang="fr" aria-pressed="true" title="Afficher ou masquer les sentiers (touche L)">Sentiers</button>
     <button type="button" id="mp-toggle" lang="fr" aria-controls="mp-panel" aria-expanded="false" title="Joueurs en ligne (touche P)" hidden><span class="mp-pill-dot" aria-hidden="true"></span><span id="mp-toggle-text">En ligne · 0</span><kbd aria-hidden="true">P</kbd></button>
     <aside id="mp-panel" hidden lang="fr" aria-label="Joueurs en ligne"></aside>
-    <button type="button" id="discover-toggle" lang="fr" aria-controls="discover-panel" aria-expanded="false" title="Itinéraires selon votre profil depuis un refuge, un parking ou votre position">Découvrir</button>
+    <button type="button" id="discover-toggle" lang="fr" aria-controls="discover-panel" aria-expanded="false" title="Itinéraires selon votre profil depuis un refuge, un parking ou votre position"><svg class="dt-icon" viewBox="0 0 18 18" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="9" cy="9" r="7.4" fill="none" stroke="currentColor" stroke-width="1.6" /><polygon points="12.2,5.8 10.2,10.2 5.8,12.2 7.8,7.8" fill="currentColor" /></svg><span class="dt-text">Découvrir</span></button>
+    <button type="button" id="profil-pill" lang="fr" aria-haspopup="dialog" aria-controls="profil-dialog" title="Profil physiologique : masse, VO2max, FC (temps de Découvrir et du Réaliste)"><svg class="pp-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><circle cx="8" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M2.5 14.5c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg><span id="profil-pill-text">Profil</span></button>
     <aside id="discover-panel" hidden lang="fr" aria-labelledby="dc-title"></aside>
     <div id="discover-markers" aria-hidden="true" lang="fr">
       <span id="discover-start" class="dm-start" hidden></span>
@@ -143,10 +147,10 @@
       <div class="pg-read"><span id="photo-ghost-alt"></span><span id="photo-ghost-coords"></span></div>
     </div>
     <div id="mode-switch" role="group" aria-label="Mode de caméra" lang="fr">
-      <button type="button" class="mode-seg" data-mode="carte" aria-pressed="true" title="Carte : déplacer, tourner, zoomer (touche 3 ou G)">Carte</button>
-      <button type="button" class="mode-seg" data-mode="vol" aria-pressed="false" title="Vol libre (touche 1 ou G)">Vol</button>
-      <button type="button" class="mode-seg" data-mode="sol" aria-pressed="false" title="Marcher au sol (touche 2 ou G)">Au sol</button>
-      <button type="button" class="mode-seg" data-mode="trail" aria-pressed="false" title="Trail : rejouer une trace ou courir (touche R ou G)">Trail</button>
+      <button type="button" class="mode-seg" data-mode="carte" data-key="1" aria-pressed="true" aria-keyshortcuts="1" title="Carte : déplacer, tourner, zoomer (touche 1 ou G)">Carte<kbd class="mode-key" aria-hidden="true">1</kbd></button>
+      <button type="button" class="mode-seg" data-mode="vol" data-key="2" aria-pressed="false" aria-keyshortcuts="2" title="Vol libre (touche 2 ou G)">Vol<kbd class="mode-key" aria-hidden="true">2</kbd></button>
+      <button type="button" class="mode-seg" data-mode="sol" data-key="3" aria-pressed="false" aria-keyshortcuts="3" title="Marcher au sol (touche 3 ou G)">Au sol<kbd class="mode-key" aria-hidden="true">3</kbd></button>
+      <button type="button" class="mode-seg" data-mode="trail" data-key="4" aria-pressed="false" aria-keyshortcuts="4 R" title="Trail : rejouer une trace ou courir (touche 4, R ou G)">Trail<kbd class="mode-key" aria-hidden="true">4</kbd></button>
     </div>
     <div id="trail-dock" hidden lang="fr" role="region" aria-label="Mode Trail"></div>
     <div id="trail-pill" hidden lang="fr" role="status" aria-live="polite"></div>
@@ -160,7 +164,7 @@
     <div id="sortie-bilan" hidden lang="fr"></div>
     <div id="fantome-pop" hidden lang="fr"></div>
     <div id="ground-hud" hidden lang="fr" aria-live="off">
-      <div class="ground-hint">Glisser : regarder autour · ZQSD : marcher</div>
+      <div class="ground-hint">Glisser : regarder autour · <span data-kbd="move">ZQSD (WASD)</span> : marcher</div>
       <div class="ground-lines">
         <div id="ground-line-1" class="ground-line is-first"></div>
         <div id="ground-line-2" class="ground-line"></div>
@@ -182,6 +186,7 @@
     </div>
     <div id="meteo-pill" hidden lang="fr" role="status" aria-label="Météo à l’altitude du coureur"></div>
     <div id="sun-time" lang="fr" data-sun="realtime">
+      <button type="button" id="sun-realtime" class="sun-reset" hidden title="Revenir au soleil réel, à la date et à l’heure de maintenant">Temps réel</button>
       <button type="button" id="sun-pill" aria-haspopup="dialog" aria-controls="sun-popover" aria-expanded="false" title="Heure du jour : position du soleil, ombres et couleur du ciel">
         <svg class="sun-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
           <circle cx="10" cy="10" r="3.6" fill="#ffc46b" />
@@ -226,7 +231,7 @@
           <dt>Glisser clic droit · Maj + glisser</dt><dd>Tourner et incliner autour du point saisi (8° à 80° de la verticale)</dd>
           <dt>Molette · pincement · + / −</dt><dd>Zoomer vers le curseur</dd>
           <dt>Double-clic</dt><dd>Voler jusqu’au point</dd>
-          <dt>ZQSD · flèches</dt><dd>Déplacer la carte</dd>
+          <dt><span data-kbd="move">ZQSD (WASD)</span> · flèches</dt><dd>Déplacer la carte</dd>
           <dt>Maj + flèches</dt><dd>Tourner (← →) et incliner (↑ ↓)</dd>
           <dt>Boussole · N</dt><dd>Revenir au nord</dd>
         </dl>
@@ -235,13 +240,13 @@
           <dt>Glisser clic droit · Maj + glisser</dt><dd>Déplacer latéralement</dd>
           <dt>Molette</dt><dd>Avancer ou reculer</dd>
           <dt>Double-clic</dt><dd>Voler jusqu’au point</dd>
-          <dt>ZQSD · flèches</dt><dd>Se déplacer (Maj : plus vite)</dd>
+          <dt><span data-kbd="move">ZQSD (WASD)</span> · flèches</dt><dd>Se déplacer (Maj : plus vite)</dd>
           <dt>Espace · C</dt><dd>Monter · descendre</dd>
           <dt>Boussole · N</dt><dd>Revenir au nord</dd>
         </dl>
         <dl class="help-list help-sol">
           <dt>Glisser</dt><dd>Tourner le regard, sans capture</dd>
-          <dt>ZQSD · flèches</dt><dd>Marcher (Maj : courir)</dd>
+          <dt><span data-kbd="move">ZQSD (WASD)</span> · flèches</dt><dd>Marcher (Maj : courir)</dd>
           <dt>Boussole · N</dt><dd>Revenir au nord</dd>
         </dl>
         <dl class="help-list help-trail">
@@ -250,9 +255,9 @@
           <dt>Glisser · molette · + / −</dt><dd>Tourner autour du coureur · distance de 3 à 15 m</dd>
           <dt>Espace · J / K</dt><dd>Rejeu : lecture ou pause · multiplicateur 0,5× à 64×</dd>
           <dt>← / → · Début</dt><dd>Rejeu : reculer ou avancer de 1 % · revenir au départ</dd>
-          <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Course libre : courir (Maj : plus vite, × 1,5)</dd>
+          <dt><span data-kbd="move">ZQSD (WASD)</span> · flèches</dt><dd>Course libre : courir (Maj : plus vite, × 1,5)</dd>
           <dt>I</dt><dd>Course libre : accrochage aux sentiers</dd>
-          <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Réaliste : courir à l’allure du modèle (profil coureur), à l’effort de la zone choisie</dd>
+          <dt><span data-kbd="move">ZQSD (WASD)</span> · flèches</dt><dd>Réaliste : courir à l’allure du modèle (profil coureur), à l’effort de la zone choisie</dd>
           <dt>J / K · Maj</dt><dd>Réaliste : zone de FC −1 / +1 (Z1 à Z5) · relance +1 zone, souffle permettant</dd>
           <dt>Espace · U</dt><dd>Réaliste : pause (temps physiologique figé) · masquer les jauges</dd>
           <dt>O · Boire · Remplir</dt><dd>Réaliste : dans le Sac, une gorgée (150 ml) · remplir à 15 m d’un point d’eau (gouttes bleues à moins de 500 m ; 20 s par contenant). Une source sans tag de potabilité : « potabilité non garantie » ; à traiter ou filtrer dans la réalité. Électrolytes et hyponatrémie hors périmètre.</dd>
@@ -268,14 +273,14 @@
           <dt>X</dt><dd>Terminer la sortie (confirmation ; X une seconde fois termine)</dd>
           <dt>Espace</dt><dd>Pause ou reprise, en manuel comme en autoplay</dd>
           <dt>J / K</dt><dd>Autoplay : multiplicateur ×1 à ×50 · en manuel : zone de FC</dd>
-          <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Pendant l’autoplay : reprendre la main à ×1 (destination gardée, recalculée à la reprise)</dd>
+          <dt><span data-kbd="move">ZQSD (WASD)</span> · flèches</dt><dd>Pendant l’autoplay : reprendre la main à ×1 (destination gardée, recalculée à la reprise)</dd>
           <dt>Actions</dt><dd>Rail à droite du dock : Boire, Manger, Vêtement, Crampons, Piolet, Bâtons, Ravitailler (un arrêt à la fois ; clic sur l’arrêt en cours pour l’annuler) · curseur d’effort Z1 à Z5 et Relance dans le dock. Aucune touche nouvelle.</dd>
         </dl>
         <p class="help-mode help-trail help-mat">Matériel (US-34) : sur la neige, la glace et le sol gelé, le modèle lit la plus grande pente du terrain θ (MNT lissé sur 25&#8239;m). Glacier au-delà de 10°, neige gelée au-delà de 15°, neige au-delà de 30° : crampons requis ; au-delà de 30° (glacier, gelé) ou 40° (neige) : crampons et piolet ; sinon le pas est refusé (demi-tour possible). Les névés du modèle suivent toujours la règle Relief (altitude, pente, exposition, concavités), même quand l’habillage Photo ou Mélange dessine d’autres névés : la ligne d’état dit ce que le modèle voit (« névé (modèle) · 28° »). Chausser 2&#8239;min, déchausser 1&#8239;min, piolet et bâtons 15&#8239;s, immobiles : boutons du Sac et de la pastille, aucune touche. Seuils et durées : hypothèses designer.</p>
         <dl class="help-list help-all">
           <dt>G</dt><dd>Mode suivant : Carte → Vol → Au sol → Trail</dd>
           <dt>R</dt><dd>Mode Trail : entrer, ou revenir au mode précédent</dd>
-          <dt>1 · 2 · 3</dt><dd>Vol · Au sol · Carte</dd>
+          <dt>1 · 2 · 3 · 4</dt><dd>Carte · Vol · Au sol · Trail (dans l’ordre de la barre des modes)</dd>
           <dt>?</dt><dd>Afficher ou masquer ces commandes</dd>
           <dt>T</dt><dd>Traces et photos</dd>
           <dt>P</dt><dd>Ouvrir ou fermer la liste des joueurs</dd>
@@ -305,80 +310,108 @@
         <span id="drop-count" class="dz-count" hidden></span>
       </div>
     </div>
-    <div id="habillage" role="group" aria-labelledby="habillage-title" lang="fr">
-      <div class="hb-head">
-        <span id="habillage-title" class="hb-title">Habillage</span>
-        <output id="habillage-value" class="hb-value" aria-live="polite">Photo</output>
+    <button type="button" id="reglages-toggle" lang="fr" aria-controls="reglages-drawer" aria-expanded="false" title="Réglages et couches : habillage, végétation, météo, détail du relief"><svg class="rg-icon" viewBox="0 0 18 18" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><circle cx="6.5" cy="5" r="1.9" fill="#0e141e" stroke="currentColor" stroke-width="1.5" /><circle cx="11.5" cy="9" r="1.9" fill="#0e141e" stroke="currentColor" stroke-width="1.5" /><circle cx="7.5" cy="13" r="1.9" fill="#0e141e" stroke="currentColor" stroke-width="1.5" /></svg><span>Réglages</span></button>
+    <aside id="reglages-drawer" lang="fr" aria-labelledby="reglages-title" hidden>
+      <div class="rg-head">
+        <h2 id="reglages-title" class="rg-title">Réglages · Couches</h2>
+        <button type="button" class="rg-close" data-action="close-reglages" aria-label="Fermer les réglages (Échap)">×</button>
       </div>
-      <div id="habillage-modes" class="hb-seg" role="radiogroup" aria-labelledby="habillage-title">
-        <button type="button" class="hb-opt" role="radio" data-mode="photo" aria-checked="true" tabindex="0" title="Orthophotos PNOA de l’IGN sur le relief">Photo</button>
-        <button type="button" class="hb-opt" role="radio" data-mode="mix" aria-checked="false" tabindex="-1" title="Photo et ombrage du relief mélangés">Mélange</button>
-        <button type="button" class="hb-opt" role="radio" data-mode="relief" aria-checked="false" tabindex="-1" title="Ombrage stylisé du relief seul">Relief</button>
-      </div>
-      <div id="habillage-mix" class="hb-mix" hidden>
-        <input id="habillage-range" class="hb-range" type="range" min="0" max="100" step="5" value="50" aria-label="Part de la photo" aria-valuetext="50 % photo" />
-        <div class="hb-ticks" aria-hidden="true"><span>Relief</span><span>Photo</span></div>
-      </div>
-      <div class="hb-veg">
-        <div class="hb-veg-row">
-          <div class="hb-veg-text">
-            <span id="veg-title" class="hb-veg-title">Végétation et rochers</span>
-            <span class="hb-veg-sub">Arbres, blocs, éboulis, névés</span>
+      <div class="rg-body">
+        <div id="habillage" role="group" aria-labelledby="habillage-title" lang="fr">
+          <div class="hb-head">
+            <span id="habillage-title" class="hb-title">Habillage</span>
+            <output id="habillage-value" class="hb-value" aria-live="polite">Photo</output>
           </div>
-          <kbd class="hb-key" aria-hidden="true">V</kbd>
-          <button type="button" id="veg-toggle" class="hb-switch" role="switch" aria-checked="true" aria-labelledby="veg-title" title="Afficher ou masquer la végétation et les rochers (touche V)"><span class="hb-knob"></span></button>
+          <div id="habillage-modes" class="hb-seg" role="radiogroup" aria-labelledby="habillage-title">
+            <button type="button" class="hb-opt" role="radio" data-mode="photo" aria-checked="true" tabindex="0" title="Orthophotos PNOA de l’IGN sur le relief">Photo</button>
+            <button type="button" class="hb-opt" role="radio" data-mode="mix" aria-checked="false" tabindex="-1" title="Photo et ombrage du relief mélangés">Mélange</button>
+            <button type="button" class="hb-opt" role="radio" data-mode="relief" aria-checked="false" tabindex="-1" title="Ombrage stylisé du relief seul">Relief</button>
+          </div>
+          <div id="habillage-mix" class="hb-mix" hidden>
+            <input id="habillage-range" class="hb-range" type="range" min="0" max="100" step="5" value="50" aria-label="Part de la photo" aria-valuetext="50 % photo" />
+            <div class="hb-ticks" aria-hidden="true"><span>Relief</span><span>Photo</span></div>
+          </div>
+          <div class="hb-veg">
+            <div class="hb-veg-row">
+              <div class="hb-veg-text">
+                <span id="veg-title" class="hb-veg-title">Végétation et rochers</span>
+                <span class="hb-veg-sub">Arbres, blocs, éboulis, névés</span>
+              </div>
+              <kbd class="hb-key" aria-hidden="true">V</kbd>
+              <button type="button" id="veg-toggle" class="hb-switch" role="switch" aria-checked="true" aria-labelledby="veg-title" title="Afficher ou masquer la végétation et les rochers (touche V)"><span class="hb-knob"></span></button>
+            </div>
+            <span id="veg-density-title" class="hb-veg-label">Densité</span>
+            <div id="veg-density" class="hb-seg" role="radiogroup" aria-labelledby="veg-density-title">
+              <button type="button" class="hb-opt" role="radio" data-density="leger" aria-checked="false" tabindex="-1">Léger</button>
+              <button type="button" class="hb-opt" role="radio" data-density="moyen" aria-checked="false" tabindex="-1">Moyen</button>
+              <button type="button" class="hb-opt" role="radio" data-density="complet" aria-checked="true" tabindex="0">Complet</button>
+            </div>
+            <p id="veg-note" class="hb-veg-note" role="status" hidden>Simplifié automatiquement pour garder la fluidité</p>
+            <p class="hb-veg-credit">Placement : orthophotos et © contributeurs OSM</p>
+          </div>
+          <div class="hb-meteo">
+            <div class="hb-head">
+              <span id="meteo-title" class="hb-title">Météo</span>
+              <output id="meteo-value" class="hb-value" aria-live="polite">Du jour</output>
+            </div>
+            <div id="meteo-choices" class="hb-meteo-grid" role="radiogroup" aria-labelledby="meteo-title">
+              <button type="button" class="hb-opt" role="radio" data-meteo="live" aria-checked="true" tabindex="0" title="Météo du jour à l’emplacement de la vue (Open-Meteo), évolution horaire en sortie">Du jour</button>
+              <button type="button" class="hb-opt" role="radio" data-meteo="beau-froid" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 24 janv. 2022, 13 h">Beau froid</button>
+              <button type="button" class="hb-opt" role="radio" data-meteo="chaud" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 23 août 2023, 13 h">Chaud</button>
+              <button type="button" class="hb-opt" role="radio" data-meteo="vent-fort" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 1er févr. 2022, 11 h">Vent fort</button>
+              <button type="button" class="hb-opt" role="radio" data-meteo="pluie" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 25 août 2022, 15 h">Pluie</button>
+              <button type="button" class="hb-opt" role="radio" data-meteo="neige" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 23 févr. 2023, 12 h">Neige</button>
+              <button type="button" class="hb-opt" role="radio" data-meteo="averse-orageuse" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 3 juil. 2025 (série horaire de 48 h)">Averse orageuse d’après-midi · 3 juil. 2025</button>
+              <button type="button" class="hb-opt" role="radio" data-meteo="crete-vent-neige" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 29 janv. 2025 (série horaire de 48 h)">Crête : vent et neige · 29 janv. 2025</button>
+              <button type="button" class="hb-opt" role="radio" data-meteo="eclaircie-degel" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 7 avr. 2025 (série horaire de 48 h)">Éclaircie matinale et dégel · 7 avr. 2025</button>
+              <button type="button" class="hb-opt" role="radio" data-meteo="pluie-regel" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 23 oct. 2025 (série horaire de 48 h)">Pluie puis regel · 23 oct. 2025</button>
+            </div>
+            <p id="meteo-summary" class="hb-meteo-line" hidden></p>
+            <p id="meteo-source" class="hb-meteo-note" role="status" data-warn="false">Chargement de la météo…</p>
+            <p class="hb-meteo-credit"><a href="https://open-meteo.com/" target="_blank" rel="noopener">Données météo : Open-Meteo.com (CC BY 4.0)</a></p>
+          </div>
         </div>
-        <span id="veg-density-title" class="hb-veg-label">Densité</span>
-        <div id="veg-density" class="hb-seg" role="radiogroup" aria-labelledby="veg-density-title">
-          <button type="button" class="hb-opt" role="radio" data-density="leger" aria-checked="false" tabindex="-1">Léger</button>
-          <button type="button" class="hb-opt" role="radio" data-density="moyen" aria-checked="false" tabindex="-1">Moyen</button>
-          <button type="button" class="hb-opt" role="radio" data-density="complet" aria-checked="true" tabindex="0">Complet</button>
+        <div id="relief-detail" role="group" aria-labelledby="relief-title" lang="fr">
+          <div class="rd-head">
+            <label id="relief-title" for="relief-range" class="rd-title">Détail du relief</label>
+            <output id="relief-label" class="rd-value" for="relief-range" aria-live="polite">Équilibré</output>
+          </div>
+          <input id="relief-range" class="rd-range" type="range" min="0" max="3" step="1" value="1" list="relief-steps" aria-valuetext="Équilibré" title="Détail du relief : moins de tuiles fines et un maillage plus lâche à gauche, plus de détail près de la caméra à droite" />
+          <datalist id="relief-steps"><option value="0" label="Économe"></option><option value="1" label="Équilibré"></option><option value="2" label="Détaillé"></option><option value="3" label="Maximal"></option></datalist>
+          <div class="rd-ticks" aria-hidden="true"><span>Économe</span><span>Équilibré</span><span>Détaillé</span><span>Maximal</span></div>
+          <p id="relief-note" class="rd-note"></p>
         </div>
-        <p id="veg-note" class="hb-veg-note" role="status" hidden>Simplifié automatiquement pour garder la fluidité</p>
-        <p class="hb-veg-credit">Placement : orthophotos et © contributeurs OSM</p>
       </div>
-      <div class="hb-meteo">
-        <div class="hb-head">
-          <span id="meteo-title" class="hb-title">Météo</span>
-          <output id="meteo-value" class="hb-value" aria-live="polite">Du jour</output>
-        </div>
-        <div id="meteo-choices" class="hb-meteo-grid" role="radiogroup" aria-labelledby="meteo-title">
-          <button type="button" class="hb-opt" role="radio" data-meteo="live" aria-checked="true" tabindex="0" title="Météo du jour à l’emplacement de la vue (Open-Meteo), évolution horaire en sortie">Du jour</button>
-          <button type="button" class="hb-opt" role="radio" data-meteo="beau-froid" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 24 janv. 2022, 13 h">Beau froid</button>
-          <button type="button" class="hb-opt" role="radio" data-meteo="chaud" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 23 août 2023, 13 h">Chaud</button>
-          <button type="button" class="hb-opt" role="radio" data-meteo="vent-fort" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 1er févr. 2022, 11 h">Vent fort</button>
-          <button type="button" class="hb-opt" role="radio" data-meteo="pluie" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 25 août 2022, 15 h">Pluie</button>
-          <button type="button" class="hb-opt" role="radio" data-meteo="neige" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 23 févr. 2023, 12 h">Neige</button>
-          <button type="button" class="hb-opt" role="radio" data-meteo="averse-orageuse" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 3 juil. 2025 (série horaire de 48 h)">Averse orageuse d’après-midi · 3 juil. 2025</button>
-          <button type="button" class="hb-opt" role="radio" data-meteo="crete-vent-neige" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 29 janv. 2025 (série horaire de 48 h)">Crête : vent et neige · 29 janv. 2025</button>
-          <button type="button" class="hb-opt" role="radio" data-meteo="eclaircie-degel" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 7 avr. 2025 (série horaire de 48 h)">Éclaircie matinale et dégel · 7 avr. 2025</button>
-          <button type="button" class="hb-opt" role="radio" data-meteo="pluie-regel" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 23 oct. 2025 (série horaire de 48 h)">Pluie puis regel · 23 oct. 2025</button>
-        </div>
-        <p id="meteo-summary" class="hb-meteo-line"></p>
-        <p id="meteo-source" class="hb-meteo-note" role="status" data-warn="false">Chargement de la météo…</p>
-        <p class="hb-meteo-credit"><a href="https://open-meteo.com/" target="_blank" rel="noopener">Données météo : Open-Meteo.com (CC BY 4.0)</a></p>
-      </div>
-    </div>
+    </aside>
     <div id="veg-announce" role="status" aria-live="polite" lang="fr" hidden></div>
-    <div id="relief-detail" role="group" aria-labelledby="relief-title" lang="fr">
-      <div class="rd-head">
-        <label id="relief-title" for="relief-range" class="rd-title">Détail du relief</label>
-        <output id="relief-label" class="rd-value" for="relief-range" aria-live="polite">Équilibré</output>
+    <div id="load-bar" role="progressbar" aria-label="Chargement du terrain" aria-valuemin="0" aria-valuemax="100" data-visible="true" data-state="start"><span class="lb-fill"></span></div>
+    <section id="welcome-card" lang="fr" role="region" aria-labelledby="welcome-title" hidden>
+      <button type="button" class="wc-close" data-action="welcome-close" aria-label="Fermer la bienvenue">×</button>
+      <h2 id="welcome-title" class="wc-title">Bienvenue</h2>
+      <p class="wc-sub">Quatre gestes pour parcourir la Maladeta en 3D</p>
+      <ul class="wc-list">
+        <li><span class="wc-k">Glisser</span><span class="wc-d">déplacer la carte</span></li>
+        <li><span class="wc-k">Clic droit + glisser <span class="wc-alt">(ou Maj + glisser)</span></span><span class="wc-d">tourner et incliner</span></li>
+        <li><span class="wc-k">Molette</span><span class="wc-d">zoomer vers le curseur</span></li>
+        <li><span class="wc-k">Double-clic</span><span class="wc-d">voler jusqu’au point</span></li>
+      </ul>
+      <div class="wc-foot">
+        <button type="button" class="wc-link" data-action="welcome-help">Toutes les commandes <kbd>?</kbd></button>
+        <button type="button" class="wc-go" data-action="welcome-go">C’est parti</button>
       </div>
-      <input id="relief-range" class="rd-range" type="range" min="0" max="3" step="1" value="1" list="relief-steps" aria-valuetext="Équilibré" title="Détail du relief : moins de tuiles fines et un maillage plus lâche à gauche, plus de détail près de la caméra à droite" />
-      <datalist id="relief-steps"><option value="0" label="Économe"></option><option value="1" label="Équilibré"></option><option value="2" label="Détaillé"></option><option value="3" label="Maximal"></option></datalist>
-      <div class="rd-ticks" aria-hidden="true"><span>Économe</span><span>Équilibré</span><span>Détaillé</span><span>Maximal</span></div>
-      <p id="relief-note" class="rd-note"></p>
-    </div>
+    </section>
     <div id="status">Chargement du relief de la Maladeta…</div>
     <div id="credits">
-      <div id="credit-glo30">Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.</div>
-      <div id="credit-pnoa" lang="es" hidden>PNOA cedido por © Instituto Geográfico Nacional de España</div>
-      <div id="credit-ign-fr" lang="fr" hidden>© IGN – Photographies aériennes</div>
-      <div id="credit-osm" lang="fr" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© les contributeurs OpenStreetMap</a></div>
-      <div id="credit-refuges" lang="fr" hidden><span class="cr-osm"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© les contributeurs OpenStreetMap</a> · </span><a href="https://www.refuges.info/" target="_blank" rel="noopener">© Les contributeurs de Refuges.info</a></div>
-      <div id="credit-meteo" lang="fr" hidden><a href="https://open-meteo.com/" target="_blank" rel="noopener">Données météo : Open-Meteo.com (CC BY 4.0)</a></div>
-      <div id="credit-mdt05" lang="es" hidden>Obra derivada de MDT05 (1.ª cobertura PNOA-LiDAR) © Instituto Geográfico Nacional / CNIG.</div>
+      <details id="credits-box">
+        <summary id="credits-summary" title="Sources du relief, des photos, des sentiers, des refuges et de la météo — cliquer pour le détail">© Copernicus · IGN · OpenStreetMap · Refuges.info · Open-Meteo.com</summary>
+        <div id="credit-glo30">Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.</div>
+        <div id="credit-pnoa" lang="es" hidden>PNOA cedido por © Instituto Geográfico Nacional de España</div>
+        <div id="credit-ign-fr" lang="fr" hidden>© IGN – Photographies aériennes</div>
+        <div id="credit-osm" lang="fr" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© les contributeurs OpenStreetMap</a></div>
+        <div id="credit-refuges" lang="fr" hidden><span class="cr-osm"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© les contributeurs OpenStreetMap</a> · </span><a href="https://www.refuges.info/" target="_blank" rel="noopener">© Les contributeurs de Refuges.info</a></div>
+        <div id="credit-meteo" lang="fr" hidden><a href="https://open-meteo.com/" target="_blank" rel="noopener">Données météo : Open-Meteo.com (CC BY 4.0)</a></div>
+        <div id="credit-mdt05" lang="es" hidden>Obra derivada de MDT05 (1.ª cobertura PNOA-LiDAR) © Instituto Geográfico Nacional / CNIG.</div>
+      </details>
     </div>
     <div id="fatal" hidden><p></p></div>
     <link data-trunk rel="rust" />

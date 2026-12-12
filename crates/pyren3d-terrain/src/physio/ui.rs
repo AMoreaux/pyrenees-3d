@@ -4,7 +4,7 @@
 
 use super::model::{vo2max_at, Engine, GaitKind, Readout, Surface};
 use super::params::Params;
-use super::profile::{Carbs, Draft, Field, ThresholdKind};
+use super::profile::{Carbs, Draft, EstimateNote, Field, ThresholdKind};
 use super::storage::Role;
 use crate::peaks::format_metres;
 
@@ -62,6 +62,17 @@ pub fn format_grade_pct(slope: f64) -> String {
     }
 }
 
+/// US-33 (S-2): the « Profil » pill of the HUD: « Profil » without a
+/// profile, « Profil · VO2 52 » once one is saved (rounded VO2max).
+pub fn hud_pill_text(profile: Option<&super::profile::Profile>) -> String {
+    match profile {
+        Some(p) if p.vo2max.is_finite() && p.vo2max > 0.0 => {
+            format!("Profil · VO2\u{a0}{:.0}", p.vo2max)
+        }
+        _ => "Profil".to_string(),
+    }
+}
+
 /// What the form shows besides the draft.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FormView<'a> {
@@ -93,8 +104,26 @@ fn field_markup(
     badge: Option<bool>,
     estimate: Option<&str>,
     placeholder: &str,
+    note: Option<&EstimateNote>,
 ) -> String {
     let err = error_of(errors, f);
+    // US-33 (P1-3): the feedback of « Estimer », under the field.
+    let note = note.filter(|n| n.field == f).map_or(String::new(), |n| {
+        if n.ok {
+            format!(
+                r#"<p class="pf-estnote" id="{id}-est" role="status" data-ok="true"><strong>{t}</strong> <span class="pf-badge is-hyp">Estimation</span><br/><span class="pf-estm">{m}</span></p>"#,
+                id = f.id(),
+                t = esc(&n.text),
+                m = esc(&n.method)
+            )
+        } else {
+            format!(
+                r#"<p class="pf-estnote" id="{id}-est" role="status" data-ok="false">{t}</p>"#,
+                id = f.id(),
+                t = esc(&n.text)
+            )
+        }
+    });
     let badge = badge.map_or(String::new(), |shown| {
         format!(
             r#"<span class="pf-badge is-est" id="{id}-badge"{h}>Estimée</span>"#,
@@ -106,7 +135,7 @@ fn field_markup(
         format!(r#"<button type="button" class="pf-est" data-pf="{action}">Estimer</button>"#)
     });
     format!(
-        r#"<div class="pf-field"><label class="pf-label" for="{id}">{label}</label><div class="pf-row"><input id="{id}" class="pf-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="{v}" placeholder="{placeholder}" aria-describedby="{id}-err"{inv}/><span class="pf-unit">{unit}</span>{estimate}{badge}</div><p class="pf-err" id="{id}-err" role="alert">{err}</p></div>"#,
+        r#"<div class="pf-field"><label class="pf-label" for="{id}">{label}</label><div class="pf-row"><input id="{id}" class="pf-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="{v}" placeholder="{placeholder}" aria-describedby="{id}-err"{inv}/><span class="pf-unit">{unit}</span>{estimate}{badge}</div><p class="pf-err" id="{id}-err" role="alert">{err}</p>{note}</div>"#,
         id = f.id(),
         v = esc(value),
         inv = if err.is_empty() {
@@ -233,6 +262,7 @@ pub fn form_markup(v: &FormView<'_>) -> String {
         None,
         None,
         "",
+        None,
     ));
     left.push_str(&field_markup(
         Field::Vo2max,
@@ -243,6 +273,7 @@ pub fn form_markup(v: &FormView<'_>) -> String {
         Some(d.vo2max_estimated),
         Some("est-vo2"),
         "",
+        d.estimate_note.as_ref(),
     ));
     left.push_str(&field_markup(
         Field::HrMax,
@@ -253,6 +284,7 @@ pub fn form_markup(v: &FormView<'_>) -> String {
         Some(d.hr_max_estimated),
         Some("est-hrmax"),
         "",
+        d.estimate_note.as_ref(),
     ));
     left.push_str(&field_markup(
         Field::HrRest,
@@ -263,6 +295,7 @@ pub fn form_markup(v: &FormView<'_>) -> String {
         None,
         None,
         "",
+        None,
     ));
     left.push_str(&field_markup(
         Field::Age,
@@ -273,6 +306,7 @@ pub fn form_markup(v: &FormView<'_>) -> String {
         None,
         None,
         "",
+        None,
     ));
     let pace = d.threshold_kind == ThresholdKind::Pace;
     let seg = |on: bool, val: &str, label: &str, key: &str| {
@@ -294,6 +328,7 @@ pub fn form_markup(v: &FormView<'_>) -> String {
         None,
         None,
         if pace { "4:30" } else { "" },
+        None,
     ));
     let carbs: String = Carbs::ALL
         .iter()
@@ -318,12 +353,13 @@ pub fn form_markup(v: &FormView<'_>) -> String {
             None,
             None,
             "540",
+            None,
         ));
     }
     left.push_str(&sweat_markup(d, e));
     let foot = foot_markup(v);
     format!(
-        r#"<div class="pf-card" role="dialog" aria-modal="true" aria-labelledby="pf-title"><header class="pf-head"><div><h2 id="pf-title" class="pf-title">Profil physiologique</h2><p class="pf-sub">Saisie manuelle · import Coros plus tard</p></div><button type="button" class="pf-close" data-pf="close" aria-label="Fermer le profil">×</button></header>{mig}<form class="pf-body" id="pf-form" novalidate><div class="pf-left">{left}</div><aside class="pf-right" aria-live="polite"><h3 class="pf-rt">Ce que le modèle en déduit</h3><div id="pf-derived">{derived}</div></aside></form>{foot}</div>"#,
+        r#"<div class="pf-card" role="dialog" aria-modal="true" aria-labelledby="pf-title"><header class="pf-head"><div><h2 id="pf-title" class="pf-title">Profil physiologique</h2><p class="pf-sub">Saisie manuelle</p></div><button type="button" class="pf-close" data-pf="close" aria-label="Fermer le profil">×</button></header>{mig}<form class="pf-body" id="pf-form" novalidate><div class="pf-left">{left}</div><aside class="pf-right" aria-live="polite"><h3 class="pf-rt">Ce que le modèle en déduit</h3><div id="pf-derived">{derived}</div></aside></form>{foot}</div>"#,
         mig = if v.migration {
             r#"<p class="pf-mig">Un profil coureur est enregistré sur cet appareil. Voulez-vous le garder aussi dans votre compte ?</p>"#
         } else {
@@ -346,6 +382,7 @@ pub fn sweat_markup(d: &Draft, e: &[(Field, &'static str)]) -> String {
         None,
         None,
         "1,0 · à mesurer",
+        None,
     ));
     let rate_set = super::profile::parse_number(&d.sweat_rate)
         .ok()
@@ -365,6 +402,7 @@ pub fn sweat_markup(d: &Draft, e: &[(Field, &'static str)]) -> String {
         None,
         None,
         "20",
+        None,
     ));
     let zones: String = (1..=5u8)
         .map(|z| {
@@ -527,7 +565,8 @@ mod tests {
         let d = Draft::default();
         let html = form_markup(&view(&d, Role::Visitor));
         assert!(html.contains("Profil physiologique"));
-        assert!(html.contains("Saisie manuelle · import Coros plus tard"));
+        assert!(html.contains("Saisie manuelle"));
+        assert!(!html.contains("Coros"));
         assert_eq!(html.matches(">Estimer<").count(), 2);
         assert!(html.contains(r#"data-v="normal" aria-checked="true""#));
         assert!(html.contains("Stock de départ : <span id=\"pf-stock-value\">540\u{202f}g</span>"));
@@ -553,6 +592,37 @@ mod tests {
         assert!(
             here.contains("VO2max ici (3\u{202f}100\u{202f}m)") && here.contains("extrapolation")
         );
+    }
+
+    /// US-33 (S-2): the HUD pill reads the saved profile only.
+    #[test]
+    fn hud_pill_text_summarises_the_profile() {
+        assert_eq!(hud_pill_text(None), "Profil");
+        let p = draft().validate(true).expect("complete draft");
+        assert_eq!(hud_pill_text(Some(&p)), "Profil · VO2\u{a0}52");
+        let mut q = p.clone();
+        q.vo2max = 51.6;
+        assert_eq!(hud_pill_text(Some(&q)), "Profil · VO2\u{a0}52");
+    }
+
+    /// US-33 (P1-3): the « Estimer » feedback sits under its field.
+    #[test]
+    fn estimate_note_under_its_field() {
+        let mut d = Draft {
+            hr_max: "190".into(),
+            hr_rest: "56".into(),
+            ..Draft::default()
+        };
+        d.estimate_with_note(true);
+        let html = form_markup(&view(&d, Role::Visitor));
+        assert!(html.contains(r#"id="pf-vo2max-est" role="status" data-ok="true""#));
+        assert!(html.contains("Uth 2004 : 15,3 × FC max / FC de repos = 15,3 × 190 / 56"));
+        assert!(html.contains(r#"<span class="pf-badge is-hyp">Estimation</span>"#));
+        assert!(!html.contains("pf-hrmax-est"));
+        let mut e = Draft::default();
+        e.estimate_with_note(false);
+        let html = form_markup(&view(&e, Role::Visitor));
+        assert!(html.contains(r#"id="pf-hrmax-est" role="status" data-ok="false">Il manque l’âge"#));
     }
 
     #[test]

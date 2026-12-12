@@ -24,7 +24,10 @@ pub mod routes;
 pub mod ui;
 
 pub use graph::{Anchor, Edge, Graph, Leg, Node, WayInput, STEP_M};
-pub use network::{routable, Network, POSITION_RADIUS_M};
+pub use network::{
+    cluster_parkings, disambiguate_names, parking_is_named, routable, Network, ParkingPoint,
+    POSITION_RADIUS_M,
+};
 pub use places::{
     approx_distance_m, find_place, name_parkings, parse_discover_places, places_from_peaks,
     places_from_refuges, Place, PlaceKind, DISCOVER_PLACES_URL,

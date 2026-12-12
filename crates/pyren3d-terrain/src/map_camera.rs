@@ -416,9 +416,11 @@ pub fn cancels_flight(code: &str) -> bool {
             | "Digit1"
             | "Digit2"
             | "Digit3"
+            | "Digit4"
             | "Numpad1"
             | "Numpad2"
             | "Numpad3"
+            | "Numpad4"
             | "Escape"
     )
 }
@@ -1665,6 +1667,7 @@ mod tests {
             "Digit1",
             "Digit2",
             "Digit3",
+            "Digit4",
             "KeyH",
             "Space",
             "KeyC",

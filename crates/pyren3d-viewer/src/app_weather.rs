@@ -363,7 +363,11 @@ impl App {
     }
 
     fn weather_paint(&mut self, now: f64) {
-        let pill = self.trail_realiste_hud_visible();
+        // US-33 (P0-4): one canonical weather badge, the pill, in every
+        // mode (Carte, Vol, Au sol, Trail); hidden only by U in the Réaliste.
+        // The Météo block keeps the scenarios, the source and the credit.
+        let pill = !(self.trail_realiste_active() && self.trail_realiste_hidden());
+        let run_pill = self.trail_realiste_hud_visible();
         let w = &self.weather;
         let key = match (w.conditions, w.resolved) {
             (Some(c), Some(r)) => {
@@ -412,7 +416,7 @@ impl App {
         };
         // US-35: during a run with a series, the pill with the trend, the
         // storm and the horizon notes (rebuilt every 500 ms).
-        if self.weather.from_run && pill {
+        if self.weather.from_run && run_pill {
             self.weather_run_pill(now);
             return;
         }
@@ -425,7 +429,7 @@ impl App {
         match (w.conditions, w.resolved) {
             (Some(c), Some(r)) => {
                 let warn = matches!(r.source, Source::Cached { .. } | Source::Fallback);
-                page::paint_block(&summary_line(&c), &source_line(r.source), warn);
+                page::paint_block("", &source_line(r.source), warn);
                 w.pill_html = pill.then(|| pill_markup(&c, r.source));
                 page::show_credit(true);
             }

@@ -92,6 +92,9 @@ mod app_water;
 // « Météo » (US-30): live weather or scenario, in the scene and the model.
 #[path = "app_weather.rs"]
 mod app_weather;
+// « Passe UX globale » (US-33): the loading bar, the HUD flag.
+#[path = "app_ux.rs"]
+mod app_ux;
 use app_discover::DiscoverState;
 use app_map::MapState;
 use app_multiplayer::MpState;
@@ -305,6 +308,9 @@ async fn boot() -> Result<(), String> {
         crate::discover::wire(&document);
         account::wire(&document);
         crate::profil::wire(&document);
+        if let Some(window) = web_sys::window() {
+            app_ux::expose_hooks(&window);
+        }
         crate::sac::wire(&document);
         crate::sortie::wire(&document);
         if let Err(err) = storage {
@@ -369,7 +375,9 @@ async fn boot() -> Result<(), String> {
         press_max_px: 0.0,
     };
     start_loop(app);
-    app_map::show_help_first_visit();
+    // US-33 (S-3b): the first visit shows the « Bienvenue » card of
+    // `ux.js` (four gestures, non-modal) instead of opening the Commandes;
+    // they stay one « ? » away.
     app_tracks::load_stored();
     app_photos::load_stored();
     // The trails extract comes once the terrain is up (US-19).
@@ -1099,6 +1107,7 @@ impl App {
         self.sac_frame();
         self.dest_frame(view_proj);
         self.sortie_paint();
+        self.ux_frame();
         self.vegetation_frame(&selected, view_proj, frame_ms, dt);
         let meshes: Vec<(TileId, &GpuMesh)> = selected
             .iter()

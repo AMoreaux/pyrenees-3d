@@ -182,17 +182,41 @@ pub enum ModeCommand {
     Set(CameraMode),
 }
 
-/// Physical mode keys: `G` cycles, `1` is flight, `2` is ground, `3` is the
-/// map. These are positions, so the AZERTY `&` / `é` / `"` keys (unshifted
+/// Physical mode keys: `G` cycles; the digits follow the order of the mode
+/// bar (US-33, P1-2): `1` is the map, `2` flight, `3` ground, `4` the Trail.
+/// These are positions, so the AZERTY `&` / `é` / `"` / `'` keys (unshifted
 /// top row) work too.
 pub fn mode_command(code: &str) -> Option<ModeCommand> {
     match code {
         "KeyG" => Some(ModeCommand::Cycle),
-        "Digit1" | "Numpad1" => Some(ModeCommand::Set(CameraMode::Flight)),
-        "Digit2" | "Numpad2" => Some(ModeCommand::Set(CameraMode::Ground)),
-        "Digit3" | "Numpad3" => Some(ModeCommand::Set(CameraMode::Map)),
-        _ => None,
+        _ => mode_digit_target(code).map(ModeCommand::Set),
     }
+}
+
+/// The modes of the bottom bar, in its order (Carte, Vol, Au sol, Trail):
+/// the digit of a mode is its position, from 1.
+pub const MODE_BAR: [CameraMode; 4] = [
+    CameraMode::Map,
+    CameraMode::Flight,
+    CameraMode::Ground,
+    CameraMode::Trail,
+];
+
+/// The digit key (1 to 4) of a mode, its position in the mode bar.
+pub fn mode_digit(mode: CameraMode) -> u8 {
+    MODE_BAR
+        .iter()
+        .position(|m| *m == mode)
+        .map_or(0, |i| i as u8 + 1)
+}
+
+/// The mode of `Digit1`…`Digit4` (top row or numeric keypad).
+pub fn mode_digit_target(code: &str) -> Option<CameraMode> {
+    let digit = code
+        .strip_prefix("Digit")
+        .or_else(|| code.strip_prefix("Numpad"))?;
+    let n: usize = digit.parse().ok()?;
+    (1..=MODE_BAR.len()).contains(&n).then(|| MODE_BAR[n - 1])
 }
 
 /// Mode after `command` from `current`.
@@ -1007,26 +1031,47 @@ mod tests {
         }
     }
 
+    /// US-33 (P1-2): the digit of each mode is its place in the bar, and
+    /// the bar order is the G cycle.
+    #[test]
+    fn mode_digits_follow_the_bar() {
+        let digits: Vec<u8> = MODE_BAR.iter().map(|m| mode_digit(*m)).collect();
+        assert_eq!(digits, vec![1, 2, 3, 4]);
+        for (i, mode) in MODE_BAR.iter().enumerate() {
+            let code = format!("Digit{}", i + 1);
+            assert_eq!(mode_digit_target(&code), Some(*mode));
+            assert_eq!(mode.next(), MODE_BAR[(i + 1) % MODE_BAR.len()]);
+        }
+    }
+
     /// US-16 replaced the two-way toggle by a three-way cycle (Carte → Vol →
-    /// Au sol → Carte): the toggle assertions became cycle assertions; the
-    /// physical keys 1 and 2 are unchanged, 3 is new.
+    /// Au sol → Carte), US-22 added the Trail; US-33 (P1-2) aligned the
+    /// digits with the mode bar: 1 Carte, 2 Vol, 3 Au sol, 4 Trail.
     #[test]
     fn mode_keys_are_physical() {
         assert_eq!(mode_command("KeyG"), Some(ModeCommand::Cycle));
         assert_eq!(
             mode_command("Digit1"),
-            Some(ModeCommand::Set(CameraMode::Flight))
+            Some(ModeCommand::Set(CameraMode::Map))
         );
         assert_eq!(
             mode_command("Numpad2"),
-            Some(ModeCommand::Set(CameraMode::Ground))
+            Some(ModeCommand::Set(CameraMode::Flight))
         );
         assert_eq!(
             mode_command("Digit3"),
-            Some(ModeCommand::Set(CameraMode::Map))
+            Some(ModeCommand::Set(CameraMode::Ground))
+        );
+        assert_eq!(
+            mode_command("Digit4"),
+            Some(ModeCommand::Set(CameraMode::Trail))
         );
         assert_eq!(mode_command("g"), None);
         assert_eq!(mode_command("KeyW"), None);
+        assert_eq!(mode_command("Digit5"), None);
+        assert_eq!(mode_command("Digit0"), None);
+        assert_eq!(mode_command("Numpad5"), None);
+        assert_eq!(mode_command("NumpadAdd"), None);
         let flight = apply_mode_command(CameraMode::Map, ModeCommand::Cycle);
         assert_eq!(flight, CameraMode::Flight);
         let ground = apply_mode_command(flight, ModeCommand::Cycle);
@@ -1038,9 +1083,6 @@ mod tests {
             apply_mode_command(trail, ModeCommand::Cycle),
             CameraMode::Map
         );
-        // Decision 23: no number key for the modes beyond the existing ones.
-        assert_eq!(mode_command("Digit4"), None);
-        assert_eq!(mode_command("Numpad4"), None);
         assert_eq!(
             apply_mode_command(ground, ModeCommand::Set(CameraMode::Ground)),
             CameraMode::Ground

@@ -35,7 +35,7 @@
 }
 
 #summit-query::placeholder {
-  color: #8592a3;
+  color: var(--ink-dim);
 }
 
 #summit-query:focus-visible {
@@ -83,7 +83,7 @@
 
 .hit-alt {
   margin-left: 8px;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 13px;
   line-height: 18px;
   font-weight: 500;
@@ -92,7 +92,7 @@
 
 .hit-local {
   display: block;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 12px;
   line-height: 16px;
   font-weight: 400;
@@ -101,7 +101,7 @@
 /* No match: the design's sentence, not selectable. */
 .hit-empty {
   padding: 8px 12px;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 13px;
   line-height: 18px;
   cursor: default;

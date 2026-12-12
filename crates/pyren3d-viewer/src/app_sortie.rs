@@ -1540,10 +1540,12 @@ impl App {
             pyren3d_terrain::sortie::ui::DEST_SLOT,
             &pyren3d_terrain::destination::ui::line_markup(g.active(), self.dest_choosing()),
         );
-        let (dest_text, dest_right) = self.dest_line_fields();
+        let (dest_text, dest_right, dest_night) = self.dest_line_fields();
         let fields = vec![
             ("so-dest", dest_text),
             ("so-dest-r", dest_right),
+            // US-33 (S-3a): « Arrivée de nuit · … » under the line.
+            ("so-night", dest_night),
             (
                 "so-badge",
                 badge(&BarView {

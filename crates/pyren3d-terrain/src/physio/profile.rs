@@ -241,6 +241,21 @@ pub struct Draft {
     pub sweat_rate: String,
     pub sweat_temp: String,
     pub sweat_zone: Option<u8>,
+    /// US-33 (P1-3): the inline feedback of the last « Estimer ».
+    pub estimate_note: Option<EstimateNote>,
+}
+
+/// US-33 (P1-3): what « Estimer » says next to its field: the value and the
+/// method (`ok`), or which fields are missing — never silence.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EstimateNote {
+    /// The field estimated (VO2max or FC max).
+    pub field: Field,
+    pub ok: bool,
+    /// « ≈ 52,4 ml·kg⁻¹·min⁻¹ » (ok) or the missing fields.
+    pub text: String,
+    /// « Uth 2004 : 15,3 × FC max / FC de repos = 15,3 × 190 / 56 » (ok).
+    pub method: String,
 }
 
 /// « 68 », « 56,9 » (decimal comma).
@@ -333,6 +348,7 @@ impl Draft {
             sweat_rate: p.sweat_rate_l_h.map(format_number).unwrap_or_default(),
             sweat_temp: p.sweat_ref_temp_c.map(format_number).unwrap_or_default(),
             sweat_zone: p.sweat_ref_zone,
+            estimate_note: None,
         }
     }
 
@@ -406,6 +422,115 @@ impl Draft {
                 Ok(v)
             }
             _ => Err("Saisissez la FC max et la FC de repos pour estimer le VO2max."),
+        }
+    }
+
+    /// US-33 (P1-3): « Estimer » with its inline feedback (also stored in
+    /// `estimate_note`). `vo2`: the VO2max (Uth 2004), else the FC max
+    /// (Tanaka 2001).
+    pub fn estimate_with_note(&mut self, vo2: bool) -> EstimateNote {
+        let note = if vo2 {
+            self.vo2max_note()
+        } else {
+            self.hr_max_note()
+        };
+        self.estimate_note = Some(note.clone());
+        note
+    }
+
+    fn hr_max_note(&mut self) -> EstimateNote {
+        let field = Field::HrMax;
+        match self.estimate_hr_max() {
+            Ok(hr) => {
+                let age = self.number(Field::Age).unwrap_or_default();
+                EstimateNote {
+                    field,
+                    ok: true,
+                    text: format!("≈\u{a0}{}\u{202f}bpm", format_number(hr)),
+                    method: format!(
+                        "Tanaka 2001 : 208 − 0,7 × âge = 208 − 0,7 × {}",
+                        format_number(age)
+                    ),
+                }
+            }
+            Err(_) => {
+                let text = match parse_number(&self.age) {
+                    Ok(Some(_)) => {
+                        "Âge hors plage (10 à 100 ans) : corrigez l’âge pour estimer la FC max."
+                    }
+                    Err(_) => {
+                        "Âge illisible : saisissez un nombre d’années pour estimer la FC max."
+                    }
+                    Ok(None) => "Il manque l’âge : saisissez-le pour estimer la FC max.",
+                };
+                EstimateNote {
+                    field,
+                    ok: false,
+                    text: text.into(),
+                    method: String::new(),
+                }
+            }
+        }
+    }
+
+    fn vo2max_note(&mut self) -> EstimateNote {
+        let field = Field::Vo2max;
+        let max = self.number(Field::HrMax);
+        let rest = self.number(Field::HrRest);
+        match self.estimate_vo2max() {
+            Ok(v) => EstimateNote {
+                field,
+                ok: true,
+                text: format!("≈\u{a0}{}\u{202f}ml·kg⁻¹·min⁻¹", format_number(v)),
+                method: format!(
+                    "Uth 2004 : 15,3 × FC max / FC de repos = 15,3 × {} / {}",
+                    format_number(max.unwrap_or_default()),
+                    format_number(rest.unwrap_or_default())
+                ),
+            },
+            Err(_) => {
+                let max_ok = max.filter(|&x| in_range(x, HR_MAX));
+                let rest_ok = rest.filter(|&x| in_range(x, HR_REST));
+                let mut missing = Vec::new();
+                let mut wrong = Vec::new();
+                match (max, max_ok) {
+                    (None, _) => missing.push("la FC max"),
+                    (Some(_), None) => wrong.push("FC max entre 120 et 230\u{202f}bpm"),
+                    _ => {}
+                }
+                match (rest, rest_ok) {
+                    (None, _) => missing.push("la FC de repos"),
+                    (Some(_), None) => wrong.push("FC de repos entre 30 et 110\u{202f}bpm"),
+                    _ => {}
+                }
+                let text = if !missing.is_empty() {
+                    let mut t =
+                        format!("Il manque {} pour estimer le VO2max.", missing.join(" et "));
+                    if max.is_none() && self.number(Field::Age).is_some_and(|a| in_range(a, AGE)) {
+                        t.push_str(
+                            " La FC max peut s’estimer depuis l’âge (« Estimer » ci-dessous).",
+                        );
+                    } else if max.is_none() {
+                        t.push_str(
+                            " Sans FC max mesurée, saisissez l’âge puis « Estimer » la FC max.",
+                        );
+                    }
+                    t
+                } else if !wrong.is_empty() {
+                    format!("Valeurs hors plage : {}.", wrong.join(" ; "))
+                } else {
+                    format!(
+                        "FC max − FC de repos inférieure à {}\u{202f}bpm : vérifiez les deux valeurs.",
+                        format_number(HR_RESERVE_MIN)
+                    )
+                };
+                EstimateNote {
+                    field,
+                    ok: false,
+                    text,
+                    method: String::new(),
+                }
+            }
         }
     }
 
@@ -688,6 +813,90 @@ pub(crate) mod tests {
             hr_rest: "50".into(),
             ..Draft::default()
         }
+    }
+
+    /// US-33 (P1-3): « Estimer » always answers inline — value, method and
+    /// tag, or the missing fields.
+    #[test]
+    fn estimate_notes_say_value_and_method_or_what_is_missing() {
+        let mut d = Draft {
+            hr_max: "190".into(),
+            hr_rest: "56".into(),
+            ..Draft::default()
+        };
+        let n = d.estimate_with_note(true);
+        assert!(n.ok);
+        assert_eq!(n.field, Field::Vo2max);
+        assert_eq!(n.text, "≈\u{a0}51,9\u{202f}ml·kg⁻¹·min⁻¹");
+        assert_eq!(
+            n.method,
+            "Uth 2004 : 15,3 × FC max / FC de repos = 15,3 × 190 / 56"
+        );
+        assert_eq!(d.vo2max, "51,9");
+        assert!(d.vo2max_estimated);
+        assert_eq!(d.estimate_note.as_ref(), Some(&n));
+
+        // Nothing typed: both HRs named, and the way to the FC max.
+        let mut e = Draft::default();
+        let n = e.estimate_with_note(true);
+        assert!(!n.ok);
+        assert!(
+            n.text.starts_with("Il manque la FC max et la FC de repos"),
+            "{}",
+            n.text
+        );
+        assert!(n.text.contains("l’âge"), "{}", n.text);
+        assert!(e.vo2max.is_empty());
+        // Only the resting HR missing, the age there.
+        let mut e = Draft {
+            hr_max: "185".into(),
+            age: "40".into(),
+            ..Draft::default()
+        };
+        let n = e.estimate_with_note(true);
+        assert_eq!(n.text, "Il manque la FC de repos pour estimer le VO2max.");
+        // Out of range, then a reserve too small.
+        let mut e = Draft {
+            hr_max: "300".into(),
+            hr_rest: "50".into(),
+            ..Draft::default()
+        };
+        assert!(e
+            .estimate_with_note(true)
+            .text
+            .contains("FC max entre 120 et 230"));
+        let mut e = Draft {
+            hr_max: "130".into(),
+            hr_rest: "110".into(),
+            ..Draft::default()
+        };
+        assert!(e.estimate_with_note(true).text.contains("inférieure à 30"));
+
+        // FC max from the age (Tanaka 2001), or the age asked for.
+        let mut h = Draft {
+            age: "40".into(),
+            ..Draft::default()
+        };
+        let n = h.estimate_with_note(false);
+        assert!(n.ok);
+        assert_eq!(n.field, Field::HrMax);
+        assert_eq!(n.text, "≈\u{a0}180\u{202f}bpm");
+        assert_eq!(n.method, "Tanaka 2001 : 208 − 0,7 × âge = 208 − 0,7 × 40");
+        let mut h = Draft::default();
+        let n = h.estimate_with_note(false);
+        assert!(!n.ok);
+        assert_eq!(
+            n.text,
+            "Il manque l’âge : saisissez-le pour estimer la FC max."
+        );
+        let mut h = Draft {
+            age: "7".into(),
+            ..Draft::default()
+        };
+        assert!(h
+            .estimate_with_note(false)
+            .text
+            .starts_with("Âge hors plage"));
     }
 
     #[test]

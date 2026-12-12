@@ -371,6 +371,11 @@ impl OrthoGpu {
     }
 
     /// Tiles waiting for their classification.
+    /// US-33 (S-5): orthophoto requests in flight (PNOA and IGN France).
+    pub fn in_flight(&self) -> usize {
+        self.pending.len() + self.fr_pending.len()
+    }
+
     pub fn classify_backlog(&self) -> usize {
         self.classify_queue.len()
     }

@@ -25,8 +25,6 @@ use web_sys::{Document, Element, HtmlElement, MouseEvent, PointerEvent, WheelEve
 use super::{App, Camera, FlightKind, SummitFlight};
 use crate::photos;
 
-/// `localStorage` key: the help overlay was shown once.
-const HELP_SEEN_KEY: &str = "pyrenees3d.commandes.vuee";
 /// Flight look, degrees per pixel (unchanged from US-04, PR #13 sign).
 const LOOK_YAW_DEG_PER_PX: f32 = 0.12;
 const LOOK_PITCH_DEG_PER_PX: f32 = 0.10;
@@ -825,19 +823,6 @@ pub(super) fn close_help() {
             let _ = html.blur();
         }
     }
-}
-
-/// First visit: the help opens once, remembered in `localStorage`.
-pub(super) fn show_help_first_visit() {
-    let Some(storage) = web_sys::window().and_then(|window| window.local_storage().ok().flatten())
-    else {
-        return;
-    };
-    if storage.get_item(HELP_SEEN_KEY).ok().flatten().is_some() {
-        return;
-    }
-    let _ = storage.set_item(HELP_SEEN_KEY, "1");
-    open_help();
 }
 
 /// The pointer is on the compass, the « ? » button or the help overlay.

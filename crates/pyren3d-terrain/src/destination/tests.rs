@@ -1631,3 +1631,65 @@ fn vetement_is_enabled_only_when_a_layer_can_change_and_its_list_keeps_working()
         }
     }
 }
+
+/// US-33 (S-3a): the night banner after the sunset (or before the
+/// sunrise), nothing in daylight; Paris civil times, French format.
+#[test]
+fn night_arrival_banner_after_sunset_only() {
+    use super::ui::{night_arrival_text, preview_markup, Preview};
+    // 12 Dec 2026, Paris = UTC+1: sunrise 07:52 (06:52 UTC), sunset 17:24
+    // (16:24 UTC).
+    let day = 1_797_033_600.0; // 2026-12-12 00:00 UTC
+    let rise = day + 6.0 * 3600.0 + 52.0 * 60.0;
+    let set = day + 16.0 * 3600.0 + 24.0 * 60.0;
+    let late = day + 18.0 * 3600.0 + 40.0 * 60.0; // 19:40 Paris
+    let text = night_arrival_text(late, Some((rise, set)), true).expect("night");
+    assert_eq!(
+        text,
+        format!(
+            "Arrivée de nuit · ~{}, coucher du soleil {} — prévoyez une frontale",
+            crate::sun::format_hour_minute(19, 40),
+            crate::sun::format_hour_minute(17, 24)
+        )
+    );
+    // Simulated time: no « ~ ».
+    assert!(night_arrival_text(late, Some((rise, set)), false)
+        .unwrap()
+        .starts_with(&format!(
+            "Arrivée de nuit · {}",
+            crate::sun::format_hour_minute(19, 40)
+        )));
+    // Daylight: nothing; one minute before the sunset still nothing.
+    assert_eq!(
+        night_arrival_text(day + 12.0 * 3600.0, Some((rise, set)), true),
+        None
+    );
+    assert_eq!(
+        night_arrival_text(set - 60.0, Some((rise, set)), true),
+        None
+    );
+    // Before the sunrise: the sunrise is given.
+    let dawn = night_arrival_text(day + 5.0 * 3600.0, Some((rise, set)), true).unwrap();
+    assert!(dawn.contains("lever du soleil"), "{dawn}");
+    assert!(
+        dawn.contains(&crate::sun::format_hour_minute(7, 52)),
+        "{dawn}"
+    );
+    // No ephemeris (polar): nothing.
+    assert_eq!(night_arrival_text(late, None, true), None);
+    // In the card: an amber status line.
+    let v = Preview {
+        title: "Pic".into(),
+        duration: "6 h".into(),
+        night: Some(text.clone()),
+        ..Preview::default()
+    };
+    let html = preview_markup(&v);
+    assert!(html.contains(r#"<p class="dc-night" role="status" data-night="1">"#));
+    assert!(html.contains("prévoyez une frontale"));
+    let html = preview_markup(&Preview {
+        title: "Pic".into(),
+        ..Preview::default()
+    });
+    assert!(!html.contains("dc-night"));
+}

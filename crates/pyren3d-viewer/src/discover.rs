@@ -24,6 +24,8 @@ pub enum DiscoverAction {
     Open(Option<String>),
     Close,
     SetStart(String),
+    /// US-33: « Réinitialiser » (every filter and the sort back to default).
+    Reset,
     DurationMin(u32),
     DurationMax(u32),
     AscentMax(u32),
@@ -156,6 +158,7 @@ pub fn wire(document: &web_sys::Document) {
             let rank = rank_of(&button);
             let action = match (button.get_attribute("data-action").as_deref(), rank) {
                 (Some("close"), _) => Some(DiscoverAction::Close),
+                (Some("reset"), _) => Some(DiscoverAction::Reset),
                 (Some("voir"), Some(i)) => Some(DiscoverAction::Voir(i)),
                 (Some("realiste"), Some(i)) => Some(DiscoverAction::Realiste(i)),
                 (Some("profil"), _) => Some(DiscoverAction::Profil),
@@ -166,6 +169,44 @@ pub fn wire(document: &web_sys::Document) {
                 event.stop_propagation();
                 push(action);
                 blur_after_click(&event);
+            }
+            return;
+        }
+        // US-33 (S-4): the accordion headers open and close in the page.
+        if let Some(head) = closest(ev, "[data-acc-toggle]") {
+            event.prevent_default();
+            toggle_section(&head);
+            return;
+        }
+        // The « Départ » combobox: an option chosen, or the arrow button.
+        if let Some(opt) = closest(ev, "#dc-start-list [data-start]") {
+            event.prevent_default();
+            combo_choose(&opt);
+            return;
+        }
+        // A click in the field opens the full list, its text selected.
+        if let Some(input) = target_el(ev)
+            .filter(|el| el.id() == "dc-start")
+            .and_then(|el| el.dyn_into::<HtmlInputElement>().ok())
+        {
+            if !combo_is_open() {
+                combo_filter("");
+                combo_open();
+                input.select();
+            }
+            return;
+        }
+        if closest(ev, "[data-combo=\"toggle\"]").is_some() {
+            event.prevent_default();
+            let open = combo_is_open();
+            if open {
+                combo_close();
+            } else {
+                combo_filter("");
+                combo_open();
+            }
+            if let Some(input) = combo_input() {
+                let _ = input.focus();
             }
             return;
         }
@@ -196,6 +237,11 @@ pub fn wire(document: &web_sys::Document) {
         else {
             return;
         };
+        if input.id() == "dc-start" {
+            combo_filter(&input.value());
+            combo_open();
+            return;
+        }
         let value: u32 = input.value().parse().unwrap_or(0);
         let action = match input.get_attribute("data-control").as_deref() {
             Some("dur-min") => DiscoverAction::DurationMin(value),
@@ -217,6 +263,60 @@ pub fn wire(document: &web_sys::Document) {
             _ => {}
         }
     });
+    // The combobox keys: ↑ / ↓ move, Entrée chooses, Échap closes the list
+    // (a second Échap closes the panel as before).
+    listen(&panel, "keydown", |event: web_sys::KeyboardEvent| {
+        let on_combo = target_el(event.as_ref()).is_some_and(|el| el.id() == "dc-start");
+        if !on_combo {
+            return;
+        }
+        match event.key().as_str() {
+            "ArrowDown" | "ArrowUp" => {
+                event.prevent_default();
+                event.stop_propagation();
+                if !combo_is_open() {
+                    combo_filter("");
+                    combo_open();
+                }
+                combo_move(if event.key() == "ArrowDown" { 1 } else { -1 });
+            }
+            "Enter" => {
+                event.prevent_default();
+                event.stop_propagation();
+                if let Some(opt) = combo_active() {
+                    combo_choose(&opt);
+                } else if combo_is_open() {
+                    combo_close();
+                }
+            }
+            "Escape" if combo_is_open() => {
+                event.prevent_default();
+                event.stop_propagation();
+                combo_close();
+                combo_restore_text();
+            }
+            "Home" | "End" => {}
+            _ => {
+                // Typing stays in the field (no viewer shortcut).
+                event.stop_propagation();
+            }
+        }
+    });
+    listen(&panel, "focusout", |event: web_sys::FocusEvent| {
+        let leaving = target_el(event.as_ref()).is_some_and(|el| el.id() == "dc-start");
+        if !leaving {
+            return;
+        }
+        let inside = event
+            .related_target()
+            .and_then(|t| t.dyn_into::<Element>().ok())
+            .and_then(|el| el.closest("#dc-start-combo").ok().flatten())
+            .is_some();
+        if !inside {
+            combo_close();
+            combo_restore_text();
+        }
+    });
     listen(&panel, "pointerover", |event: Event| {
         let rank = closest(&event, "[data-route]").and_then(|row| rank_of(&row));
         push(DiscoverAction::Hover(rank));
@@ -224,12 +324,210 @@ pub fn wire(document: &web_sys::Document) {
     listen(&panel, "pointerleave", |_event: Event| {
         push(DiscoverAction::Hover(None));
     });
+    // US-33 (S-4): focusing the combobox selects its text, so typing
+    // replaces the chosen start instead of adding to it.
+    listen(&panel, "focusin", |event: Event| {
+        if let Some(input) = target_el(&event)
+            .filter(|el| el.id() == "dc-start")
+            .and_then(|el| el.dyn_into::<HtmlInputElement>().ok())
+        {
+            input.select();
+        }
+    });
     listen(&panel, "focusin", |event: Event| {
         if let Some(rank) = closest(&event, "[data-route]").and_then(|row| rank_of(&row)) {
             push(DiscoverAction::Hover(Some(rank)));
         }
     });
     expose_hooks();
+}
+
+// --- US-33 (S-4): accordion and « Départ » combobox ------------------------
+
+fn toggle_section(head: &Element) {
+    let open = head.get_attribute("aria-expanded").as_deref() != Some("true");
+    set_attr(head, "aria-expanded", if open { "true" } else { "false" });
+    if let Some(body) = head
+        .get_attribute("aria-controls")
+        .and_then(|id| element(&id))
+    {
+        set_hidden(&body, !open);
+    }
+}
+
+fn combo_input() -> Option<HtmlInputElement> {
+    element("dc-start").and_then(|el| el.dyn_into::<HtmlInputElement>().ok())
+}
+
+fn combo_is_open() -> bool {
+    element("dc-start-list").is_some_and(|l| !l.has_attribute("hidden"))
+}
+
+fn combo_open() {
+    if let Some(list) = element("dc-start-list") {
+        set_hidden(&list, false);
+    }
+    if let Some(input) = combo_input() {
+        set_attr(&input, "aria-expanded", "true");
+    }
+}
+
+fn combo_close() {
+    if let Some(list) = element("dc-start-list") {
+        set_hidden(&list, true);
+    }
+    if let Some(input) = combo_input() {
+        set_attr(&input, "aria-expanded", "false");
+        let _ = input.remove_attribute("aria-activedescendant");
+    }
+    for opt in combo_options(false) {
+        let _ = opt.class_list().remove_1("is-active");
+    }
+}
+
+/// The options (`visible`: only those the filter keeps).
+fn combo_options(visible: bool) -> Vec<Element> {
+    let mut out = Vec::new();
+    if let Some(list) = element("dc-start-list") {
+        if let Ok(nodes) = list.query_selector_all("[data-start]") {
+            for i in 0..nodes.length() {
+                if let Some(el) = nodes.item(i).and_then(|n| n.dyn_into::<Element>().ok()) {
+                    if !visible || !el.has_attribute("hidden") {
+                        out.push(el);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Keeps the options whose folded name contains the folded `query`
+/// (accent- and case-insensitive); group headers follow their options.
+fn combo_filter(query: &str) {
+    let q = pyren3d_terrain::fold_name(query.trim());
+    let Some(list) = element("dc-start-list") else {
+        return;
+    };
+    let mut shown_groups: Vec<String> = Vec::new();
+    let mut any = false;
+    for opt in combo_options(false) {
+        let fold = opt.get_attribute("data-fold").unwrap_or_default();
+        let keep = q.is_empty() || fold.contains(&q);
+        set_hidden(&opt, !keep);
+        let _ = opt.class_list().remove_1("is-active");
+        if keep {
+            any = true;
+            shown_groups.push(opt.get_attribute("data-group").unwrap_or_default());
+        }
+    }
+    if let Ok(heads) = list.query_selector_all(".dc-combo-group") {
+        for i in 0..heads.length() {
+            if let Some(el) = heads.item(i).and_then(|n| n.dyn_into::<Element>().ok()) {
+                let g = el.get_attribute("data-group").unwrap_or_default();
+                set_hidden(&el, !shown_groups.contains(&g));
+            }
+        }
+    }
+    if let Ok(Some(empty)) = list.query_selector(".dc-combo-empty") {
+        set_hidden(&empty, any);
+    }
+    if let Some(input) = combo_input() {
+        let _ = input.remove_attribute("aria-activedescendant");
+    }
+}
+
+fn combo_active() -> Option<Element> {
+    combo_options(true)
+        .into_iter()
+        .find(|o| o.class_list().contains("is-active"))
+}
+
+fn combo_move(step: i32) {
+    let opts = combo_options(true);
+    if opts.is_empty() {
+        return;
+    }
+    let current = opts
+        .iter()
+        .position(|o| o.class_list().contains("is-active"));
+    let n = opts.len() as i32;
+    let next = match current {
+        Some(i) => (i as i32 + step).rem_euclid(n) as usize,
+        None if step > 0 => 0,
+        None => opts.len() - 1,
+    };
+    for (i, o) in opts.iter().enumerate() {
+        let _ = o.class_list().toggle_with_force("is-active", i == next);
+    }
+    if let Some(input) = combo_input() {
+        set_attr(&input, "aria-activedescendant", &opts[next].id());
+    }
+    // Keep the active option in view inside the list.
+    if let (Some(html), Some(list)) = (
+        opts[next].dyn_ref::<HtmlElement>(),
+        element("dc-start-list"),
+    ) {
+        let (top, h) = (html.offset_top(), html.offset_height());
+        let (scroll, view) = (list.scroll_top(), list.client_height());
+        if top < scroll {
+            list.set_scroll_top(top);
+        } else if top + h > scroll + view {
+            list.set_scroll_top(top + h - view);
+        }
+    }
+}
+
+fn combo_choose(opt: &Element) {
+    let id = opt.get_attribute("data-start").unwrap_or_default();
+    if let Some(input) = combo_input() {
+        input.set_value(&opt.text_content().unwrap_or_default());
+        set_attr(&input, "data-value", &id);
+    }
+    combo_close();
+    combo_filter("");
+    push(DiscoverAction::SetStart(id));
+}
+
+/// The field shows the chosen start again (after Échap or leaving it).
+fn combo_restore_text() {
+    let Some(input) = combo_input() else {
+        return;
+    };
+    let id = input.get_attribute("data-value").unwrap_or_default();
+    let text = combo_options(false)
+        .into_iter()
+        .find(|o| o.get_attribute("data-start").as_deref() == Some(id.as_str()))
+        .and_then(|o| o.text_content())
+        .unwrap_or_default();
+    if input.value() != text {
+        input.set_value(&text);
+    }
+    combo_filter("");
+}
+
+/// The combobox follows the state: chosen option, field text (unless the
+/// user is typing in it).
+fn sync_combo(start: &str) {
+    let Some(input) = combo_input() else {
+        return;
+    };
+    let mut text = String::new();
+    for opt in combo_options(false) {
+        let on = opt.get_attribute("data-start").as_deref() == Some(start);
+        set_attr(&opt, "aria-selected", if on { "true" } else { "false" });
+        if on {
+            text = opt.text_content().unwrap_or_default();
+        }
+    }
+    set_attr(&input, "data-value", start);
+    let typing = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element())
+        .is_some_and(|a| a.id() == "dc-start");
+    if !typing && input.value() != text {
+        input.set_value(&text);
+    }
 }
 
 fn set_hidden(el: &Element, hidden: bool) {
@@ -333,6 +631,8 @@ pub struct Controls<'a> {
     pub destinations: [(&'a str, bool); 4],
     /// US-29: the water switch.
     pub water: bool,
+    /// US-33 (S-4): the accordion headers.
+    pub summaries: &'a [pyren3d_terrain::discover::ui::SectionSummary],
 }
 
 fn set_input(id: &str, value: u32) {
@@ -347,10 +647,23 @@ fn set_input(id: &str, value: u32) {
 /// Syncs the controls (after a hook or a reset; a user's own gesture is
 /// already there).
 pub fn sync_controls(c: &Controls<'_>) {
-    if let Some(select) = element("dc-start").and_then(|el| el.dyn_into::<HtmlSelectElement>().ok())
-    {
-        if select.value() != c.start {
-            select.set_value(c.start);
+    sync_combo(c.start);
+    // US-33 (S-4): the section headers (summary and count badge).
+    for sum in c.summaries {
+        set_text(&format!("dc-acc-{}-sum", sum.key), &sum.text);
+        let id = format!("dc-acc-{}-count", sum.key);
+        set_text(&id, &sum.count.to_string());
+        if let Some(el) = element(&id) {
+            set_hidden(&el, sum.count == 0);
+            set_attr(
+                &el,
+                "aria-label",
+                &match sum.count {
+                    0 => String::new(),
+                    1 => "1 filtre actif".to_string(),
+                    n => format!("{n} filtres actifs"),
+                },
+            );
         }
     }
     if let Some(note) = element("dc-start-note") {

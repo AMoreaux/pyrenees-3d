@@ -110,6 +110,20 @@ impl Default for State {
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
+    /// US-33 (S-2): the text last painted in the HUD « Profil » pill.
+    static PILL: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// US-33 (S-2): « Profil » / « Profil · VO2 52 » in the HUD pill.
+fn paint_pill() {
+    let text = pyren3d_terrain::physio::ui::hud_pill_text(active_profile().as_ref());
+    if PILL.with(|p| *p.borrow() == text) {
+        return;
+    }
+    if let Some(el) = element("profil-pill-text") {
+        el.set_text_content(Some(&text));
+        PILL.with(|p| *p.borrow_mut() = text);
+    }
 }
 
 fn st<R>(f: impl FnOnce(&mut State) -> R) -> R {
@@ -216,6 +230,7 @@ pub fn frame(altitude: Option<f64>, readout: serde_json::Value, trail_sub: &str)
     if first {
         start();
     }
+    paint_pill();
     let dev = st(|s| s.dev);
     let uid = if dev {
         Some(DEV_UID.to_string())
@@ -493,22 +508,15 @@ fn read_fields() {
     }
 }
 
+/// « Estimer »: the value and its method, or the missing fields, inline
+/// under the field (US-33, P1-3).
 fn estimate(which: &str) {
     read_fields();
-    let result = st(|s| {
-        if which == "hrmax" {
-            s.draft.estimate_hr_max().err().map(|e| (Field::HrMax, e))
-        } else {
-            s.draft.estimate_vo2max().err().map(|e| (Field::Vo2max, e))
-        }
+    st(|s| {
+        s.draft.estimate_with_note(which != "hrmax");
     });
     paint();
     refresh_live();
-    if let Some((field, message)) = result {
-        if let Some(el) = element(&format!("{}-err", field.id())) {
-            el.set_text_content(Some(message));
-        }
-    }
 }
 
 fn save() {
@@ -739,6 +747,18 @@ fn listen<E: wasm_bindgen::convert::FromWasmAbi + 'static>(
 }
 
 pub fn wire(document: &web_sys::Document) {
+    // US-33 (S-2): the HUD pill opens the form.
+    if let Some(pill) = document.get_element_by_id("profil-pill") {
+        listen(&pill, "click", |event: MouseEvent| {
+            event.prevent_default();
+            event.stop_propagation();
+            if is_open() {
+                close();
+            } else {
+                open(false);
+            }
+        });
+    }
     if let Some(host) = document.get_element_by_id("profil-dialog") {
         listen(&host, "click", |event: MouseEvent| {
             let Some(target) = event.target().and_then(|t| t.dyn_into::<Element>().ok()) else {
@@ -768,10 +788,26 @@ pub fn wire(document: &web_sys::Document) {
             }
             if let Some(field) = Field::from_id(&input.id()) {
                 let value = input.value();
-                st(|s| {
+                // A typed input in an estimate's field makes its note stale.
+                let stale = st(|s| {
                     s.draft.set(field, &value);
                     s.message = None;
+                    let stale = matches!(
+                        field,
+                        Field::Vo2max | Field::HrMax | Field::HrRest | Field::Age
+                    ) && s.draft.estimate_note.is_some();
+                    if stale {
+                        s.draft.estimate_note = None;
+                    }
+                    stale
                 });
+                if stale {
+                    for id in ["pf-vo2max-est", "pf-hrmax-est"] {
+                        if let Some(el) = element(id) {
+                            el.remove();
+                        }
+                    }
+                }
                 refresh_live();
             }
         });
@@ -862,6 +898,9 @@ fn info_json() -> String {
                 "hr_max_estimated": s.draft.hr_max_estimated,
                 "sweat_rate": s.draft.sweat_rate, "sweat_temp": s.draft.sweat_temp,
                 "sweat_zone": s.draft.sweat_zone,
+                "estimate_note": s.draft.estimate_note.as_ref().map(|n| serde_json::json!({
+                    "field": n.field.id(), "ok": n.ok, "text": n.text, "method": n.method,
+                })),
             },
             "errors": s.errors.iter().map(|(f, e)| serde_json::json!({"field": f.id(), "message": e})).collect::<Vec<_>>(),
             "message": view_message(s),
@@ -938,7 +977,9 @@ fn debug_set(options: JsValue) {
         action("revoke", None);
     } else if v.get("confirm").and_then(|c| c.as_bool()) == Some(true) {
         action("revoke-confirm", None);
-    } else if v.get("close").and_then(|c| c.as_bool()) == Some(true) {
+    } else if v.get("close").and_then(|c| c.as_bool()) == Some(true)
+        || v.get("cancel").and_then(|c| c.as_bool()) == Some(true)
+    {
         close();
     }
 }

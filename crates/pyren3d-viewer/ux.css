@@ -1,0 +1,700 @@
+/* US-33 « Passe UX globale » : réglages partagés du HUD verre dépoli.
+   D'ici partent les variables d'encre (P1-4, contraste AA), la hauteur
+   réservée aux attributions en bas à droite (P0-2, --credits-h) et la
+   barre de défilement sombre des panneaux défilables (P1-5). */
+
+:root {
+  /* Encre secondaire et tertiaire sur la vitre (62 % #0E141E, flou 14 px).
+     #B7C0CC et #8592A3 passaient sous le seuil AA de 4,5:1 sur le fond
+     effectif du panneau ; ces deux tons plus clairs le dépassent sur le
+     verre composite courant. */
+  --ink: #ccd3dc;
+  --ink-dim: #b7c0cc;
+  /* Place réservée, en bas à droite, au bloc compact des attributions
+     (une ligne repliée). Les panneaux de la pile droite (« Habillage »,
+     « Détail du relief ») s'arrêtent au-dessus. */
+  --credits-h: 36px;
+}
+
+/* P0-2 — attributions compactes, ancrées en bas à droite dans leur propre
+   bande : une ligne « © … » repliée, détail des licences au clic. */
+#credits {
+  position: fixed;
+  right: 12px;
+  bottom: 10px;
+  z-index: 4;
+  box-sizing: border-box;
+  width: min(360px, 44vw);
+  pointer-events: none;
+  font: 400 9.5px/13px Inter, "Segoe UI", sans-serif;
+  color: var(--ink-dim);
+  text-align: right;
+}
+
+#credit-mdt05[hidden],
+#credit-meteo[hidden] {
+  display: none;
+}
+
+#credits details {
+  pointer-events: auto;
+  max-height: 200px;
+  padding: 3px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 9px;
+  background: rgba(11, 16, 24, 0.66);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  overflow: auto;
+}
+
+#credits summary {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  list-style: none;
+}
+
+#credits summary::-webkit-details-marker {
+  display: none;
+}
+
+#credits a {
+  color: inherit;
+}
+
+/* P1-5 — barre de défilement sombre et fine, partout : les panneaux
+   défilables (Découvrir, Profil, Sac, catalogue, fiche refuge, bilan…)
+   vivent sur la vitre sombre du HUD, jamais sur une barre claire. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(243, 245, 247, 0.28) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background: rgba(243, 245, 247, 0.28);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(243, 245, 247, 0.42);
+}
+
+/* ------------------------------------------------------------------------
+   S-1 — « Réglages · Couches »: one drawer on the right edge, above its
+   pill, the pill above the attributions. Its width (plus a 12 px gap) is
+   --ux-drawer-w on <html> while open, 0 closed: the right-anchored HUD
+   (cards, weather pill, sun pill, compass, Trail dock and action rail)
+   moves by it, so nothing sits under the drawer. */
+
+:root {
+  --ux-drawer-w: 0px;
+  --ux-drawer-gap: 12px;
+}
+
+html[data-reglages="open"] {
+  --ux-drawer-w: 284px;
+}
+
+#reglages-toggle {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--credits-h, 36px) + 16px);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 14px 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  background: rgba(14, 20, 30, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f3f5f7;
+  font: 600 12px/1 Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+#reglages-toggle:hover {
+  background: rgba(14, 20, 30, 0.78);
+}
+
+#reglages-toggle[aria-expanded="true"] {
+  border-color: rgba(255, 122, 61, 0.6);
+}
+
+#reglages-toggle:focus-visible,
+#reglages-drawer button:focus-visible,
+#reglages-drawer input:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+.rg-icon {
+  display: block;
+  flex: none;
+}
+
+#reglages-drawer {
+  position: fixed;
+  right: 16px;
+  /* 8 px above its pill. */
+  bottom: calc(var(--credits-h, 36px) + 16px + 40px);
+  z-index: 6;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 272px;
+  /* Anchored at its pill at the bottom; at the top it stops 170 px from
+     the top edge — below the météo pill's worst case (64 px of top plus
+     ~97 px of lines) — and scrolls internally beyond. */
+  max-height: calc(100vh - 170px - var(--credits-h, 36px) - 56px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f3f5f7;
+  font-family: Inter, "Segoe UI", sans-serif;
+}
+
+#reglages-drawer[hidden] {
+  display: none;
+}
+
+.rg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  padding: 10px 10px 6px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.rg-title {
+  margin: 0;
+  font: 600 13px/18px Inter, "Segoe UI", sans-serif;
+}
+
+.rg-close {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--ink);
+  font: 400 18px/26px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.rg-close:hover {
+  color: #f3f5f7;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.rg-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* The former bottom-right stack, flat sections of the drawer. */
+#reglages-drawer #habillage,
+#reglages-drawer #relief-detail {
+  position: static;
+  width: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#reglages-drawer #relief-detail {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* « Végétation affichée / masquée » (V), above the pill. */
+#veg-announce {
+  right: calc(16px + var(--ux-drawer-w));
+  bottom: calc(var(--credits-h, 36px) + 56px);
+}
+
+/* The right-anchored cards follow the drawer; the weather pill stays in
+   the top-right column, under the sun pill: the drawer begins below it
+   (its max-height stops 170 px from the top, over the pill's own worst
+   case of 161 px), so nothing shifts and nothing intersects. */
+#fiche,
+#track-card,
+#trail-card,
+#photo-card,
+#refuge-card {
+  right: calc(16px + var(--ux-drawer-w));
+}
+
+body:has(#fiche:not([hidden])) #nav-tools,
+body:has(#track-card:not([hidden])) #nav-tools,
+body:has(#trail-card:not([hidden])) #nav-tools,
+body:has(#refuge-card:not([hidden])) #nav-tools {
+  right: calc(384px + var(--ux-drawer-w));
+}
+
+body:has(#photo-card:not([hidden])) #nav-tools {
+  right: calc(412px + var(--ux-drawer-w));
+}
+
+body:has(#fiche:not([hidden])) #sun-time,
+body:has(#track-card:not([hidden])) #sun-time,
+body:has(#trail-card:not([hidden])) #sun-time,
+body:has(#refuge-card:not([hidden])) #sun-time,
+body:has(#fiche:not([hidden])) #meteo-pill,
+body:has(#track-card:not([hidden])) #meteo-pill,
+body:has(#trail-card:not([hidden])) #meteo-pill,
+body:has(#refuge-card:not([hidden])) #meteo-pill {
+  right: calc(440px + var(--ux-drawer-w));
+}
+
+body:has(#photo-card:not([hidden])) #sun-time,
+body:has(#photo-card:not([hidden])) #meteo-pill {
+  right: calc(468px + var(--ux-drawer-w));
+}
+
+/* P0-3 — the refuge card at the right edge again (the stack is gone), in
+   the Trail above the action rail and the dock. */
+#refuge-card {
+  top: 16px;
+  max-height: calc(100vh - 32px - var(--credits-h, 36px) - 56px);
+}
+
+/* In the Trail, the card ends 12 px above the action rail (its top is
+   published by app_destination.rs as --ux-rail-top) or the dock. */
+body[data-mode="trail"] #refuge-card {
+  max-height: calc(var(--ux-rail-top, calc(100vh - 330px)) - 16px - 12px);
+}
+
+/* The Trail's bottom block (dock, run bar) centred in the room left by the
+   drawer; the action rail follows the dock (app_destination.rs). */
+#trail-dock,
+#sortie-bar {
+  left: calc((100vw - var(--ux-drawer-w)) / 2);
+}
+
+/* ------------------------------------------------------------------------
+   P1-2 — the mode bar shows each digit (1 Carte · 2 Vol · 3 Au sol ·
+   4 Trail), as in the Commandes. */
+
+.mode-seg .mode-key {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 14px;
+  height: 14px;
+  margin-left: 6px;
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font: 500 9px/12px ui-monospace, "SFMono-Regular", Menlo, monospace;
+  vertical-align: 1px;
+  opacity: 0.6;
+}
+
+.mode-seg[aria-pressed="true"] .mode-key {
+  opacity: 0.5;
+}
+
+/* ------------------------------------------------------------------------
+   P1-6 — « Temps réel » one click away, left of the sun pill. */
+
+#sun-time {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sun-reset {
+  box-sizing: border-box;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 196, 107, 0.5);
+  border-radius: 16px;
+  background: rgba(14, 20, 30, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #ffc46b;
+  font: 600 12px/1 Inter, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sun-reset[hidden] {
+  display: none;
+}
+
+.sun-reset:hover {
+  background: rgba(14, 20, 30, 0.78);
+}
+
+.sun-reset:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------------
+   S-2 — the « Profil » pill, on the row of « Découvrir », right of it (it
+   follows it under « En ligne »). Like the other pills of the left column,
+   a panel opened on that column (Découvrir, Traces, En ligne) covers it:
+   it steps aside meanwhile. */
+
+#profil-pill {
+  position: fixed;
+  top: 110px;
+  left: 141px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 13px 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  background: rgba(14, 20, 30, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f3f5f7;
+  font: 600 12px/1 Inter, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#discover-toggle.is-under-online ~ #profil-pill {
+  top: 146px;
+}
+
+body:has(#discover-panel:not([hidden])) #profil-pill,
+body:has(#traces-panel:not([hidden])) #profil-pill,
+body:has(#mp-panel:not([hidden])) #profil-pill {
+  visibility: hidden;
+}
+
+#profil-pill:hover {
+  background: rgba(14, 20, 30, 0.78);
+}
+
+#profil-pill:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+.pp-icon {
+  display: block;
+  flex: none;
+  color: var(--ink);
+}
+
+/* U in the Réaliste hides the HUD, the pill too. */
+body[data-hud="off"] #profil-pill {
+  display: none;
+}
+
+@media (max-width: 759px) {
+  #profil-pill,
+  #reglages-toggle {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------------
+   S-5 (a) — « Découvrir », the call to action of the top-left HUD. */
+
+#discover-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 15px 0 11px;
+  border-color: rgba(255, 122, 61, 0.9);
+  border-radius: 16px;
+  background: #ff7a3d;
+  color: #0e141e;
+  font: 700 13px/1 Inter, "Segoe UI", sans-serif;
+  box-shadow: 0 2px 10px rgba(255, 122, 61, 0.28);
+}
+
+#discover-toggle:hover {
+  background: #ff8c55;
+}
+
+#discover-toggle[aria-expanded="true"] {
+  border-color: #f3f5f7;
+  background: #ff8c55;
+}
+
+#discover-toggle:focus-visible {
+  outline-color: #f3f5f7;
+}
+
+.dt-icon {
+  display: block;
+  flex: none;
+}
+
+/* ------------------------------------------------------------------------
+   S-5 (b) — the terrain loading bar: 3 px at the top, never in the way. */
+
+#load-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+  background: rgba(14, 20, 30, 0.35);
+  opacity: 1;
+  transition: opacity 400ms ease 250ms;
+}
+
+#load-bar[data-visible="false"] {
+  opacity: 0;
+}
+
+#load-bar .lb-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #ff7a3d, #ffc46b);
+  transform-origin: left center;
+  transform: scaleX(var(--load-p, 0));
+  transition: transform 220ms ease-out;
+}
+
+/* Before the wasm counts tiles: an indeterminate sweep. */
+#load-bar[data-state="start"] .lb-fill {
+  width: 30%;
+  transform: none;
+  animation: lb-sweep 1.4s ease-in-out infinite;
+}
+
+@keyframes lb-sweep {
+  from {
+    margin-left: -30%;
+  }
+  to {
+    margin-left: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #load-bar .lb-fill,
+  #load-bar {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------------
+   S-3 (b) — « Bienvenue », once, non-modal, bottom left above the status
+   line: never on the search field, the mode bar nor Découvrir. */
+
+#welcome-card {
+  position: fixed;
+  left: 16px;
+  bottom: 44px;
+  z-index: 6;
+  box-sizing: border-box;
+  width: 318px;
+  padding: 14px 16px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: rgba(14, 20, 30, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #f3f5f7;
+  font: 13px/1.35 Inter, "Segoe UI", sans-serif;
+}
+
+#welcome-card[hidden] {
+  display: none;
+}
+
+.wc-title {
+  margin: 0;
+  font: 700 16px/20px Inter, "Segoe UI", sans-serif;
+}
+
+.wc-sub {
+  margin: 2px 0 8px;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.wc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wc-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.wc-k {
+  font-weight: 600;
+}
+
+.wc-alt {
+  color: var(--ink-dim);
+  font-weight: 400;
+  font-size: 11px;
+}
+
+.wc-d {
+  color: var(--ink);
+  text-align: right;
+}
+
+.wc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+.wc-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 500 12px/1 Inter, "Segoe UI", sans-serif;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.wc-link kbd {
+  padding: 0 4px;
+  border: 1px solid var(--ink-dim);
+  border-radius: 4px;
+  font: 500 10px/14px ui-monospace, "SFMono-Regular", Menlo, monospace;
+  text-decoration: none;
+}
+
+.wc-go {
+  height: 30px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 15px;
+  background: #ff7a3d;
+  color: #0e141e;
+  font: 700 13px/30px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.wc-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--ink);
+  font: 400 18px/26px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+#welcome-card button:focus-visible {
+  outline: 2px solid #ff7a3d;
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------------
+   S-3 (a) — « Arrivée de nuit » in the destination card and the run bar. */
+
+.dc-night,
+.dl-night {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 196, 107, 0.55);
+  border-radius: 8px;
+  background: rgba(255, 170, 60, 0.16);
+  color: #ffd79a;
+  font: 600 12px/16px Inter, "Segoe UI", sans-serif;
+}
+
+.dl-night:empty {
+  display: none;
+}
+
+.dl-night {
+  flex-basis: 100%;
+  margin-top: 4px;
+}
+
+.dc-night-i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 2px;
+  border-radius: 50%;
+  /* A crescent: the amber disc minus a shifted one. */
+  box-shadow: inset -4px -2px 0 0 #ffc46b;
+}
+
+/* ------------------------------------------------------------------------
+   P1-3 — the feedback of « Estimer » under its field. */
+
+.pf-estnote {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink);
+  font: 400 12px/16px Inter, "Segoe UI", sans-serif;
+}
+
+.pf-estnote strong {
+  color: #f3f5f7;
+}
+
+.pf-estnote[data-ok="false"] {
+  background: rgba(255, 170, 60, 0.12);
+  color: #ffd79a;
+}
+
+.pf-estm {
+  color: var(--ink-dim);
+}
+
+.so-dest {
+  flex-wrap: wrap;
+}

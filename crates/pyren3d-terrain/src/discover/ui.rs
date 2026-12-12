@@ -131,26 +131,166 @@ impl StartOption {
     }
 }
 
-/// The filters part, built once per list of starts; the values are synced
-/// by the page afterwards (ids `dc-*`).
-pub fn filters_markup(starts: &[StartOption]) -> String {
-    let mut options = format!(r#"<option value="{POSITION_START}">Position actuelle</option>"#);
+/// The four accordion sections of the filters (US-33, S-4): key, title.
+pub const SECTIONS: [(&str, &str); 4] = [
+    ("duree", "Durée et dénivelé"),
+    ("tech", "Technicité et altitude"),
+    ("type", "Type et destination"),
+    ("eau", "Eau et matériel"),
+];
+
+/// The header of a section: a short summary of its active values and
+/// their count (0: the section filters nothing).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SectionSummary {
+    pub key: &'static str,
+    pub text: String,
+    pub count: usize,
+}
+
+/// US-33 (S-4): the summaries of the four sections for `filters`.
+pub fn section_summaries(filters: &Filters) -> [SectionSummary; 4] {
+    let (dmin, dmax, up, alt) = slider_values(filters);
+    let mut duree = Vec::new();
+    if dmin > 0 || dmax < DURATION_MAX_MIN {
+        duree.push(duration_range_text(dmin, dmax));
+    }
+    if up < ASCENT_TOP_M {
+        duree.push(format!("D+ ≤ {}", format_metres(f64::from(up))));
+    }
+    let mut tech = Vec::new();
+    if let Some(g) = filters.technicity_max.and_then(Difficulty::grade) {
+        tech.push(format!("≤ {g}"));
+    }
+    if alt < ALTITUDE_TOP_M {
+        tech.push(format!("≤ {}", format_metres(f64::from(alt))));
+    }
+    let mut kind = Vec::new();
+    if filters.kinds.iter().any(|on| !on) {
+        let on: Vec<&str> = RouteKind::ALL
+            .iter()
+            .filter(|k| filters.kinds[k.index()])
+            .map(|k| k.label())
+            .collect();
+        kind.push(if on.is_empty() {
+            "aucun type".to_string()
+        } else {
+            on.join(", ")
+        });
+    }
+    if filters.destinations.iter().any(|on| !on) {
+        let on: Vec<&str> = DESTINATION_KINDS
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| filters.destinations[*i])
+            .map(|(_, k)| k.label())
+            .collect();
+        kind.push(if on.is_empty() {
+            "aucune destination".to_string()
+        } else {
+            on.join(", ")
+        });
+    }
+    let mut eau = Vec::new();
+    if filters.water_point {
+        eau.push("point d’eau".to_string());
+    }
+    if filters.materiel != crate::physio::materiel::GearFilter::All {
+        eau.push(format!(
+            "matériel : {}",
+            filters.materiel.label().to_lowercase()
+        ));
+    }
+    let make = |key: &'static str, parts: Vec<String>, none: &str| SectionSummary {
+        key,
+        count: parts.len(),
+        text: if parts.is_empty() {
+            none.to_string()
+        } else {
+            parts.join(" · ")
+        },
+    };
+    [
+        make("duree", duree, "toutes durées"),
+        make("tech", tech, "toutes"),
+        make("type", kind, "tous"),
+        make("eau", eau, "indifférent"),
+    ]
+}
+
+/// One accordion section; `open`: its body shown.
+fn section_markup(key: &str, title: &str, open: bool, body: &str) -> String {
+    format!(
+        concat!(
+            r#"<section class="dc-acc" data-acc="{key}"><h3 class="dc-acc-h">"#,
+            r#"<button type="button" class="dc-acc-head" id="dc-acc-{key}-head" data-acc-toggle="{key}" aria-expanded="{open}" aria-controls="dc-acc-{key}">"#,
+            r#"<span class="dc-acc-title">{title}</span><span class="dc-acc-sum" id="dc-acc-{key}-sum"></span>"#,
+            r#"<span class="dc-acc-count" id="dc-acc-{key}-count" hidden></span><span class="dc-acc-chev" aria-hidden="true"></span></button></h3>"#,
+            r#"<div class="dc-acc-body" id="dc-acc-{key}" role="region" aria-labelledby="dc-acc-{key}-head"{hidden}>{body}</div></section>"#
+        ),
+        key = key,
+        open = open,
+        title = title,
+        hidden = if open { "" } else { " hidden" },
+        body = body,
+    )
+}
+
+/// The « Départ » combobox (US-33, S-4): a text field with `role=combobox`
+/// and a listbox grouped Refuges / Parkings / Position actuelle; options
+/// carry their folded name for an accent-insensitive filter.
+pub fn start_combo_markup(starts: &[StartOption]) -> String {
+    let mut list = String::new();
+    let mut n = 0;
+    let mut option = |list: &mut String, group: &str, id: &str, name: &str| {
+        list.push_str(&format!(
+            r#"<li class="dc-combo-opt" role="option" id="dc-start-opt-{n}" data-start="{id}" data-group="{group}" data-fold="{fold}" aria-selected="false">{name}</li>"#,
+            id = esc(id),
+            fold = esc(&crate::search::fold_name(name)),
+            name = esc(name),
+        ));
+        n += 1;
+    };
     for (kind, label) in [
         (PlaceKind::Refuge, "Refuges"),
         (PlaceKind::Parking, "Parkings"),
     ] {
-        let mut group = String::new();
-        for s in starts.iter().filter(|s| s.kind == kind) {
-            group.push_str(&format!(
-                r#"<option value="{}">{}</option>"#,
-                esc(&s.id),
-                esc(&s.name)
-            ));
+        let group: Vec<&StartOption> = starts.iter().filter(|s| s.kind == kind).collect();
+        if group.is_empty() {
+            continue;
         }
-        if !group.is_empty() {
-            options.push_str(&format!(r#"<optgroup label="{label}">{group}</optgroup>"#));
+        list.push_str(&format!(
+            r#"<li class="dc-combo-group" role="presentation" data-group="{}">{label}</li>"#,
+            kind.key()
+        ));
+        for s in group {
+            option(&mut list, kind.key(), &s.id, &s.name);
         }
     }
+    list.push_str(r#"<li class="dc-combo-group" role="presentation" data-group="position">Position actuelle</li>"#);
+    option(&mut list, "position", POSITION_START, "Position actuelle");
+    list.push_str(
+        r#"<li class="dc-combo-empty" role="presentation" hidden>Aucun départ ne correspond</li>"#,
+    );
+    format!(
+        concat!(
+            r#"<label class="dc-label" for="dc-start" id="dc-start-label">Départ</label>"#,
+            r#"<div class="dc-combo" id="dc-start-combo">"#,
+            r#"<input id="dc-start" class="dc-combo-input" type="text" role="combobox" aria-expanded="false" aria-controls="dc-start-list" "#,
+            r#"aria-autocomplete="list" aria-labelledby="dc-start-label" autocomplete="off" spellcheck="false" "#,
+            r#"placeholder="Refuge, parking ou position actuelle" data-control="start-combo" data-value="" />"#,
+            r#"<button type="button" class="dc-combo-btn" data-combo="toggle" tabindex="-1" aria-label="Tous les départs" aria-controls="dc-start-list"><span aria-hidden="true">▾</span></button>"#,
+            r#"<ul id="dc-start-list" class="dc-combo-list" role="listbox" aria-labelledby="dc-start-label" hidden>{list}</ul></div>"#
+        ),
+        list = list
+    )
+}
+
+/// The filters part, built once per list of starts; the values are synced
+/// by the page afterwards (ids `dc-*`). US-33 (S-4): the « Départ »
+/// combobox, then four accordion sections (the first open), « Réinitialiser »
+/// in the head.
+pub fn filters_markup(starts: &[StartOption]) -> String {
     let mut grades = String::new();
     for d in GRADES {
         let g = d.grade().unwrap_or_default();
@@ -184,43 +324,67 @@ pub fn filters_markup(starts: &[StartOption]) -> String {
             )
         })
         .collect();
-    format!(
+    let duree = format!(
         concat!(
-            r#"<div class="dc-head"><h2 class="dc-title" id="dc-title">Découvrir</h2>"#,
-            r#"<button type="button" class="dc-close" data-action="close" aria-label="Fermer Découvrir">×</button></div>"#,
-            r#"<div class="dc-filters">"#,
-            r#"<label class="dc-label" for="dc-start">Départ</label>"#,
-            r#"<select id="dc-start" class="dc-select" data-control="start">{options}</select>"#,
-            r#"<p id="dc-start-note" class="dc-note" hidden></p>"#,
             r#"<div class="dc-line"><span class="dc-label" id="dc-dur-label">Durée estimée</span><output id="dc-dur-value" class="dc-value"></output></div>"#,
             r#"<div class="dc-dual"><div class="dc-track"></div><div id="dc-dur-fill" class="dc-fill"></div>"#,
             r#"<input id="dc-dur-min" type="range" min="0" max="{dmax}" step="{dstep}" value="0" data-control="dur-min" aria-label="Durée minimale" />"#,
             r#"<input id="dc-dur-max" type="range" min="0" max="{dmax}" step="{dstep}" value="{dmax}" data-control="dur-max" aria-label="Durée maximale" /></div>"#,
             r#"<div class="dc-line"><label class="dc-label" for="dc-up">D+ max</label><output id="dc-up-value" class="dc-value" for="dc-up"></output></div>"#,
-            r#"<input id="dc-up" class="dc-range" type="range" min="{umin}" max="{utop}" step="{ustep}" value="{utop}" data-control="up" />"#,
-            r#"<span class="dc-label">Technicité max</span><div class="dc-chips" role="group" aria-label="Technicité max">{grades}</div>"#,
-            r#"<div class="dc-line"><label class="dc-label" for="dc-alt">Altitude max</label><output id="dc-alt-value" class="dc-value" for="dc-alt"></output></div>"#,
-            r#"<input id="dc-alt" class="dc-range" type="range" min="{amin}" max="{atop}" step="{astep}" value="{atop}" data-control="alt" />"#,
-            r#"<span class="dc-label">Type</span><div class="dc-chips" role="group" aria-label="Type">{kinds}</div>"#,
-            r#"<span class="dc-label">Destination</span><div class="dc-chips" role="group" aria-label="Destination">{dests}</div>"#,
-            // US-29: « Point d'eau sur le parcours » (a source or a tap
-            // within 15 m of the route, any potability).
-            r#"<div class="dc-line dc-water"><span class="dc-label" id="dc-water-label">Point d’eau sur le parcours</span>"#,
-            r#"<button type="button" id="dc-water" class="dc-switch" role="switch" data-water="1" aria-checked="false" aria-labelledby="dc-water-label" title="Source ou point d’eau à 15 m au plus de l’itinéraire"><span class="dc-knob"></span></button></div>"#,
-            r#"</div><div id="dc-results" class="dc-results"></div>"#
+            r#"<input id="dc-up" class="dc-range" type="range" min="{umin}" max="{utop}" step="{ustep}" value="{utop}" data-control="up" />"#
         ),
-        options = options,
         dmax = DURATION_MAX_MIN,
         dstep = DURATION_STEP_MIN,
         umin = ASCENT_MIN_M,
         utop = ASCENT_TOP_M,
         ustep = ASCENT_STEP_M,
+    );
+    let tech = format!(
+        concat!(
+            r#"<span class="dc-label">Technicité max</span><div class="dc-chips" role="group" aria-label="Technicité max">{grades}</div>"#,
+            r#"<div class="dc-line"><label class="dc-label" for="dc-alt">Altitude max</label><output id="dc-alt-value" class="dc-value" for="dc-alt"></output></div>"#,
+            r#"<input id="dc-alt" class="dc-range" type="range" min="{amin}" max="{atop}" step="{astep}" value="{atop}" data-control="alt" />"#
+        ),
+        grades = grades,
         amin = ALTITUDE_MIN_M,
         atop = ALTITUDE_TOP_M,
         astep = ALTITUDE_STEP_M,
-        grades = grades,
+    );
+    let kind = format!(
+        concat!(
+            r#"<span class="dc-label">Type</span><div class="dc-chips" role="group" aria-label="Type">{kinds}</div>"#,
+            r#"<span class="dc-label">Destination</span><div class="dc-chips" role="group" aria-label="Destination">{dests}</div>"#
+        ),
         kinds = kinds,
         dests = dests,
+    );
+    // US-29: « Point d'eau sur le parcours » (a source or a tap within 15 m
+    // of the route, any potability); US-34 adds « Matériel technique » at
+    // the marker.
+    let eau = concat!(
+        r#"<div class="dc-line dc-water"><span class="dc-label" id="dc-water-label">Point d’eau sur le parcours</span>"#,
+        r#"<button type="button" id="dc-water" class="dc-switch" role="switch" data-water="1" aria-checked="false" aria-labelledby="dc-water-label" title="Source ou point d’eau à 15 m au plus de l’itinéraire"><span class="dc-knob"></span></button></div>"#,
+        "<!--dc-gear-->"
+    );
+    let bodies = [duree.as_str(), tech.as_str(), kind.as_str(), eau];
+    let sections: String = SECTIONS
+        .iter()
+        .zip(bodies)
+        .enumerate()
+        .map(|(i, ((key, title), body))| section_markup(key, title, i == 0, body))
+        .collect();
+    format!(
+        concat!(
+            r#"<div class="dc-head"><h2 class="dc-title" id="dc-title">Découvrir</h2>"#,
+            r#"<button type="button" class="dc-reset" data-action="reset" title="Remettre tous les filtres à leur valeur de départ">Réinitialiser</button>"#,
+            r#"<button type="button" class="dc-close" data-action="close" aria-label="Fermer Découvrir">×</button></div>"#,
+            r#"<div class="dc-filters">{combo}"#,
+            r#"<p id="dc-start-note" class="dc-note" hidden></p>"#,
+            r#"{sections}"#,
+            r#"</div><div id="dc-results" class="dc-results"></div>"#
+        ),
+        combo = start_combo_markup(starts),
+        sections = sections,
     )
 }
 
@@ -474,6 +638,44 @@ mod tests {
         }
     }
 
+    /// US-33 (S-4): each header sums up its active values and counts them.
+    #[test]
+    fn section_summaries_count_the_active_filters() {
+        let all = section_summaries(&Filters::default());
+        let texts: Vec<&str> = all.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            vec!["toutes durées", "toutes", "tous", "indifférent"]
+        );
+        assert!(all.iter().all(|s| s.count == 0));
+        let mut f = Filters {
+            duration_max_s: Some(3.0 * 3600.0),
+            ascent_max_m: Some(1_400.0),
+            technicity_max: Some(Difficulty::T3),
+            altitude_max_m: Some(2_800.0),
+            water_point: true,
+            materiel: crate::physio::materiel::GearFilter::Aucun,
+            ..Filters::default()
+        };
+        f.kinds[RouteKind::Loop.index()] = false;
+        f.destinations = [true, false, false, false];
+        let s = section_summaries(&f);
+        assert_eq!(s[0].text, "jusqu’à 3\u{a0}h · D+ ≤ 1\u{202f}400\u{202f}m");
+        assert_eq!(s[0].count, 2);
+        assert_eq!(s[1].text, "≤ T3 · ≤ 2\u{202f}800\u{202f}m");
+        assert_eq!(s[2].count, 2);
+        assert!(s[2].text.contains("Aller-retour"), "{}", s[2].text);
+        assert!(!s[2].text.contains("Boucle"), "{}", s[2].text);
+        assert!(
+            s[2].text.ends_with(DESTINATION_KINDS[0].label()),
+            "{}",
+            s[2].text
+        );
+        assert_eq!(s[3].text, "point d’eau · matériel : aucun");
+        assert_eq!(s[3].count, 2);
+        assert_eq!(s.map(|x| x.key), SECTIONS.map(|(k, _)| k));
+    }
+
     #[test]
     fn filters_list_the_starts_by_kind() {
         let starts = vec![
@@ -489,9 +691,28 @@ mod tests {
             },
         ];
         let html = filters_markup(&starts);
-        assert!(html.contains(r#"<option value="position">Position actuelle</option>"#));
-        assert!(html.contains(r#"<optgroup label="Refuges"><option value="refuge:way/1">Refugio de la Renclusa</option></optgroup>"#));
+        // US-33 (S-4): a combobox, grouped Refuges / Parkings / Position
+        // actuelle, with folded names for the accent-free filter.
+        assert!(html.contains(r#"id="dc-start" class="dc-combo-input" type="text" role="combobox" aria-expanded="false" aria-controls="dc-start-list""#));
+        assert!(html.contains(r#"<ul id="dc-start-list" class="dc-combo-list" role="listbox""#));
+        assert!(html.contains(r#"data-start="refuge:way/1" data-group="refuge" data-fold="refugio de la renclusa" aria-selected="false">Refugio de la Renclusa</li>"#));
         assert!(html.contains("Parking &lt;Llanos&gt;"));
+        let r = html.find(r#"data-group="refuge">Refuges"#).unwrap();
+        let p = html.find(r#"data-group="parking">Parkings"#).unwrap();
+        let q = html
+            .find(r#"data-group="position">Position actuelle"#)
+            .unwrap();
+        assert!(r < p && p < q);
+        assert!(html.contains(r#"data-start="position" data-group="position""#));
+        assert!(!html.contains("<select id=\"dc-start\""));
+        // Four sections, the first open, the others collapsed.
+        assert_eq!(html.matches(r#"class="dc-acc""#).count(), 4);
+        assert!(html.contains(r#"data-acc-toggle="duree" aria-expanded="true""#));
+        assert!(html.contains(r#"data-acc-toggle="eau" aria-expanded="false""#));
+        assert!(html.contains(
+            r#"id="dc-acc-tech" role="region" aria-labelledby="dc-acc-tech-head" hidden>"#
+        ));
+        assert!(html.contains(r#"data-action="reset""#));
         // US-29: the « point d'eau » filter, off by default.
         assert!(html.contains("Point d’eau sur le parcours"));
         assert!(html.contains(r#"data-water="1" aria-checked="false""#));

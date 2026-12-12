@@ -269,6 +269,12 @@ impl App {
             }
             DiscoverAction::Close => self.discover_set_open(false),
             DiscoverAction::SetStart(s) => self.discover_set_start(&s),
+            DiscoverAction::Reset => {
+                d.filters = Filters::default();
+                d.sort = SortKey::Time;
+                d.filters_changed();
+                d.controls_dirty = true;
+            }
             DiscoverAction::DurationMin(m) => {
                 d.filters.duration_min_s = (m > 0).then(|| f64::from(m) * 60.0);
                 if let (Some(lo), Some(hi)) = (d.filters.duration_min_s, d.filters.duration_max_s) {
@@ -387,6 +393,14 @@ impl App {
         };
         if let Some(&i) = net.starts.iter().find(|&&i| net.places[i].id == key) {
             return Start::Place(i);
+        }
+        // US-33 (P0-1): a car park merged into a nearby one is its
+        // representative.
+        if let Some(i) = net.places.iter().position(|p| p.id == key) {
+            let rep = net.start_of.get(i).copied().unwrap_or(i);
+            if net.starts.contains(&rep) {
+                return Start::Place(rep);
+            }
         }
         let folded = fold_name(key.trim());
         net.starts
@@ -928,7 +942,9 @@ impl App {
         for (i, k) in DESTINATION_KINDS.iter().enumerate() {
             destinations[i] = (k.key(), d.filters.destinations[i]);
         }
+        let summaries = dui::section_summaries(&d.filters);
         page::sync_controls(&Controls {
+            summaries: &summaries,
             start: &start,
             start_note: note,
             duration_label: dui::duration_label(d.source),

@@ -43,9 +43,9 @@
   min-width: 16px;
   height: 16px;
   padding: 0 3px;
-  border: 1px solid #8592a3;
+  border: 1px solid var(--ink-dim);
   border-radius: 4px;
-  color: #b7c0cc;
+  color: var(--ink);
   font: 500 10px/14px ui-monospace, "SFMono-Regular", Menlo, monospace;
   text-align: center;
 }
@@ -90,7 +90,7 @@
 
 .mp-count {
   flex: 1;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 12px;
 }
 
@@ -100,7 +100,7 @@
   border: 0;
   border-radius: 12px;
   background: none;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 16px;
   line-height: 24px;
   cursor: pointer;
@@ -114,7 +114,7 @@
   margin: 4px 16px 10px;
   font-size: 12px;
   line-height: 1.4;
-  color: #b7c0cc;
+  color: var(--ink);
 }
 
 .mp-join p {
@@ -194,16 +194,16 @@
 }
 
 .mp-state {
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 11px;
 }
 
 .mp-row.is-dim .mp-state {
-  color: #8592a3;
+  color: var(--ink-dim);
 }
 
 .mp-dist {
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -232,7 +232,7 @@
 }
 
 .mp-inv-sub {
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 11px;
 }
 
@@ -270,7 +270,7 @@
 .mp-note,
 .mp-net {
   margin: 8px 0 0;
-  color: #8592a3;
+  color: var(--ink-dim);
   font-size: 11px;
 }
 

@@ -366,6 +366,10 @@ pub fn add_gear_filter(filters: &str, current: super::materiel::GearFilter) -> S
     let block = format!(
         r#"<span class="dc-label" id="dc-gear-label">Matériel technique</span><div class="dc-chips dc-gear" role="group" aria-labelledby="dc-gear-label">{chips}</div>"#
     );
+    // US-33: in the « Eau et matériel » section when there is one.
+    if let Some(at) = filters.find("<!--dc-gear-->") {
+        return format!("{}{}{}", &filters[..at], block, &filters[at..]);
+    }
     match filters.find(r#"</div><div id="dc-results""#) {
         Some(at) => format!("{}{}{}", &filters[..at], block, &filters[at..]),
         None => filters.to_string(),
