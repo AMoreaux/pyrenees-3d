@@ -212,3 +212,22 @@ See the report of the story (README « Sortie ») and [`fantome.md`](fantome.md)
 Main ones: the 12/6 dashed ribbon of a ghost track is not drawn (badge
 only); the Web Worker is replaced by time slicing on the main thread; the
 duplicate rule of the tracks did not exist before and is added minimally.
+
+## US-34: policy « Matériel », alerts, bilan
+
+The route profile (D32-16) also carries, per metre, the winter class and θ
+(the steepest terrain slope over 25 m), computed once when the profile is
+built (main thread, like the rest of the US-32 profile: no Web Worker; time
+in `pyren3dMaterielInfo().profileMs`). The single 1 s step applies the
+gear matrix at the runner (malus, caps, walking gait in crampons), checks
+each metre the second would enter and stops at the last practicable one
+when gear is missing. Policy « Matériel » (Automatique): chausser / sortir
+le piolet there when the Sac holds them, bâtons out at the start, piolet
+stowed and crampons off after 150 m without need and nothing required in
+the next 300 m. Pause on alert: gear absent from the Sac (« Reprendre la
+main » / « Terminer la sortie »; Space gives the hand back at ×1 on the
+spot), « Me demander » with the gear in the Sac (the alert proposes the
+gesture), a freeze under the feet without crampons (« Le sol gèle ·
+chausser les crampons ? »). Events: `geste`, `blocage`, `gel`. Bilan
+grandeur « Matériel (US-34) » (`StoredBilan::materiel`, absent in bilans
+stored before). Details in [`materiel.md`](materiel.md).

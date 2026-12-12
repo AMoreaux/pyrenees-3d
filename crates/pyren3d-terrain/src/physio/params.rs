@@ -225,6 +225,88 @@ pub struct Fantome {
     pub duree_max_s: f64,
 }
 
+/// US-34 « Matériel d'alpinisme »: thresholds on the steepest terrain
+/// slope θ, maluses, speed caps, gestures and hysteresis. Every value is a
+/// named designer hypothesis (`notes.materiel_*`), recalibrable; no
+/// published constant. Bâtons: mass only (PO 34.1 A), `facteur_cout`
+/// neutral and unused.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Materiel {
+    pub masses_defaut_kg: MaterielMasses,
+    pub masse_max_kg: f64,
+    pub seuils: MaterielSeuils,
+    pub sans: MaterielCap,
+    pub crampons: MaterielCrampons,
+    pub precaire: MaterielPrecaire,
+    pub batons: MaterielBatons,
+    pub gestes_s: MaterielGestes,
+    pub hysteresis: MaterielHysteresis,
+    pub approche_m: f64,
+    pub theta_lissage_m: f64,
+    pub neve_seuil_probabilite: f64,
+    pub gel_t_max_c: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MaterielMasses {
+    pub crampons: f64,
+    pub piolet: f64,
+    pub batons: f64,
+}
+
+/// One row of the impact matrix (degrees of θ, malus added to `m_tech`).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MaterielRow {
+    pub ralenti_deg: f64,
+    pub crampons_deg: f64,
+    pub piolet_deg: f64,
+    pub malus: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MaterielSeuils {
+    pub neige: MaterielRow,
+    pub gele: MaterielRow,
+    pub glacier: MaterielRow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MaterielCap {
+    pub v_max_mps: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MaterielCrampons {
+    pub v_max_mps: f64,
+    pub hors_neige: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MaterielPrecaire {
+    pub malus: f64,
+    pub v_max_mps: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MaterielBatons {
+    /// PO 34.1 A: 1,0, neutral, read by nothing.
+    pub facteur_cout: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MaterielGestes {
+    pub chausser: f64,
+    pub dechausser: f64,
+    pub piolet: f64,
+    pub batons: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct MaterielHysteresis {
+    pub sans_besoin_m: f64,
+    pub sans_exigence_m: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Params {
     pub name: String,
@@ -253,6 +335,8 @@ pub struct Params {
     pub sortie: Sortie,
     /// US-32: the ghost (GPX).
     pub fantome: Fantome,
+    /// US-34: technical gear (crampons, piolet, bâtons).
+    pub materiel: Materiel,
     /// Status and source of each group (published or hypothesis).
     pub notes: BTreeMap<String, String>,
 }

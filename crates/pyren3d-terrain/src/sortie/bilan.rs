@@ -183,6 +183,10 @@ pub struct StoredBilan {
     /// Weather label (« du jour », « scénario Beau froid »): the credit.
     pub weather: Option<String>,
     pub partial: bool,
+    /// US-34: the « Matériel » grandeur (`None` without the gear model; a
+    /// bilan stored before reads `None`).
+    #[serde(default)]
+    pub materiel: Option<crate::physio::materiel_ui::MaterielBilan>,
 }
 
 pub const STORED_VERSION: u32 = 1;
@@ -406,6 +410,49 @@ pub fn build(s: &Sortie, ctx: &BilanContext) -> Option<StoredBilan> {
         weather: ctx.weather.clone(),
         partial: s.partial
             || matches!(s.partial_reason(), Some(Partial::OffDem { .. })) && s.arrived,
+        materiel: materiel(s),
+    })
+}
+
+/// US-34: the « Matériel » grandeur — carried gear and its mass, time in
+/// crampons, gestures (time, duration), précarious time, refusals (time,
+/// place, cause).
+pub fn materiel(s: &Sortie) -> Option<crate::physio::materiel_ui::MaterielBilan> {
+    use crate::physio::materiel_ui::{place_text, MaterielBilan};
+    let g = s.rt.gear.as_ref()?;
+    let gestures = s
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::Gesture {
+                gesture,
+                duration_s,
+                auto,
+            } => Some((
+                e.t_s,
+                format!("{}{}", gesture.verb(), if *auto { " (auto)" } else { "" }),
+                *duration_s,
+            )),
+            _ => None,
+        })
+        .collect();
+    let blocks = s
+        .blocks
+        .iter()
+        .map(|b| (b.t_s, place_text(b.d_m, b.h), b.cause()))
+        .collect();
+    Some(MaterielBilan {
+        items: g
+            .sac
+            .carried_items()
+            .iter()
+            .map(|i| i.name().to_string())
+            .collect(),
+        mass_g: g.sac.mass_g(),
+        crampons_s: g.crampons_s,
+        gestures,
+        precarious_s: g.precarious_s,
+        blocks,
     })
 }
 
@@ -423,6 +470,9 @@ pub fn event_key(k: &EventKind) -> &'static str {
         EventKind::Cold => "froid",
         EventKind::SouffleEmptied => "souffle-vide",
         EventKind::Arrival => "arrivee",
+        EventKind::Gesture { .. } => "geste",
+        EventKind::Blocked(_) => "blocage",
+        EventKind::Freeze => "gel",
         EventKind::Start { .. } => "depart",
         EventKind::Pause => "pause",
         EventKind::Resume => "reprise",

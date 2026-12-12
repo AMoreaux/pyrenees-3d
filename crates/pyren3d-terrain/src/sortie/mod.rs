@@ -20,5 +20,7 @@ pub mod route;
 pub mod sim;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_materiel;
 pub mod text;
 pub mod ui;

@@ -135,15 +135,35 @@ pub fn speed_for_power(
     m_tech: f64,
     previous: Option<GaitKind>,
 ) -> Speed {
+    speed_for_power_with(p, e, slope, m_tech, previous, false, None)
+}
+
+/// [`speed_for_power`] with the US-34 gear limits: `walk_only` forces the
+/// walking gait (« pas de course en crampons ») and `v_max` replaces the
+/// descent cap `5 m/s / m_tech` (1,2 m/s in crampons, 0,6 m/s without the
+/// gear), uphill as downhill. `(false, None)`: exactly [`speed_for_power`].
+pub fn speed_for_power_with(
+    p: &Params,
+    e: f64,
+    slope: f64,
+    m_tech: f64,
+    previous: Option<GaitKind>,
+    walk_only: bool,
+    v_max: Option<f64>,
+) -> Speed {
     let m_tech = m_tech.max(0.5);
     let walk = cost(p, GaitKind::Walk, slope);
-    let gait = choose_gait(p, e / (walk.c * m_tech), previous);
+    let gait = if walk_only {
+        GaitKind::Walk
+    } else {
+        choose_gait(p, e / (walk.c * m_tech), previous)
+    };
     let c = match gait {
         GaitKind::Walk => walk,
         GaitKind::Run => cost(p, GaitKind::Run, slope),
     };
     let v = e / (c.c * m_tech);
-    let cap = p.descent_cap_mps / m_tech;
+    let cap = v_max.unwrap_or(p.descent_cap_mps / m_tech);
     Speed {
         v: v.min(cap),
         gait,
@@ -337,6 +357,11 @@ pub struct Modifiers {
     /// by [`super::session::Realiste::mods_now`]; HR and the intensity cap
     /// are untouched (page US-31).
     pub souffle_refill_scale: Option<f64>,
+    /// US-34: speed cap of the gear matrix, m/s (`None`: the US-25 descent
+    /// cap). Replaces the descent cap when set.
+    pub v_max_mps: Option<f64>,
+    /// US-34: the walking gait is forced (crampons on).
+    pub walk_only: bool,
 }
 
 /// Where the runner is, this frame.
@@ -542,7 +567,15 @@ impl Engine {
         let speed = if at.moving {
             let body = a.mass_kg.max(1.0);
             let load = body / (body + mods.carried_kg.max(0.0));
-            speed_for_power(p, e * load, at.slope, at.m_tech, state.gait)
+            speed_for_power_with(
+                p,
+                e * load,
+                at.slope,
+                at.m_tech,
+                state.gait,
+                mods.walk_only,
+                mods.v_max_mps,
+            )
         } else {
             Speed {
                 v: 0.0,

@@ -456,3 +456,14 @@ deterministic: the same source gives the same bytes. The native tests
   headless Chrome with SwiftShader (1–7 fps).
 - **Saved view.** A view saved by the account (US-13) while in the Trail
   restores the Trail mode.
+
+## US-34: gear in the Réaliste
+
+In the Réaliste only, each frame reads the class and θ of the runner's 2 m
+cell (cached) and applies the gear matrix (malus, 0,6 / 1,2 m/s caps,
+walking in crampons); a step into a point whose gear is missing is refused
+after the US-22 checks (the 50° rule stays first), with the persistent
+pill « Crampons requis · glacier 14° » and the HUD line « glacier · 31° ·
+crampons aux pieds · piolet au sac » (θ and speed in accent). Course libre
+arcade (glacier × 0,7, 50°, névés without effect) and Rejeu are unchanged.
+See [`materiel.md`](materiel.md).

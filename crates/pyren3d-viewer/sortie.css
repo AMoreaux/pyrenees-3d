@@ -640,3 +640,8 @@ kbd {
     display: none;
   }
 }
+
+/* US-34: the ghost's « Ajouter au Sac : crampons, piolet ». */
+.fg-mat {
+  margin: 8px 16px 4px;
+}

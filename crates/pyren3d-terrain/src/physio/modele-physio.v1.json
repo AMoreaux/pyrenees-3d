@@ -139,7 +139,32 @@
     "seuil_pente": 0.05,
     "duree_max_s": 86400.0
   },
+  "materiel": {
+    "masses_defaut_kg": { "crampons": 0.9, "piolet": 0.5, "batons": 0.4 },
+    "masse_max_kg": 3.0,
+    "seuils": {
+      "neige": { "ralenti_deg": 20.0, "crampons_deg": 30.0, "piolet_deg": 40.0, "malus": 0.3 },
+      "gele": { "ralenti_deg": 0.0, "crampons_deg": 15.0, "piolet_deg": 30.0, "malus": 0.4 },
+      "glacier": { "ralenti_deg": 0.0, "crampons_deg": 10.0, "piolet_deg": 30.0, "malus": 0.4 }
+    },
+    "sans": { "v_max_mps": 0.6 },
+    "crampons": { "v_max_mps": 1.2, "hors_neige": 0.15 },
+    "precaire": { "malus": 0.4, "v_max_mps": 0.6 },
+    "batons": { "facteur_cout": 1.0 },
+    "gestes_s": { "chausser": 120.0, "dechausser": 60.0, "piolet": 15.0, "batons": 15.0 },
+    "hysteresis": { "sans_besoin_m": 150.0, "sans_exigence_m": 300.0 },
+    "approche_m": 150.0,
+    "theta_lissage_m": 25.0,
+    "neve_seuil_probabilite": 0.5,
+    "gel_t_max_c": 0.0
+  },
   "notes": {
+    "materiel_seuils": "Hypothèse designer (US-34, D34-5), recalibrable : seuils sur la plus grande pente du terrain θ (gradient du MNT lissé sur 25 m) ; neige 20 / 30 / 40°, gelé 0 / 15 / 30°, glacier 0 / 10 / 30° (ralenti / crampons requis / crampons et piolet requis), malus « sans matériel » +0,30 / +0,40 / +0,40 ajouté à m_tech. Aucune constante publiée.",
+    "materiel_vitesses": "Hypothèse designer (US-34, D34-5) : 0,6 m/s au plus sans le matériel (et en progression précaire, malus +0,40), 1,2 m/s au plus en crampons (allure « marche » imposée, remplace le plafond de descente de l'US-25), +0,15 en crampons hors neige et glace.",
+    "materiel_gestes": "Hypothèse designer (US-34, D34-6) : chausser 120 s, déchausser 60 s, piolet et bâtons 15 s, immobiles ; hystérésis de déchaussage 150 m sans besoin et aucune exigence dans les 300 m suivants (autoplay et fantôme) ; pastille d'approche 150 m avant.",
+    "materiel_masses": "Hypothèse designer (US-34, D34-1) : masses proposées 0,9 / 0,5 / 0,4 kg (crampons acier 10–12 pointes, piolet, bâtons), modifiables dans le Sac ; tout compte dans carried_kg.",
+    "materiel_batons": "Décision PO 34.1 A : les bâtons ne comptent que comme masse ; facteur_cout = 1,0 est neutre et inutilisé, à régler seulement après extraction d'une source publiée.",
+    "materiel_neve": "Hypothèse designer (US-34, D34-4) : névé du modèle = probabilité de la règle Relief de l'US-21 (altitude effective, pente, exposition, concavité) au moins égale à 0,5, indépendante de l'habillage affiché ; état gelé = température locale ≤ 0 °C (gradient 6,5 °C / 1 000 m) et (neige ou sol mouillé).",
     "sortie_pas": "Hypothèse designer (page US-32, D32-3 / D32-4) : pas physiologique fixe de 1 s simulée partout, un échantillon par pas ; boucle à accumulateur (image bornée à 0,1 s, 3 pas au plus par image, surplus abandonné, repli d'un cran après 1 s de retard).",
     "sortie_mouvement": "Hypothèse designer (page US-32, D32-2) : temps en mouvement = secondes simulées où la vitesse au sol est ≥ 0,2 m/s, seuil où le coureur US-22 quitte le clip de repos, faute de convention publiée commune.",
     "sortie_autoplay": "Hypothèse designer (page US-32) : multiplicateurs ×1 à ×50 (×10 au premier usage), raccrochage à 30 m en aval, pente hors modèle au-delà de 50° après lissage sur 25 m, liaison en ligne droite de 500 m au plus, lumière figée 1 h avant le coucher du soleil, pastilles regroupées à partir de ×20.",

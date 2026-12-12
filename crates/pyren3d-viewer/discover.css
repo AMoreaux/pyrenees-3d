@@ -552,3 +552,27 @@
   font-size: 9px;
   line-height: 14px;
 }
+
+/* US-34: the gear badge and « Matériel manquant dans le Sac ». */
+.dc-mat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dc-mat-badge {
+  height: 14px;
+  padding: 0 8px;
+  border: 1px solid #ff7a3d;
+  border-radius: 7px;
+  background: rgba(255, 122, 61, 0.18);
+  color: #f3f5f7;
+  font-size: 9px;
+  line-height: 13px;
+}
+
+.dc-mat-miss {
+  color: #f0b44c;
+  font-size: 9px;
+  line-height: 14px;
+}

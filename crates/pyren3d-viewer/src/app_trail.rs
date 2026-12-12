@@ -14,6 +14,7 @@ use glam::{Mat4, Vec3};
 use pyren3d_terrain::physio::compare::{compare, Comparison, RefTrack};
 use pyren3d_terrain::physio::hydratation::Hydration;
 use pyren3d_terrain::physio::hydratation_ui::{hud_hydration, hud_water};
+use pyren3d_terrain::physio::materiel::{step_allowed, Impact};
 use pyren3d_terrain::physio::model::{m_tech, Conditions, Surface};
 use pyren3d_terrain::physio::params::Params;
 use pyren3d_terrain::physio::realiste_ui::{
@@ -23,7 +24,9 @@ use pyren3d_terrain::physio::sac_ui::{absorption_text, hatch};
 use pyren3d_terrain::physio::session::{Bilan, Frame, Realiste};
 use pyren3d_terrain::physio::thermique::{Thermal, ThermalWeather};
 use pyren3d_terrain::physio::thermique_ui::hud_thermal;
-use pyren3d_terrain::sortie::sim::{realiste_for, ManualInput, Motion, Setup, Sortie};
+use pyren3d_terrain::sortie::sim::{
+    realiste_for_with, GearBlock, ManualInput, Motion, Setup, Sortie,
+};
 use pyren3d_terrain::trail_mode::anim::{
     animated_track_speed, cadence_factor, clip_rate, descent_posture, ik_enabled, target_weights,
     AnimWeights, WeightBlender,
@@ -154,13 +157,16 @@ pub(super) struct Physio {
     pub(super) slope: f64,
     pub(super) pending_m: f64,
     pub(super) boost: bool,
+    /// US-34: the matrix at the runner this frame (by hand).
+    pub(super) gear_here: Option<Impact>,
 }
 
 impl Physio {
     fn new(version: u64, profile: &pyren3d_terrain::physio::profile::Profile) -> Self {
         // US-28 / 29 / 31: the run carries the Sac's food, water and layers
         // (a snapshot of it), the profile's sweat rate.
-        let rt = realiste_for(profile, &crate::sac::current());
+        // US-34: and the gear of the Sac's « Matériel technique ».
+        let rt = realiste_for_with(profile, &crate::sac::current(), &crate::sac::materiel());
         Self {
             version,
             run: Sortie::new(rt, None, Setup::default()),
@@ -171,6 +177,7 @@ impl Physio {
             slope: 0.0,
             pending_m: 0.0,
             boost: false,
+            gear_here: None,
         }
     }
 }
@@ -2044,7 +2051,7 @@ impl App {
         }
     }
 
-    fn trail_place_free(&mut self) {
+    pub(super) fn trail_place_free(&mut self) {
         let f = self.trail.free;
         let h = self.trail_ground(f.x, f.y);
         self.trail.feet = [f.x, h, f.y];
@@ -2115,7 +2122,7 @@ impl App {
 
     /// One movement step of the free run; in the Réaliste, the speed of the
     /// model at the effort of the chosen zone (US-26), and the session.
-    fn trail_free_substep(&mut self, keys: RunKeys, realistic: bool, dt: f64) -> f64 {
+    pub(super) fn trail_free_substep(&mut self, keys: RunKeys, realistic: bool, dt: f64) -> f64 {
         // Keys are relative to the chase camera (its heading and orbit), not
         // to the view, which is still flying during the 1.2 s entry.
         let camera_heading = wrap_deg(self.trail.camera.heading + self.trail.camera.yaw_offset);
@@ -2192,6 +2199,31 @@ impl App {
                 if let Some(t) = physio.run.rt.thermal.as_mut() {
                     t.weather = weather.as_ref().map(ThermalWeather::of);
                 }
+                // US-34: the matrix at the runner (class and θ of its 2 m
+                // cell, frozen state of the weather now): the « sans
+                // matériel » malus, the caps, the walking gait.
+                let t_gear = super::now_ms();
+                let layout = world.layout;
+                let heights = world.heights;
+                let height = |x: f64, y: f64| ground_height(layout, heights, x, y).map(f64::from);
+                let areas = world.areas;
+                let flags = |x: f64, y: f64| areas.map(|a| a.flags_at(x, y)).unwrap_or_default();
+                let sampler =
+                    |x: f64, y: f64| super::app_materiel::sample(&height, &flags, x, y, false);
+                let ground_here = self.gear.cache.get(free.x, free.y, &sampler);
+                let here_imp = physio
+                    .run
+                    .rt
+                    .gear
+                    .is_some()
+                    .then(|| physio.run.gear_eval(ground_here, altitude));
+                let tech = tech + here_imp.map_or(0.0, |i| i.extra_m_tech);
+                if let Some(i) = here_imp {
+                    physio.run.rt.mods.v_max_mps = i.v_max;
+                    physio.run.rt.mods.walk_only = i.walk_only;
+                }
+                physio.run.manual_ground = Some(ground_here);
+                physio.gear_here = here_imp;
                 self.weather.realiste = Some(super::app_weather::RealisteWeather {
                     m_tech: tech,
                     m_tech_dry: tech_dry,
@@ -2199,7 +2231,8 @@ impl App {
                     drift_scale: physio.run.rt.mods.drift_scale,
                 });
                 let boost = keys.run;
-                let step = if physio.run.rt.paused {
+                let before = free;
+                let mut step = if physio.run.rt.paused {
                     free.speed = 0.0;
                     free.blocked = None;
                     0.0
@@ -2229,6 +2262,43 @@ impl App {
                         },
                     )
                 };
+                // US-34: the step into a point whose gear is missing is
+                // refused (after the US-22 50° rule, which stays first);
+                // the runner stands, may turn and go back.
+                if let Some(hi) = here_imp.filter(|_| step > 0.0) {
+                    let tg = self.gear.cache.get(free.x, free.y, &sampler);
+                    let th = height(free.x, free.y).unwrap_or(altitude);
+                    let ti = physio.run.gear_eval(tg, th);
+                    match ti.missing.filter(|_| !step_allowed(&hi, &ti)) {
+                        Some(missing) => {
+                            free.x = before.x;
+                            free.y = before.y;
+                            free.speed = 0.0;
+                            step = 0.0;
+                            let in_sac = physio
+                                .run
+                                .rt
+                                .gear
+                                .as_ref()
+                                .is_some_and(|g| g.absent(missing).is_empty());
+                            let block = GearBlock {
+                                t_s: physio.run.clock_s,
+                                d_m: physio.run.samples.last().map_or(0.0, |q| q.d),
+                                x: before.x,
+                                y: before.y,
+                                h: altitude,
+                                missing,
+                                class: ti.class,
+                                label: ti.label,
+                                theta_deg: ti.theta_deg,
+                                in_sac,
+                            };
+                            physio.run.note_block(Some(block));
+                        }
+                        None => physio.run.note_block(None),
+                    }
+                }
+                self.gear.frame_us = (super::now_ms() - t_gear) * 1_000.0;
                 // US-32: the position integrates every frame (ZQSD stays
                 // reactive); the model advances at 1 Hz in the run's step
                 // (`sortie_manual_steps`), fed with what moved meanwhile.
@@ -2708,7 +2778,7 @@ impl App {
             water_cell.to_string()
         };
         let structure = format!(
-            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span><span class="rg-hatch" id="rg-enh"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div>{water_cell}</div><p class="td-line" id="td-line"></p><div class="rg-actions"><span class="td-hint">{jk}</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
+            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span><span class="rg-hatch" id="rg-enh"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div>{water_cell}</div><p class="td-line" id="td-line"></p>{mat}<div class="rg-actions"><span class="td-hint">{jk}</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
             // US-32: in the autoplay J / K are the multiplier.
             jk = if self.trail_run().is_some_and(|r| r.auto && r.started()) {
                 "J / K : multiplicateur · Y : reprendre la main · U : masquer"
@@ -2716,6 +2786,13 @@ impl App {
                 "J / K : zone · Maj : relance · U : masquer"
             },
             dis = if visible { "" } else { " disabled" },
+            // US-34: class, θ and the gear (« glacier · 31° · crampons aux
+            // pieds · piolet au sac »).
+            mat = if st.physio.as_ref().is_some_and(|p| p.run.rt.gear.is_some()) {
+                r#"<p class="td-line td-mat" id="td-mat"><span id="td-mat-a"></span><span id="td-mat-t"></span><span id="td-mat-b"></span></p>"#
+            } else {
+                ""
+            },
         );
         let Some(p) = st.physio.as_ref() else {
             return structure;
@@ -2779,6 +2856,34 @@ impl App {
         }
         fields.push(("rg-phead".into(), g.pace_head));
         fields.push(("rg-pace".into(), g.pace));
+        // US-34: the HUD status line; θ and the speed in accent when the
+        // step is refused.
+        if let Some(gear) = rt.gear.as_ref() {
+            let imp = p.gear_here.or(p.run.gear_impact).unwrap_or_default();
+            let (a, t, b) = pyren3d_terrain::physio::materiel::status_parts(&imp, gear);
+            fields.push(("td-mat-a".into(), a));
+            fields.push(("td-mat-t".into(), t));
+            fields.push(("td-mat-b".into(), b));
+            let blocked = p.run.gear_block.is_some();
+            attrs.push((
+                "td-mat-t".into(),
+                "class",
+                if blocked {
+                    "is-blocked".into()
+                } else {
+                    String::new()
+                },
+            ));
+            attrs.push((
+                "rg-pace".into(),
+                "class",
+                if blocked {
+                    "rg-big is-blocked".into()
+                } else {
+                    "rg-big".into()
+                },
+            ));
+        }
         let slope = st.slope.to_radians().tan();
         fields.push((
             "td-line".into(),

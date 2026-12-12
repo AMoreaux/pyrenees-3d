@@ -92,6 +92,7 @@ impl App {
                 SacAction::Drink => self.sac_drink(),
                 SacAction::Refill => self.sac_refill(),
                 SacAction::Layer(i) => self.sac_layer(i),
+                SacAction::Gear(gs) => self.gear_gesture_by_hand(&gs),
             }
         }
     }
@@ -118,6 +119,10 @@ impl App {
             // US-31: the run's layers follow while none was changed.
             if let Some(t) = rt.thermal.as_mut() {
                 t.follow(&Params::v1().vetements, &sac.vetements);
+            }
+            // US-34: the run carries the gear of the Sac.
+            if let Some(g) = rt.gear.as_mut() {
+                g.follow(crate::sac::materiel());
             }
         }
         self.sac.bar = None;
@@ -511,6 +516,11 @@ impl App {
             clothing,
             bar: self.sac.bar.clone().unwrap_or(BarView::Loading),
             cold_shown: self.sac.cold_shown,
+            gear: self
+                .trail_run()
+                .filter(|r| r.started() && self.trail_realiste_ref().is_some())
+                .and_then(|r| r.rt.gear.clone()),
+            gear_route: self.gear_route_hint(),
         }
     }
 

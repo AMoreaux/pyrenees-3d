@@ -132,8 +132,46 @@ fn short_alert(k: AlertKind) -> &'static str {
         AlertKind::SlopeOutOfModel { .. } => "terrain hors modèle",
         AlertKind::OffDem => "portion hors MNT",
         AlertKind::Sunset => "arrivée après la lumière du jour",
+        AlertKind::GearMissing { .. } => "matériel requis absent du Sac",
+        AlertKind::GroundFreezes { .. } => "sol gelé sans crampons, progression précaire",
         _ => "alerte",
     }
+}
+
+/// US-34: the gear of a ghost for its GPX (« Matériel : … », `<p3d:materiel>`,
+/// « Bloqué : … à N km »). `None` without the gear model.
+pub fn ghost_gear(s: &Sortie) -> Option<super::gpx_out::GhostGear> {
+    let g = s.rt.gear.as_ref()?;
+    let items = g.sac.carried_items();
+    Some(super::gpx_out::GhostGear {
+        names: items.iter().map(|i| i.name().to_string()).collect(),
+        keys: g.sac.ext_list(),
+        mass_g: g.sac.mass_g(),
+        blocked: s.gear_stop.map(|b| (b.cause(), b.d_m)),
+    })
+}
+
+/// US-34: what the Sac lacks for the ghost to pass (« Ajouter au Sac :
+/// crampons, piolet »): every item missing at its refusals.
+pub fn gear_to_add(s: &Sortie) -> Vec<crate::physio::materiel::Item> {
+    let Some(g) = s.rt.gear.as_ref() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for b in &s.blocks {
+        for i in g.absent(b.missing) {
+            if !out.contains(&i) {
+                out.push(i);
+            }
+        }
+    }
+    // Crampons and piolet are asked together beyond the piolet threshold.
+    out.sort_by_key(|i| {
+        crate::physio::materiel::Item::ALL
+            .iter()
+            .position(|x| x == i)
+    });
+    out
 }
 
 /// The summary of a finished ghost.
@@ -264,6 +302,11 @@ pub fn summary(run: &GhostRun) -> Summary {
     // The route ends early (gap or off the DEM) once its end is reached;
     // else the 24 h cap stopped it.
     let partial = s.partial.then(|| match (s.arrived, s.partial_reason()) {
+        // US-34: stopped at the last practicable point.
+        _ if s.gear_stop.is_some() => {
+            let b = s.gear_stop.expect("gear stop");
+            format!("Bloqué · {} · s’arrête à {}", b.cause(), km(b.d_m))
+        }
         (true, Some(Partial::Gap { gap_m, .. })) => format!(
             "Partiel · s’arrête à {} (écart de {} entre segments)",
             km(t.distance_m),

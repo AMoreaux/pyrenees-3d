@@ -14,9 +14,8 @@
 use glam::{Mat4, Vec3};
 use pyren3d_terrain::discover::ui::{self as dui, ListState, StartOption};
 use pyren3d_terrain::discover::{
-    name_parkings, places_from_peaks, places_from_refuges, routable, select_with_water, Filters,
-    Limits, Network, Place, PlaceKind, Route, RouteKind, SortKey, TimeSource, WayInput,
-    DESTINATION_KINDS,
+    name_parkings, places_from_peaks, places_from_refuges, routable, Filters, Limits, Network,
+    Place, PlaceKind, Route, RouteKind, SortKey, TimeSource, WayInput, DESTINATION_KINDS,
 };
 use pyren3d_terrain::fold_name;
 use pyren3d_terrain::physio::model::{Engine, Surface};
@@ -64,6 +63,14 @@ pub(super) struct DiscoverState {
     /// US-29: water points within 15 m of each route (`water[i]` for
     /// `routes[i]`); the times and badges never depend on them (v1).
     water: Vec<RouteWater>,
+    /// US-34: the gear each route asks (`gear[i]` for `routes[i]`), the
+    /// sampled ground of each graph edge (computed once), the Sac version
+    /// the badges were painted with.
+    gear: Vec<pyren3d_terrain::physio::materiel::RouteNeed>,
+    gear_edges:
+        std::collections::HashMap<usize, Vec<pyren3d_terrain::physio::materiel::RoutePoint>>,
+    gear_sac: u64,
+    pub(super) gear_ms: f64,
     source: TimeSource,
     filters: Filters,
     sort: SortKey,
@@ -103,6 +110,10 @@ impl DiscoverState {
             routes: Vec::new(),
             routes_key: None,
             water: Vec::new(),
+            gear: Vec::new(),
+            gear_edges: std::collections::HashMap::new(),
+            gear_sac: 0,
+            gear_ms: 0.0,
             source: TimeSource::Tobler,
             filters: Filters::default(),
             sort: SortKey::Time,
@@ -170,6 +181,12 @@ impl App {
         self.discover.traces_open = traces;
         self.discover.online_open = online;
         page::paint_pill_slot();
+        // US-34: « Matériel manquant dans le Sac » follows the Sac.
+        let sac_version = crate::sac::version();
+        if self.discover.gear_sac != sac_version {
+            self.discover.gear_sac = sac_version;
+            self.discover.dirty = true;
+        }
         if self.discover.open {
             self.discover_ensure_network();
             self.discover_ensure_routes();
@@ -303,6 +320,12 @@ impl App {
             DiscoverAction::Water => {
                 d.filters.water_point = !d.filters.water_point;
                 d.filters_changed();
+            }
+            DiscoverAction::Gear(k) => {
+                if let Some(f) = pyren3d_terrain::physio::materiel::GearFilter::from_key(&k) {
+                    d.filters.materiel = f;
+                    d.filters_changed();
+                }
             }
             DiscoverAction::Sort(k) => {
                 if let Some(sort) = SortKey::from_key(&k) {
@@ -464,7 +487,10 @@ impl App {
             .collect();
         self.discover.net = Some(net);
         self.discover.build_ms = now_ms() - t0;
-        page::paint_filters(&dui::filters_markup(&starts));
+        page::paint_filters(&pyren3d_terrain::physio::materiel_ui::add_gear_filter(
+            &dui::filters_markup(&starts),
+            self.discover.filters.materiel,
+        ));
         self.discover.start = match self.discover.wanted.take() {
             Some(key) => self.discover_resolve_start(&key),
             None => self.discover_default_start(),
@@ -495,7 +521,7 @@ impl App {
             self.discover.start.clone(),
             crate::profil::version(),
             profile.is_some(),
-            grip_sig,
+            grip_sig ^ weather.map_or(0, |v| v.t_c.to_bits().rotate_left(7)),
             carbs_g.to_bits(),
             self.water.version,
         );
@@ -547,6 +573,39 @@ impl App {
                 route_water(&line, &self.water.local, &self.water.potable, radius)
             })
             .collect();
+        // US-34: the gear each route asks (badge, filter, amber line).
+        let t1 = now_ms();
+        let w = weather.as_ref();
+        let layout = &self.layout;
+        let heights = &self.heights;
+        let areas = self.trail_state.areas.clone();
+        d.gear = d
+            .routes
+            .iter()
+            .map(|r| {
+                let mut pts = Vec::new();
+                for leg in &r.legs {
+                    let edge = &net.graph.edges[leg.edge];
+                    let sampled = d.gear_edges.entry(leg.edge).or_insert_with(|| {
+                        super::app_materiel::sample_edge(
+                            &edge.line,
+                            &edge.surface,
+                            edge.step_m,
+                            &|x, y| ground_height(layout, heights, x, y).map(f64::from),
+                            &|x, y| {
+                                areas
+                                    .as_deref()
+                                    .map(|a| a.flags_at(x, y))
+                                    .unwrap_or_default()
+                            },
+                        )
+                    });
+                    pts.extend_from_slice(sampled);
+                }
+                pyren3d_terrain::physio::materiel::route_need(&pts, w)
+            })
+            .collect();
+        d.gear_ms = now_ms() - t1;
         d.routes_key = Some(key);
         d.hover = None;
         d.selected = None;
@@ -556,9 +615,85 @@ impl App {
         d.compute_ms = now_ms() - t0;
     }
 
+    /// US-34, `pyren3dMaterielInfo().discover`: the gear of each computed
+    /// route (badge, need) and what the profile reads on it — the largest
+    /// θ per class, the share of glacier above 10°, the steepest glacier
+    /// point (WGS84) — for the recipe (« Aneto par le Portillón »).
+    pub(super) fn discover_gear_report(&self) -> serde_json::Value {
+        use pyren3d_terrain::physio::materiel::Winter;
+        let d = &self.discover;
+        let Some(net) = d.net.as_ref() else {
+            return serde_json::Value::Null;
+        };
+        let routes: Vec<serde_json::Value> = d
+            .routes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| {
+                let need = d.gear.get(i)?;
+                let mut max = [0.0f64; 4];
+                let (mut glacier, mut steep_glacier, mut piolet) = (0usize, 0usize, 0usize);
+                let mut steepest: Option<(f64, [f64; 2])> = None;
+                for leg in &r.legs {
+                    let edge = &net.graph.edges[leg.edge];
+                    let Some(pts) = d.gear_edges.get(&leg.edge) else {
+                        continue;
+                    };
+                    for (k, q) in pts.iter().enumerate() {
+                        let c = match q.ground.winter {
+                            Winter::None => 0,
+                            Winter::Snow => 1,
+                            Winter::Neve => 2,
+                            Winter::Glacier => 3,
+                        };
+                        max[c] = max[c].max(q.ground.theta_deg);
+                        if c == 3 {
+                            glacier += 1;
+                            if q.ground.theta_deg > 10.0 {
+                                steep_glacier += 1;
+                            }
+                            if q.ground.theta_deg > 30.0 {
+                                piolet += 1;
+                            }
+                            if steepest.is_none_or(|s| q.ground.theta_deg > s.0) {
+                                // Position: k-th sample of 5 m along the edge.
+                                let p = point_along(&edge.line, k as f64 * super::app_materiel::EDGE_STEP_M);
+                                steepest = Some((q.ground.theta_deg, p));
+                            }
+                        }
+                    }
+                }
+                Some(serde_json::json!({
+                    "name": r.name,
+                    "badge": need.badge(),
+                    "always": need.always.key(),
+                    "weather": need.weather.key(),
+                    "maxThetaDeg": { "dry": max[0], "snow": max[1], "neve": max[2], "glacier": max[3] },
+                    "glacierSamples": glacier,
+                    "glacierOver10": steep_glacier,
+                    "glacierOver30": piolet,
+                    "steepestGlacier": steepest.map(|(t, p)| {
+                        let (lon, lat) = self.layout.projection.to_wgs84(p[0], p[1]);
+                        serde_json::json!({ "thetaDeg": t, "lon": lon, "lat": lat })
+                    }),
+                }))
+            })
+            .collect();
+        serde_json::json!({
+            "computeMs": d.gear_ms,
+            "edges": d.gear_edges.len(),
+            "filter": d.filters.materiel.key(),
+            "routes": routes,
+        })
+    }
+
     fn discover_results(&mut self) {
         let d = &mut self.discover;
-        d.shown = select_with_water(&d.routes, &d.water, &d.filters, d.sort);
+        let needs: Vec<_> = d.gear.iter().map(|n| n.max()).collect();
+        d.shown = pyren3d_terrain::discover::routes::select_with_gear(
+            &d.routes, &d.water, &needs, &d.filters, d.sort,
+        );
+        page::sync_gear(d.filters.materiel.key());
         let state = if d.net.is_none() {
             ListState::Loading
         } else if d.start_node.is_none() {
@@ -567,13 +702,33 @@ impl App {
             ListState::Ready
         };
         if d.net.is_none() {
-            page::paint_filters(&dui::filters_markup(&[]));
+            page::paint_filters(&pyren3d_terrain::physio::materiel_ui::add_gear_filter(
+                &dui::filters_markup(&[]),
+                d.filters.materiel,
+            ));
         }
         // US-32: « Générer un fantôme (GPX) », the third action of each card.
         let html =
             pyren3d_terrain::fantome::ui::add_discover_ghosts(&dui::results_markup_with_water(
                 state, &d.routes, &d.water, &d.shown, d.sort, d.source, d.selected,
             ));
+        // US-34: the gear badge and « Matériel manquant dans le Sac ».
+        let gear_sac = crate::sac::materiel();
+        let badges: Vec<(usize, String)> = d
+            .shown
+            .iter()
+            .take(dui::MAX_ROWS)
+            .enumerate()
+            .filter_map(|(rank, &i)| {
+                d.gear.get(i).map(|n| {
+                    (
+                        rank,
+                        pyren3d_terrain::physio::materiel_ui::discover_badge_markup(*n, &gear_sac),
+                    )
+                })
+            })
+            .collect();
+        let html = pyren3d_terrain::physio::materiel_ui::add_discover_badges(&html, &badges);
         page::paint_results(&html);
         // The drawn routes follow the list.
         d.all_segments.clear();
@@ -884,6 +1039,13 @@ impl App {
             if let Some(w) = f.get("water").and_then(|x| x.as_bool()) {
                 d.filters.water_point = w;
             }
+            if let Some(g) = f
+                .get("materiel")
+                .and_then(|x| x.as_str())
+                .and_then(pyren3d_terrain::physio::materiel::GearFilter::from_key)
+            {
+                d.filters.materiel = g;
+            }
             d.filters_changed();
         }
         if let Some(sort) = v["sort"].as_str().and_then(SortKey::from_key) {
@@ -946,6 +1108,9 @@ impl App {
                     "source": r.time.source.key(),
                     "refuel": r.time.refuel_needed,
                     "waterPoints": d.water.get(i).map_or(0, |w| w.points),
+                    "gearNeed": d.gear.get(i).map(|n| n.max().key()),
+                    "gearBadge": d.gear.get(i).and_then(|n| n.badge()),
+                    "gearMissing": d.gear.get(i).map(|n| n.missing_items(&crate::sac::materiel()).iter().map(|x| x.key()).collect::<Vec<_>>()),
                     "waterNonGuaranteed": d.water.get(i).map_or(0, |w| w.non_guaranteed),
                 })
             })
@@ -968,6 +1133,7 @@ impl App {
                 "types": RouteKind::ALL.iter().filter(|k| f.kinds[k.index()]).map(|k| k.key()).collect::<Vec<_>>(),
                 "destinations": DESTINATION_KINDS.iter().enumerate().filter(|(i, _)| f.destinations[*i]).map(|(_, k)| k.key()).collect::<Vec<_>>(),
                 "water": f.water_point,
+                "materiel": f.materiel.key(),
                 "active": f.active(),
             },
             "sort": d.sort.key(),
@@ -1043,4 +1209,21 @@ fn push_route(
         s.style[0] = width_px;
         s.color = colour;
     }
+}
+
+/// The point at distance `d` along a polyline (its end beyond).
+fn point_along(line: &[[f64; 2]], d: f64) -> [f64; 2] {
+    let mut left = d;
+    for w in line.windows(2) {
+        let len = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        if left <= len && len > 1e-9 {
+            let u = left / len;
+            return [
+                w[0][0] + u * (w[1][0] - w[0][0]),
+                w[0][1] + u * (w[1][1] - w[0][1]),
+            ];
+        }
+        left -= len;
+    }
+    line.last().copied().unwrap_or([0.0, 0.0])
 }

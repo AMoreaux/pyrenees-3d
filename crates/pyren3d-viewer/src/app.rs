@@ -70,6 +70,9 @@ mod app_sortie;
 // « Sac et alimentation » (US-28): the Sac panel (O), food in the Réaliste.
 #[path = "app_sac.rs"]
 mod app_sac;
+// « Matériel d'alpinisme » (US-34): gear, pills, refusal by hand.
+#[path = "app_materiel.rs"]
+mod app_materiel;
 #[path = "app_trails.rs"]
 mod app_trails;
 // « Hydratation » (US-29): water points in the Réaliste.
@@ -182,6 +185,8 @@ struct App {
     water: WaterState,
     /// « Sortie, autoplay, bilan, fantôme » (US-32).
     sortie: app_sortie::SortieState,
+    /// « Matériel d'alpinisme » (US-34).
+    gear: app_materiel::GearAppState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -342,6 +347,7 @@ async fn boot() -> Result<(), String> {
         weather: WeatherState::new(meteo_choice),
         sac: SacAppState::default(),
         sortie: app_sortie::SortieState::new(),
+        gear: app_materiel::GearAppState::default(),
         water: WaterState::default(),
     };
     start_loop(app);
@@ -1024,6 +1030,7 @@ impl App {
         self.ortho_frame(&selected, view_proj, dt);
         self.lighting_frame(frame_ms);
         self.weather_frame();
+        self.gear_frame();
         self.sac_frame();
         self.sortie_paint();
         self.vegetation_frame(&selected, view_proj, frame_ms, dt);

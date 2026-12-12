@@ -171,3 +171,16 @@ Built on demand in the page, no offline pre-computation. Native release on
 the committed extracts: network 34 ms (2 172 nodes, 2 538 edges, 57 starts,
 245 destinations), routes and Z2 times from the Renclusa 19 ms (209 routes).
 Nothing runs per frame but the projection of the two markers.
+
+## US-34: gear badge and filter
+
+Each route gets a gear badge computed on its edges (sampled every 5 m,
+cached per edge): « Crampons », « Crampons + piolet » (glacier or the
+model's névé), « Crampons selon météo » (only the frozen state of the
+chosen weather asks for it). Strict filter « Matériel technique : Tous /
+Aucun / Crampons / Crampons et piolet » (`Filters::materiel`,
+`select_with_gear`); « Matériel manquant dans le Sac » in amber when the
+Sac lacks the gear. The estimated time is unchanged (required gear assumed,
+no gesture). Hooks: `pyren3dDecouvrirSet({ filters: { materiel } })`,
+`pyren3dDecouvrirInfo().results[].gearBadge`, `pyren3dMaterielInfo().discover`.
+See [`materiel.md`](materiel.md).
