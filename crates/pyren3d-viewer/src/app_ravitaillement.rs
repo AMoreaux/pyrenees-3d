@@ -123,6 +123,12 @@ impl App {
         self.ravit_publish();
     }
 
+    /// US-37: « Ravitailler » of the action panel: the card's own action
+    /// (`water` or `supply`).
+    pub(super) fn ravit_do(&mut self, kind: &str) {
+        self.ravit_action(kind, "");
+    }
+
     fn ravit_action(&mut self, kind: &str, value: &str) {
         match kind {
             "water" | "supply" => {

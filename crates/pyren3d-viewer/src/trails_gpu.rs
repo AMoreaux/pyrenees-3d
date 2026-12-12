@@ -25,6 +25,9 @@ pub struct TrailsGpu {
     /// « Sentiers » layer is hidden (L).
     discover: Option<(wgpu::Buffer, u32)>,
     discover_focus: Option<(wgpu::Buffer, u32)>,
+    /// US-37: the destination's route (preview, active, travelled, off
+    /// trail dashed), in the accent, whatever the « Sentiers » layer.
+    destination: Option<(wgpu::Buffer, u32)>,
     /// « Sentiers » on or off.
     pub visible: bool,
 }
@@ -109,6 +112,7 @@ impl TrailsGpu {
             selected: None,
             discover: None,
             discover_focus: None,
+            destination: None,
             visible: true,
         }
     }
@@ -145,6 +149,11 @@ impl TrailsGpu {
         self.discover_focus = upload(device, "discover-focus", segments);
     }
 
+    /// US-37: the destination's route; empty clears it.
+    pub fn set_destination(&mut self, device: &wgpu::Device, segments: &[TrailSegment]) {
+        self.destination = upload(device, "destination-route", segments);
+    }
+
     /// After the terrain, before the GPX ribbons (frame bind group set).
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.visible {
@@ -174,6 +183,14 @@ impl TrailsGpu {
         if let Some((buffer, count)) = &self.discover_focus {
             pass.set_vertex_buffer(0, buffer.slice(..));
             for pipeline in [&self.halo, &self.casing, &self.line] {
+                pass.set_pipeline(pipeline);
+                pass.draw(0..6, 0..*count);
+            }
+        }
+        // US-37: casing #0B1018 and the accent line (2 draw calls).
+        if let Some((buffer, count)) = &self.destination {
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            for pipeline in [&self.casing, &self.line] {
                 pass.set_pipeline(pipeline);
                 pass.draw(0..6, 0..*count);
             }

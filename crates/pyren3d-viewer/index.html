@@ -67,6 +67,7 @@
     <link data-trunk rel="css" href="meteo.css" />
     <link data-trunk rel="css" href="sac.css" />
     <link data-trunk rel="css" href="sortie.css" />
+    <link data-trunk rel="css" href="destination.css" />
     <link data-trunk rel="copy-file" href="auth.js" />
     <script type="module" src="auth.js"></script>
     <link data-trunk rel="copy-file" href="multiplayer.js" />
@@ -150,6 +151,9 @@
     <div id="realiste-pause" hidden lang="fr" role="status" aria-live="polite"></div>
     <div id="realiste-card" hidden lang="fr"></div>
     <div id="sortie-bar" hidden lang="fr" role="region" aria-label="Sortie"></div>
+    <div id="dest-pins" lang="fr"></div>
+    <div id="dest-card" hidden lang="fr"></div>
+    <div id="actions-rail" hidden lang="fr" role="group" aria-label="Actions de sortie"></div>
     <div id="sortie-overlay" hidden lang="fr"></div>
     <div id="sortie-bilan" hidden lang="fr"></div>
     <div id="fantome-pop" hidden lang="fr"></div>
@@ -255,11 +259,15 @@
         </dl>
         <p class="help-mode help-trail help-sub">Trail · Réaliste</p>
         <dl class="help-list help-trail help-sortie">
-          <dt>Y</dt><dd>Lancer l’autoplay sur l’itinéraire (Découvrir) ou la trace active (T) · reprendre la main</dd>
+          <dt>Clic</dt><dd>Sur le terrain (5&#8239;px de déplacement au plus, bouton gauche) : épingle provisoire, itinéraire et heure d’arrivée dans la carte d’aperçu ; le coureur ne part qu’avec « Aller ici ». Au-delà de 5&#8239;px, le glisser tourne la caméra. Un sentier cliqué devient une épingle ; un joueur est seulement sélectionné.</dd>
+          <dt>Aller ici</dt><dd>Guidage en autoplay (×1 depuis le manuel ; le multiplicateur courant en autoplay) · étapes (10 au plus), « Revenir au départ », « Choisir sur la carte » (vue de haut, gestes de la carte)</dd>
+          <dt>Échap</dt><dd>Ferme la carte d’aperçu ou la vue de choix ; n’annule jamais une destination active (× de la ligne Destination)</dd>
+          <dt>Y</dt><dd>Lancer l’autoplay : la destination cliquée en priorité, sinon l’itinéraire (Découvrir), sinon la trace active (T) · reprendre la main</dd>
           <dt>X</dt><dd>Terminer la sortie (confirmation ; X une seconde fois termine)</dd>
           <dt>Espace</dt><dd>Pause ou reprise, en manuel comme en autoplay</dd>
           <dt>J / K</dt><dd>Autoplay : multiplicateur ×1 à ×50 · en manuel : zone de FC</dd>
-          <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Pendant l’autoplay : reprendre la main à ×1</dd>
+          <dt><span data-kbd="move">ZQSD</span> · flèches</dt><dd>Pendant l’autoplay : reprendre la main à ×1 (destination gardée, recalculée à la reprise)</dd>
+          <dt>Actions</dt><dd>Rail à droite du dock : Boire, Manger, Vêtement, Crampons, Piolet, Bâtons, Ravitailler (un arrêt à la fois ; clic sur l’arrêt en cours pour l’annuler) · curseur d’effort Z1 à Z5 et Relance dans le dock. Aucune touche nouvelle.</dd>
         </dl>
         <p class="help-mode help-trail help-mat">Matériel (US-34) : sur la neige, la glace et le sol gelé, le modèle lit la plus grande pente du terrain θ (MNT lissé sur 25&#8239;m). Glacier au-delà de 10°, neige gelée au-delà de 15°, neige au-delà de 30° : crampons requis ; au-delà de 30° (glacier, gelé) ou 40° (neige) : crampons et piolet ; sinon le pas est refusé (demi-tour possible). Les névés du modèle suivent toujours la règle Relief (altitude, pente, exposition, concavités), même quand l’habillage Photo ou Mélange dessine d’autres névés : la ligne d’état dit ce que le modèle voit (« névé (modèle) · 28° »). Chausser 2&#8239;min, déchausser 1&#8239;min, piolet et bâtons 15&#8239;s, immobiles : boutons du Sac et de la pastille, aucune touche. Seuils et durées : hypothèses designer.</p>
         <dl class="help-list help-all">

@@ -124,6 +124,8 @@ impl App {
                     self.open_refuge(Some(index));
                 }
             }
+            // US-37: in the Réaliste the card opens on the spot, no flight.
+            RefugeAction::Fly(_) if self.trail_realiste_active() => {}
             RefugeAction::Fly(id) => {
                 if let Some(index) = self.refuge_state.index_of(&id) {
                     let target = self.refuge_state.world[index];

@@ -385,9 +385,15 @@ impl App {
     /// Y without the autoplay: the route (US-27 first, else the active
     /// track), the raccrochage, the weather fetched once, then ×m.
     fn sortie_autoplay_start(&mut self, now: f64) {
+        // US-37 (D37-13): the destination first, its route recomputed from
+        // the runner (no raccrochage, no teleport).
+        if self.dest_active() {
+            self.dest_recompute();
+            return;
+        }
         let Some(key) = self.sortie_route_key() else {
-            ui::show_pill(NO_ROUTE_PILL, 6.0, false, now);
-            self.discover_open_for_autoplay();
+            // D32-6 since the US-37: the message, Découvrir is not opened.
+            self.dest_nothing_pill();
             return;
         };
         let Some(profile) = self.sortie_profile(&key) else {
@@ -408,8 +414,7 @@ impl App {
             return;
         };
         if run.route.as_ref().map(|r| r.pts.len()) != Some(profile.pts.len()) || !run.started() {
-            run.route = Some(profile);
-            run.cursor_d = 0.0;
+            run.follow_route(Some(profile));
         }
         let route = run.route.as_ref().expect("route");
         match snap(sp(), route, [pos[0], pos[1]], run.cursor_d) {
@@ -449,6 +454,70 @@ impl App {
         }
     }
 
+    /// US-37: follows a destination's profile (it starts at the runner)
+    /// and starts the autoplay — the run in « Prête » starts — or keeps it,
+    /// at the multiplier the caller chose.
+    pub(super) fn sortie_follow_profile(&mut self, profile: RouteProfile, _now: f64) {
+        let pos = self.trail_feet_xyz();
+        let (sunset, start_unix) = self.sortie_sun();
+        let start_for_weather = self
+            .trail_run()
+            .filter(|r| r.started())
+            .map_or(start_unix, |r| r.setup.start_unix_s);
+        let weather = self.sim_weather(None, start_for_weather);
+        let mult = self.sortie.mult_index;
+        let gestion = self.sortie.gestion;
+        let heading = profile.heading_at(0.0);
+        let Some(run) = self.trail_run_mut() else {
+            return;
+        };
+        run.follow_route(Some(profile));
+        run.setup.gestion = gestion;
+        run.setup.zone = run.rt.control.target;
+        run.mult_index = mult;
+        if run.phase == Phase::Ready {
+            run.setup.start_unix_s = start_unix;
+            run.setup.sunset_unix_s = sunset;
+            run.freeze_weather(weather.clone());
+            run.start(true, pos);
+            run.freeze_weather(weather);
+        } else {
+            run.freeze_weather(weather);
+            run.set_auto(true, multiplier(mult));
+            if run.phase == Phase::Paused {
+                run.resume(false);
+            }
+        }
+        self.trail.free = FreeRunner::new(pos[0], pos[1], heading);
+        self.trail.heading = heading;
+        self.sortie.acc.reset();
+        self.sortie.far = None;
+        self.sortie.auto_paused = false;
+        self.sortie.resume_at = None;
+        self.sortie.hold_weather = true;
+    }
+
+    /// US-37: the destination cancelled during the autoplay, a US-27
+    /// itinerary or a track to go back to (raccrochage at 30 m, else the
+    /// message).
+    pub(super) fn sortie_follow_fallback(&mut self, now: f64) {
+        if let Some(run) = self.trail_run_mut() {
+            run.follow_route(None);
+        }
+        self.sortie_autoplay_start(now);
+    }
+
+    /// US-37: « ⋯ › Générer un fantôme (GPX) » of the preview card (Prête
+    /// only): the ghost of the destination's route.
+    pub(super) fn sortie_ghost_destination(&mut self, profile: RouteProfile) {
+        if crate::profil::active_profile().is_none() {
+            crate::profil::open(false);
+            return;
+        }
+        let name = profile.name.clone().unwrap_or_else(|| "Destination".into());
+        self.ghost_open_with("destination", name, profile);
+    }
+
     /// « Placer au départ » (the run not started).
     fn sortie_place_at_start(&mut self) {
         let Some(key) = self.sortie_route_key() else {
@@ -466,6 +535,8 @@ impl App {
     }
 
     fn sortie_take_back(&mut self) {
+        // US-37 (D37-14): the destination is kept, recomputed on resume.
+        self.dest_take_back();
         if let Some(run) = self.trail_run_mut() {
             run.set_auto(false, 1.0);
             if run.phase == Phase::Paused && !run.arrived {
@@ -476,10 +547,6 @@ impl App {
         self.sortie.hold_weather = false;
         let [x, _, z] = self.trail.feet;
         self.trail.free = FreeRunner::new(x, z, self.trail.heading);
-    }
-
-    fn discover_open_for_autoplay(&mut self) {
-        crate::discover::push(crate::discover::DiscoverAction::Open(None));
     }
 
     // --- the route profile ----------------------------------------------------
@@ -581,7 +648,7 @@ impl App {
         Some(p)
     }
 
-    fn build_profile(
+    pub(super) fn build_profile(
         &self,
         name: Option<String>,
         parts: &[Vec<[f64; 2]>],
@@ -816,6 +883,17 @@ impl App {
                         }
                     }
                 }
+                // US-37: the « Manuel | Autoplay » toggle (same as Y).
+                "manuel" => {
+                    if self.trail_run().is_some_and(|r| r.auto && r.started()) {
+                        self.sortie_take_back();
+                    }
+                }
+                "autoplay" => {
+                    if !self.trail_run().is_some_and(|r| r.auto && r.started()) {
+                        self.sortie_key(TrailKey::Autoplay);
+                    }
+                }
                 "place-start" => self.sortie_place_at_start(),
                 "far-close" => self.sortie.far = None,
                 _ => {}
@@ -958,8 +1036,13 @@ impl App {
                 ui::show_pill(SUN_SET_TEXT, 4.0, true, now);
             }
         }
-        if out.arrived {
+        if out.arrived && !self.dest_active() {
             ui::show_pill(ARRIVAL_PILL, 8.0, false, now);
+        }
+        // US-37: the locked Relance notch ended (Souffle vide).
+        if out.relance_ended {
+            let z = self.trail_run().map_or(2, |r| r.rt.control.target);
+            self.dest_relance_ended(z);
         }
         // US-35: the single « Au-delà de la prévision » pill.
         if let (Some(h), None) = (out.beyond, out.alert) {
@@ -1136,6 +1219,17 @@ impl App {
                     now,
                 );
             }
+            // US-37: the locked Relance notch ended (Souffle vide).
+            if out.relance_ended {
+                ui::show_pill(
+                    &pyren3d_terrain::destination::actions::relance_ended_text(
+                        physio.run.rt.control.target,
+                    ),
+                    3.0,
+                    false,
+                    now,
+                );
+            }
             if physio.run.phase != Phase::Running {
                 break;
             }
@@ -1170,7 +1264,10 @@ impl App {
         let cause = crate::photos::card_open()
             || super::app_map::help_open()
             || ui::search_open()
-            || (fast && crate::sac::is_open());
+            || (fast && crate::sac::is_open())
+            // US-37: the choice view; a ▾ list of the rail beyond ×1.
+            || self.dest_choosing()
+            || (fast && self.dest.list_open);
         let running = phase == Phase::Running;
         if cause {
             if running {
@@ -1238,6 +1335,7 @@ impl App {
                 interrupted,
             },
         )
+        .map(|b| b.with_destination(self.dest.guide.bilan()))
     }
 
     /// The run is over (X, the guard, leaving the Réaliste): its bilan
@@ -1261,6 +1359,8 @@ impl App {
         self.sortie.bilan = Some(b);
         self.sortie.bilan_open = true;
         self.sortie.hold_weather = false;
+        // US-37: the destination ends with the run.
+        self.dest_reset();
         self.sortie.sun_frozen = false;
         self.sortie.acc.reset();
         self.trail.sun = None;
@@ -1434,8 +1534,16 @@ impl App {
             zone,
             route_name: name,
         };
-        let structure = bar_markup(&v);
+        // US-37: the destination line replaces the key reminder.
+        let g = &self.dest.guide;
+        let structure = bar_markup(&v).replace(
+            pyren3d_terrain::sortie::ui::DEST_SLOT,
+            &pyren3d_terrain::destination::ui::line_markup(g.active(), self.dest_choosing()),
+        );
+        let (dest_text, dest_right) = self.dest_line_fields();
         let fields = vec![
+            ("so-dest", dest_text),
+            ("so-dest-r", dest_right),
             (
                 "so-badge",
                 badge(&BarView {
@@ -1547,6 +1655,11 @@ impl App {
             (key, name, p)
         };
         let _ = key;
+        self.ghost_open_with(source, name, profile);
+    }
+
+    fn ghost_open_with(&mut self, source: &str, name: String, profile: RouteProfile) {
+        let now_ms = super::now_ms();
         let weather = match self.weather.meteo.choice {
             Choice::Live => "live".to_string(),
             Choice::Scenario(id) => id.key().to_string(),

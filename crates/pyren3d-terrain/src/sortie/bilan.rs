@@ -211,6 +211,11 @@ pub struct StoredBilan {
     /// bilan stored before reads `None`).
     #[serde(default)]
     pub refuges: Option<RefugesBilan>,
+    /// US-37: destinations, waypoints, cancellations and the gestures of
+    /// the action panel (`None` without any; a bilan stored before reads
+    /// `None`). Set by the viewer after [`build`].
+    #[serde(default)]
+    pub destination: Option<crate::destination::guide::DestBilan>,
 }
 
 pub const STORED_VERSION: u32 = 1;
@@ -437,7 +442,34 @@ pub fn build(s: &Sortie, ctx: &BilanContext) -> Option<StoredBilan> {
         materiel: materiel(s),
         meteo: meteo(s),
         refuges: refuges(s),
+        destination: None,
     })
+}
+
+impl StoredBilan {
+    /// US-37: the destination part — the header « Vers A → B » when a
+    /// destination was reached, its timestamped events among the key
+    /// events (in time order).
+    pub fn with_destination(mut self, d: Option<crate::destination::guide::DestBilan>) -> Self {
+        if let Some(d) = &d {
+            if let Some(h) = d.header() {
+                self.name = Some(h);
+                self.source = "destination".to_string();
+            }
+            for (t_s, key, label) in d.events() {
+                self.events.push(KeyEvent {
+                    t_s,
+                    key: key.to_string(),
+                    label,
+                });
+            }
+            self.events.sort_by_key(|e| e.t_s);
+            let max = self.series.len().max(Params::v1().sortie.serie_max_points);
+            self.events.truncate(max);
+        }
+        self.destination = d;
+        self
+    }
 }
 
 /// US-36: the refuges of the bilan, from the events (see

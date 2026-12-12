@@ -107,10 +107,12 @@ fallback at ×50.
 
 ## Autoplay (Y)
 
-- Route: the US-27 route of « Partir en Réaliste » (it wins), else the active
-  track of the Traces panel (the open card, else the Rejeu's track), in its
-  recording direction. Nothing: pill « Choisissez un itinéraire (Découvrir)
-  ou une trace (T) pour l'autoplay » and Découvrir opens.
+- Route: US-37 destination clicked on the terrain first, then the US-27
+  route of « Partir en Réaliste », else the active track of the Traces
+  panel (the open card, else the Rejeu's track), in its recording
+  direction. Nothing: pill « Cliquez sur le terrain pour une destination, ou
+  choisissez un itinéraire (Découvrir) ou une trace (T) »; since the US-37
+  Découvrir no longer opens (D32-6). See [`destination.md`](destination.md).
 - Raccrochage: within 30 m the runner joins the nearest metre downstream;
   beyond, « Itinéraire à 420 m · rejoignez-le », with « Placer au départ »
   before the start. No teleport during a run. The speed is always the US-25

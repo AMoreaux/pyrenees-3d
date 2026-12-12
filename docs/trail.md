@@ -457,6 +457,14 @@ deterministic: the same source gives the same bytes. The native tests
 - **Saved view.** A view saved by the account (US-13) while in the Trail
   restores the Trail mode.
 
+## US-37: destination by click and action panel
+
+In Trail · Réaliste a click (≤ 5 px) poses a provisional pin with its
+route and arrival time; « Aller ici » starts the guidance (a US-32
+autoplay). The dock's Zone block is the effort slider (Z1–Z5 + Relance), a
+rail of actions sits right of the dock. Rejeu and Course libre keep the
+US-22 clicks. See [`destination.md`](destination.md).
+
 ## US-34: gear in the Réaliste
 
 In the Réaliste only, each frame reads the class and θ of the runner's 2 m

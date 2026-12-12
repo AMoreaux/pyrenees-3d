@@ -189,6 +189,10 @@ During a run (by hand, autoplay ×1 … ×50, ghost) the weather evolves hour by
 ## Ravitaillement aux refuges (US-36)
 
 Water and carbohydrates at the US-20 refuges in the Trail Réaliste, by type, sourced guarding season (`refuges-saisons.v1.json`: Renclusa and Cap de Llauset all year, Portillon 14 May – 18 Oct 2026, Vénasque « selon conditions » → « Ouverture non vérifiée », Artiga de Lin not verified) and service hours 7 h – 21 h (designer hypothesis) at the simulated date and time. Card in the 30 m radius (40 m hysteresis): « Remplir l'eau · 2 min 40 », « Eau et ravitaillement · 10 min 40 », « Ignorer » (Échap), progress bar, immobile stops; non-guarded huts point to a source within 100 m. The Sac's « Au refuge » articles (consumed on site → US-28 absorption, carried → `carried_kg`), autoplay and ghost policies (refill under 75 %, resupply when planned, alerts for unverified or closed refuges), counters and bilans that keep sources and refuges apart, Découvrir badge « Ravitaillement possible ». Details in [`docs/refuges.md`](docs/refuges.md).
+## Destination au clic et panneau d'actions (US-37)
+
+In Trail Réaliste a click (5 px at most; a drag turns the camera) poses a provisional pin: route on the US-19 graph weighted by the US-25 time at the current zone (A*), straight draped approach off trail to the 8 nearest graph points within 1 km (PO 37.1 A, slope 50°, lakes, gear, DEM checks; lake pins slide to the shore within 50 m), glass preview card with « ≈ » then the simulated arrival time, « Aller ici » → US-32 autoplay (PO 37.2 A, ×1 from the manual), waypoints (≤ 10), « Revenir au départ » (« Autre chemin »), « Choisir sur la carte » view, destination kept when a direction key takes the hand back. Dock effort slider (Z1–Z5 + Relance) and a rail Boire / Manger / Vêtement / Crampons / Piolet / Bâtons / Ravitailler calling the Sac's functions. No new key, nothing broadcast. Details in [`docs/destination.md`](docs/destination.md).
+
 ## Run the viewer
 
 Install [Trunk 0.22](https://trunkrs.dev/) (the CI workflow uses 0.22.2) and put it on `PATH`. From the viewer crate:

@@ -1762,7 +1762,8 @@ impl App {
         }
         self.trail.fade = (self.trail.fade + dt / RUNNER_FADE_S).min(1.0);
         self.trail_animate(dt);
-        if !changing_mode {
+        // US-37: the choice view drives the camera itself (US-16 gestures).
+        if !changing_mode && !self.dest_choosing() {
             let layout = &self.layout;
             let heights = &self.heights;
             let sample = |x: f64, z: f64| ground_height(layout, heights, x, z);
@@ -1840,6 +1841,10 @@ impl App {
     }
 
     fn trail_keys(&self) -> Vec<String> {
+        // US-37: in the choice view the keys pan the map, not the runner.
+        if self.dest_choosing() {
+            return Vec::new();
+        }
         self.keys
             .iter()
             .cloned()
@@ -2757,7 +2762,9 @@ impl App {
             SnapStatus::TrailsHidden => ("Sentiers masqués (L)".to_string(), "#8592A3".to_string()),
         };
         let on = st.snapper.enabled && visible;
-        let bars: String = ZONE_COLORS
+        // US-37: the effort slider replaces the Zone block (D37-18).
+        let bars: String = self.dest_slider_markup().unwrap_or_else(|| {
+            let bars: String = ZONE_COLORS
             .iter()
             .enumerate()
             .map(|(i, c)| {
@@ -2767,6 +2774,10 @@ impl App {
                 )
             })
             .collect();
+            format!(
+                r#"<div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div>"#
+            )
+        });
         // US-32: « Dernière sortie » (durée, distance, D+), reopenable after
         // a reload.
         let last = self.sortie_dock_last().unwrap_or_default();
@@ -2798,7 +2809,7 @@ impl App {
             water_cell.to_string()
         };
         let structure = format!(
-            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div><div class="rg-cell rg-zone"><span class="td-k" id="rg-zhead"></span><div class="rg-zbars">{bars}</div><span class="rg-sub" id="rg-zsub"></span></div><div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span><span class="rg-hatch" id="rg-enh"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div>{water_cell}</div><p class="td-line" id="td-line"></p>{mat}<div class="rg-actions"><span class="td-hint">{jk}</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
+            r##"<div class="td-head"><div class="td-snap"><span class="td-dot" style="background:{dot}"></span><span>{label}</span><button type="button" class="td-switch" role="switch" data-ta="snap" aria-checked="{on}" aria-label="Accrochage aux sentiers (I)" title="Accrochage aux sentiers (I)"{dis}><span class="td-knob"></span></button></div><span class="td-hint">Pause : Espace</span>{switch}</div><div class="rg-row"><div class="rg-cell rg-fc"><span class="td-k">FC</span><span class="rg-big" id="rg-hr"></span><span class="rg-unit">bpm</span></div>{bars}<div class="rg-cell rg-energy"><span class="td-k">Énergie</span><span class="rg-bar"><span id="rg-en"></span><span class="rg-hatch" id="rg-enh"></span></span><span class="rg-val"><span id="rg-entext"></span> <span class="rg-sub" id="rg-ennote"></span></span></div><div class="rg-cell rg-pace"><span class="td-k" id="rg-phead"></span><span><span class="rg-big" id="rg-pace"></span><span class="rg-unit">min/km</span></span></div><div class="rg-cell rg-souffle" id="rg-souffle"><span class="td-k">Souffle</span><span class="rg-bar rg-thin"><span id="rg-so"></span></span></div>{water_cell}</div><p class="td-line" id="td-line"></p>{mat}<div class="rg-actions"><span class="td-hint">{jk}</span>{last}<button type="button" class="rg-btn" data-ta="end">Terminer la sortie</button></div>{credit}"##,
             // US-32: in the autoplay J / K are the multiplier.
             jk = if self.trail_run().is_some_and(|r| r.auto && r.started()) {
                 "J / K : multiplicateur · Y : reprendre la main · U : masquer"
@@ -2841,7 +2852,11 @@ impl App {
             rt.paused,
         );
         fields.push(("rg-hr".into(), g.hr));
-        fields.push(("rg-zhead".into(), g.zone_head));
+        fields.push((
+            "rg-zhead".into(),
+            self.dest_slider_head().unwrap_or(g.zone_head),
+        ));
+        fields.push(("ef-rr".into(), self.dest_relance_text()));
         fields.push(("rg-zsub".into(), g.zone_sub));
         fields.push(("rg-entext".into(), g.energy_text));
         // US-28: « + 25 g en absorption » after the low-reserve note.
@@ -2919,9 +2934,11 @@ impl App {
             ),
         ));
         attrs.push(("rg-hr".into(), "style", format!("color:{}", g.hr_color)));
+        let slider = self.dest_slider_markup().is_some();
+        let relance = self.trail_run().is_some_and(|r| r.relance);
         for z in 1..=5u8 {
-            let mut class = String::from("rg-zb");
-            if z == g.target {
+            let mut class = String::from(if slider { "ef-n" } else { "rg-zb" });
+            if z == g.target && !(slider && relance) {
                 class.push_str(" is-target");
             }
             if z == g.asked && g.boost {

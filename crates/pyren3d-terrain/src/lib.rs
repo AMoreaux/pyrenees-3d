@@ -6,6 +6,7 @@
 mod account;
 mod account_ui;
 mod card;
+pub mod destination;
 pub mod discover;
 mod encoding;
 mod exif;
