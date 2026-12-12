@@ -10,17 +10,22 @@
 //! * [`bilan`]: the figures, the slope classes, the single `localStorage`
 //!   slot of at most 500 points;
 //! * [`text`]: French labels;
-//! * [`ui`]: the control bar, the guard dialog, the bilan screen.
+//! * [`ui`]: the control bar, the guard dialog, the bilan screen;
+//! * [`meteo`]: US-35, the evolving weather of the run (soil humidity,
+//!   fresh snow, « Météo rencontrée », the ghost's « Météo » line).
 //!
 //! Nothing here is ever broadcast by the multiplayer (US-24).
 
 pub mod bilan;
 pub mod clock;
+pub mod meteo;
 pub mod route;
 pub mod sim;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_materiel;
+#[cfg(test)]
+mod tests_meteo;
 pub mod text;
 pub mod ui;

@@ -117,6 +117,10 @@ pub struct Summary {
     pub unresolved: Vec<String>,
     /// Sac summary: « 4 gels · 1,0 L · 2 couches ».
     pub sac: String,
+    /// US-35: the « Météo » vigilance line (« Météo : pluie 13 h – 15 h ·
+    /// gel dès 17 h · au-delà de la prévision : non »), with an hourly
+    /// series.
+    pub meteo: Option<(Status, String)>,
 }
 
 fn short_alert(k: AlertKind) -> &'static str {
@@ -134,7 +138,38 @@ fn short_alert(k: AlertKind) -> &'static str {
         AlertKind::Sunset => "arrivée après la lumière du jour",
         AlertKind::GearMissing { .. } => "matériel requis absent du Sac",
         AlertKind::GroundFreezes { .. } => "sol gelé sans crampons, progression précaire",
+        AlertKind::Storm { .. } => "orage annoncé, continué",
         _ => "alerte",
+    }
+}
+
+/// US-35: how the GPX names the weather of a run: with an hourly series,
+/// its issue time or its scenario and source day, and the horizon passed;
+/// else the US-32 labels.
+pub fn ghost_weather(s: &Sortie) -> super::gpx_out::GhostWeather {
+    use super::gpx_out::GhostWeather;
+    use crate::sortie::sim::SimWeather;
+    use crate::weather::series::SeriesOrigin;
+    let beyond = s.meteo.agg.beyond_from_s;
+    match &s.setup.weather {
+        SimWeather::None => GhostWeather::Aucune,
+        SimWeather::Fixed {
+            source: crate::weather::Source::Scenario(id),
+            ..
+        } => GhostWeather::Scenario(id.scenario().label.to_string()),
+        SimWeather::Series(ws) => match ws.origin {
+            SeriesOrigin::Live { issued_ms } => GhostWeather::DuJourEvolutive {
+                issued_unix_s: (issued_ms / 1_000.0).floor() as i64,
+                beyond_from_s: beyond,
+            },
+            SeriesOrigin::Scenario { id, .. } => GhostWeather::ScenarioEvolutive {
+                key: id.key().to_string(),
+                label: id.scenario().label.to_string(),
+                day_fr: id.day_fr().to_string(),
+                beyond_from_s: beyond,
+            },
+        },
+        _ => GhostWeather::DuJour,
     }
 }
 
@@ -341,6 +376,23 @@ pub fn summary(run: &GhostRun) -> Summary {
         layers,
         if layers > 1 { "s" } else { "" }
     );
+    // US-35: the weather line.
+    let meteo = s.setup.weather.series().map(|_| {
+        let events: Vec<(u32, crate::sortie::meteo::MeteoEvent)> = s
+            .events
+            .iter()
+            .filter_map(|e| match e.kind {
+                EventKind::Meteo(m) => Some((e.t_s, m)),
+                _ => None,
+            })
+            .collect();
+        let (alert, text) = crate::sortie::meteo::ghost_line(
+            s.setup.start_unix_s,
+            &events,
+            s.meteo.agg.storm_alerts,
+        );
+        (if alert { Status::Alert } else { Status::Ok }, text)
+    });
     Summary {
         steps: s.clock_s,
         totals: t,
@@ -351,5 +403,6 @@ pub fn summary(run: &GhostRun) -> Summary {
         partial,
         unresolved,
         sac,
+        meteo,
     }
 }

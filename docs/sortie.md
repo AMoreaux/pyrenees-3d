@@ -78,11 +78,22 @@ fallback, arrival…) are stamped with the step. Events are split into
 played: start, pause / resume, decisions, multiplier changes, fallbacks).
 
 By hand, the position integrates every frame (ZQSD stays reactive) and the
-model runs at 1 Hz through the accumulator at ×1; the weather is the live one
-at the runner. In the autoplay the weather is fixed at its start
-(`SimWeather::Forecast`: the cached US-30 forecast, hour by hour, or a
-scenario): no Open-Meteo call happens during the autoplay (the weather poll
-is held).
+model runs at 1 Hz through the accumulator at ×1. US-35 (PO 35.1 A): by
+hand as in the autoplay, the weather is frozen at the run's start
+(`Sortie::freeze_weather` → `SimWeather::Series`: the cached forecast of the
+cells, 12 past + 48 hours, or a scenario's 48 h series replayed from the
+start hour) and interpolated at each 1 s step at the runner (see
+[`meteo.md`](meteo.md#météo-évolutive-en-cours-de-sortie-us-35)); no
+Open-Meteo call happens while a run is Running or Paused (the poll is held).
+The step also advances the soil humidity H and the fresh-snow window,
+records « Météo rencontrée » (T min / max at the runner and minimal
+ressenti, wind and maximal gust, rain and snow water, time under
+precipitation, on wet and on frozen ground, storm alerts, horizon passed)
+and the events « Début de pluie / de neige », « Fin des précipitations »,
+« Gel » (chart marks `debut-pluie`, `debut-neige`, `gel-meteo`), and raises
+« Orage annoncé dans 30 min » with the live forecast only (codes 95 / 96 / 99,
+pause on alert in the autoplay, a pill by hand). The bilan shows the block
+« Météo rencontrée » with the Open-Meteo credit.
 
 **Accumulator (D32-4).** Each frame, the due simulated time (frame clamped
 to 0,1 s × multiplier) is consumed by whole 1 s steps, at most 3; the surplus

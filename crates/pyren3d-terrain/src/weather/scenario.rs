@@ -11,6 +11,12 @@
 //!
 //! « Beau froid » is also the offline fallback (page: « En panne : dernier
 //! cache, sinon scénario Beau froid et message »).
+//!
+//! US-35: every scenario is also a 48 h hourly series
+//! (`super::scenario_series`, `scenarios-meteo.v2.json`) that a run replays
+//! from its start hour; four dynamic scenarios join (Renclusa cell, 2 342 m).
+//! The single hour here stays what the static scene (outside a run) shows:
+//! the source hour, as in US-30.
 
 use super::openmeteo::CellValues;
 
@@ -18,6 +24,8 @@ use super::openmeteo::CellValues;
 pub const SCENARIO_LAT: f64 = 42.636;
 pub const SCENARIO_LON: f64 = 0.664;
 pub const SCENARIO_ELEVATION_M: f64 = 2_810.0;
+/// US-35: elevation of the Renclusa cell (query `elevation=2342`).
+pub const DYNAMIC_ELEVATION_M: f64 = 2_342.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScenarioId {
@@ -26,6 +34,14 @@ pub enum ScenarioId {
     VentFort,
     Pluie,
     Neige,
+    /// US-35 « Averse orageuse d'après-midi » (3 juil. 2025).
+    AverseOrageuse,
+    /// « Crête : vent et neige » (29 janv. 2025).
+    CreteVentNeige,
+    /// « Éclaircie matinale et dégel » (7 avr. 2025).
+    EclaircieDegel,
+    /// « Pluie puis regel » (23 oct. 2025).
+    PluieRegel,
 }
 
 /// A scenario and its provenance.
@@ -41,12 +57,34 @@ pub struct Scenario {
 }
 
 impl ScenarioId {
+    /// The five US-30 scenarios (static hours of [`SCENARIOS`]).
     pub const ALL: [ScenarioId; 5] = [
         ScenarioId::BeauFroid,
         ScenarioId::Chaud,
         ScenarioId::VentFort,
         ScenarioId::Pluie,
         ScenarioId::Neige,
+    ];
+
+    /// US-35: the four dynamic scenarios.
+    pub const DYNAMIC: [ScenarioId; 4] = [
+        ScenarioId::AverseOrageuse,
+        ScenarioId::CreteVentNeige,
+        ScenarioId::EclaircieDegel,
+        ScenarioId::PluieRegel,
+    ];
+
+    /// Every scenario, in the selectors' order.
+    pub const EVERY: [ScenarioId; 9] = [
+        ScenarioId::BeauFroid,
+        ScenarioId::Chaud,
+        ScenarioId::VentFort,
+        ScenarioId::Pluie,
+        ScenarioId::Neige,
+        ScenarioId::AverseOrageuse,
+        ScenarioId::CreteVentNeige,
+        ScenarioId::EclaircieDegel,
+        ScenarioId::PluieRegel,
     ];
 
     pub fn key(self) -> &'static str {
@@ -56,15 +94,44 @@ impl ScenarioId {
             ScenarioId::VentFort => "vent-fort",
             ScenarioId::Pluie => "pluie",
             ScenarioId::Neige => "neige",
+            ScenarioId::AverseOrageuse => "averse-orageuse",
+            ScenarioId::CreteVentNeige => "crete-vent-neige",
+            ScenarioId::EclaircieDegel => "eclaircie-degel",
+            ScenarioId::PluieRegel => "pluie-regel",
         }
     }
 
     pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|s| s.key() == key)
+        Self::EVERY.into_iter().find(|s| s.key() == key)
     }
 
     pub fn scenario(self) -> &'static Scenario {
-        &SCENARIOS[self as usize]
+        let i = self as usize;
+        if i < SCENARIOS.len() {
+            &SCENARIOS[i]
+        } else {
+            &DYNAMIC_SCENARIOS[i - SCENARIOS.len()]
+        }
+    }
+
+    /// US-35: a dynamic scenario (not one of US-30's five).
+    pub fn dynamic(self) -> bool {
+        self as usize >= SCENARIOS.len()
+    }
+
+    /// « 23 oct. 2025 »: the source day, French.
+    pub fn day_fr(self) -> &'static str {
+        match self {
+            ScenarioId::BeauFroid => "24 janv. 2022",
+            ScenarioId::Chaud => "23 août 2023",
+            ScenarioId::VentFort => "1er févr. 2022",
+            ScenarioId::Pluie => "25 août 2022",
+            ScenarioId::Neige => "23 févr. 2023",
+            ScenarioId::AverseOrageuse => "3 juil. 2025",
+            ScenarioId::CreteVentNeige => "29 janv. 2025",
+            ScenarioId::EclaircieDegel => "7 avr. 2025",
+            ScenarioId::PluieRegel => "23 oct. 2025",
+        }
     }
 }
 
@@ -205,6 +272,121 @@ pub const SCENARIOS: [Scenario; 5] = [
     },
 ];
 
+/// A row of the Renclusa cell (US-35's dynamic scenarios).
+#[allow(clippy::too_many_arguments)]
+const fn dyn_row(
+    time_s: i64,
+    t_c: f64,
+    rh_pct: f64,
+    precip_mm_h: f64,
+    rain_mm_h: f64,
+    snowfall_cm_h: f64,
+    code: u16,
+    cloud_pct: f64,
+    wind_kmh: f64,
+    wind_dir_deg: f64,
+    gust_kmh: f64,
+) -> CellValues {
+    CellValues {
+        elevation_m: DYNAMIC_ELEVATION_M,
+        ..row(
+            time_s,
+            t_c,
+            rh_pct,
+            precip_mm_h,
+            rain_mm_h,
+            snowfall_cm_h,
+            code,
+            cloud_pct,
+            wind_kmh,
+            wind_dir_deg,
+            gust_kmh,
+        )
+    }
+}
+
+/// US-35: the source hour of each dynamic scenario (what the static scene
+/// shows outside a run), a row of its series. `when` is the archive's
+/// label hour (fixed UTC+1), `utc` that hour in UTC.
+pub const DYNAMIC_SCENARIOS: [Scenario; 4] = [
+    Scenario {
+        id: ScenarioId::AverseOrageuse,
+        label: "Averse orageuse d’après-midi",
+        when: "3 juil. 2025, 13 h",
+        utc: "2025-07-03T12:00Z",
+        values: dyn_row(
+            1_751_544_000,
+            15.0,
+            73.0,
+            3.6,
+            3.6,
+            0.0,
+            63,
+            85.0,
+            7.8,
+            351.0,
+            31.7,
+        ),
+    },
+    Scenario {
+        id: ScenarioId::CreteVentNeige,
+        label: "Crête : vent et neige",
+        when: "29 janv. 2025, 17 h",
+        utc: "2025-01-29T16:00Z",
+        values: dyn_row(
+            1_738_166_400,
+            -5.8,
+            97.0,
+            1.1,
+            0.0,
+            0.77,
+            73,
+            100.0,
+            13.7,
+            183.0,
+            72.4,
+        ),
+    },
+    Scenario {
+        id: ScenarioId::EclaircieDegel,
+        label: "Éclaircie matinale et dégel",
+        when: "7 avr. 2025, 7 h",
+        utc: "2025-04-07T06:00Z",
+        values: dyn_row(
+            1_744_005_600,
+            -4.5,
+            98.0,
+            0.0,
+            0.0,
+            0.0,
+            3,
+            98.0,
+            1.5,
+            330.0,
+            13.0,
+        ),
+    },
+    Scenario {
+        id: ScenarioId::PluieRegel,
+        label: "Pluie puis regel",
+        when: "23 oct. 2025, 8 h",
+        utc: "2025-10-23T07:00Z",
+        values: dyn_row(
+            1_761_202_800,
+            5.1,
+            99.0,
+            3.1,
+            3.1,
+            0.0,
+            63,
+            100.0,
+            2.8,
+            140.0,
+            52.2,
+        ),
+    },
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,5 +434,46 @@ mod tests {
         for s in &SCENARIOS {
             assert_eq!(s.values.elevation_m, SCENARIO_ELEVATION_M);
         }
+    }
+
+    /// US-35: the dynamic source hours are rows of their series, at the
+    /// UTC instant of the archive label (UTC+1).
+    #[test]
+    fn dynamic_source_hours_match_their_series() {
+        use super::super::scenario_series::series_of;
+        use crate::sun::days_from_civil;
+        for s in &DYNAMIC_SCENARIOS {
+            assert!(s.id.dynamic() && ScenarioId::from_key(s.id.key()) == Some(s.id));
+            assert_eq!(s.id.scenario().id, s.id);
+            let (y, m, d, h) = (
+                s.utc[0..4].parse::<i32>().unwrap(),
+                s.utc[5..7].parse::<u32>().unwrap(),
+                s.utc[8..10].parse::<u32>().unwrap(),
+                s.utc[11..13].parse::<i64>().unwrap(),
+            );
+            assert_eq!(
+                s.values.time_s,
+                days_from_civil(y, m, d) * 86_400 + h * 3_600
+            );
+            let label_h = (h + 1) as usize;
+            assert!(s.when.ends_with(&format!(", {label_h} h")), "{}", s.when);
+            let r = series_of(s.id).rows[label_h];
+            assert_eq!(
+                (r.t_c, r.precip_mm, r.cloud_pct, r.gust_kmh, r.code),
+                (
+                    s.values.t_c,
+                    s.values.precip_mm_h,
+                    s.values.cloud_pct,
+                    s.values.gust_kmh,
+                    s.values.code
+                ),
+                "{:?}",
+                s.id
+            );
+            assert_eq!(s.values.elevation_m, DYNAMIC_ELEVATION_M);
+            assert!(s.when.starts_with(s.id.day_fr()));
+        }
+        assert_eq!(ScenarioId::EVERY.len(), 9);
+        assert!(ScenarioId::ALL.iter().all(|s| !s.dynamic()));
     }
 }

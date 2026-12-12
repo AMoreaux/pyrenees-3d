@@ -667,3 +667,204 @@
   margin: 4px 0 0;
   font-size: 10px;
 }
+
+/* US-35: the Météo banner's hourly band (glass HUD, dark). */
+.sac-band {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.sb-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.sb-title {
+  color: #f3f5f7;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sb-window {
+  color: #8592a3;
+  font: 11px "JetBrains Mono", ui-monospace, monospace;
+}
+
+.sb-fold {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #8592a3;
+  font: 11px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.sac-band[data-open="false"] .sb-body {
+  display: none;
+}
+
+.sb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.sb-chip {
+  padding: 3px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #b7c0cc;
+  font: 11px Inter, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.sb-chip[aria-checked="true"] {
+  border-color: #ff7a3d;
+  background: rgba(255, 122, 61, 0.22);
+  color: #f3f5f7;
+}
+
+.sb-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(78px, 1fr);
+  overflow-x: auto;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.sb-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 4px 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  color: #b7c0cc;
+  font-size: 10px;
+  text-align: center;
+}
+
+.sb-col.is-run {
+  background: rgba(255, 122, 61, 0.07);
+}
+
+.sb-col.is-beyond {
+  opacity: 0.6;
+}
+
+.sb-beyond {
+  position: absolute;
+  top: 0;
+  left: -1px;
+  height: 100%;
+  border-left: 1px dashed rgba(243, 245, 247, 0.5);
+  padding-left: 3px;
+  color: #8592a3;
+  font-size: 9px;
+  text-align: left;
+  writing-mode: vertical-rl;
+}
+
+.sb-h {
+  color: #f3f5f7;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sb-alt,
+.sb-felt,
+.sb-mm {
+  color: #8592a3;
+}
+
+.sb-ico {
+  color: #b7c0cc;
+}
+
+.sb-t {
+  color: #f3f5f7;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sb-t.is-cold {
+  color: #5fd4e6;
+}
+
+.sb-pbox {
+  display: flex;
+  align-items: flex-end;
+  width: 28px;
+  height: 26px;
+}
+
+.sb-bar {
+  width: 100%;
+  border-radius: 2px;
+  background: rgba(95, 212, 230, 0.85);
+}
+
+.sb-bar[data-ph="neige"] {
+  background: rgba(243, 245, 247, 0.85);
+}
+
+.sb-stop {
+  color: #5fd4e6;
+  font-size: 9px;
+}
+
+.sb-gel {
+  min-height: 18px;
+}
+
+.sb-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-top: 8px;
+  color: #b7c0cc;
+  font-size: 11px;
+}
+
+.sb-start input {
+  width: 180px;
+  vertical-align: middle;
+  accent-color: #ff7a3d;
+}
+
+.sb-clock {
+  color: #f3f5f7;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+
+.sb-vig,
+.sb-freeze {
+  margin: 0;
+}
+
+.sb-freeze {
+  color: #5fd4e6;
+}
+
+.sb-credit {
+  margin: 4px 0 0;
+}
+
+.sb-credit a {
+  color: #8592a3;
+  font-size: 9px;
+  text-decoration: none;
+}
+
+.sb-credit a:hover {
+  text-decoration: underline;
+}

@@ -132,3 +132,24 @@ under its own local key (`pyren3d.materiel.v1`) and in the nullable
 `public.sac.materiel` column (the `Sac` / `SacRow` structures are
 unchanged: the column is added to the row JSON when the table has it).
 See [`materiel.md`](materiel.md).
+
+## US-35: hourly weather band
+
+Under the banner's line, an unfoldable band (« replier ▴ / déplier ▾ »,
+unfolded by default) from the chosen start to the estimated arrival + 2 h:
+one column per hour at the point where the runner should be then (the
+US-27 estimate of the run's route, of « Partir en Réaliste » or of the route
+in focus in Découvrir, spread along the route in proportion to the
+distance; without a route, 6 h + 2 h at the reference point): sky icon,
+altitude, T and ressenti, mean wind · gust, precipitation bar (rain or snow
+by the phase there), water point, crampons pictogram when the US-34 frozen
+state is forecast. Chips « Du jour » and the nine scenarios with their
+source day (they set the Habillage choice); start cursor now → +24 h by
+quarter hours (the band and the Sac's ghost; a run still starts at the
+scene time, US-32 D32-9); « au-delà de la prévision » marker; « Vigilance :
+pluie de 7 h à 9 h · gel prévu au-dessus de 2 900 m dès 9 h 30 · crampons
+prévus 9 h 40 – 12 h 20 » and the line « Gel prévu au-dessus de … dès … »
+(US-34's left-over); « Données météo : Open-Meteo.com (CC BY 4.0) ». During
+a run the band shows the run's frozen series from its start. Refuges on the
+way: US-36 (`BandPlan::stops` takes them). Hooks: `pyren3dSacSet({ bandOpen,
+depart, meteo })`, `pyren3dSacInfo().meteoBand`.

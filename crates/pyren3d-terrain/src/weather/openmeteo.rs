@@ -4,7 +4,9 @@
 //!
 //! One request per cell (see [`super::cache::CellKey`]): the current values
 //! (15 min model step), the last hours (wet ground, fresh snow) and the next
-//! hours (forecast for US-28's Sac banner). No `elevation` parameter:
+//! hours (forecast for US-28's Sac banner). US-35: 12 past hours and 48
+//! hours of forecast, every hourly row kept in [`Reading::hours`] (the
+//! series a run freezes at its start, `super::series`). No `elevation` parameter:
 //! Open-Meteo downscales to its own 90 m DEM at the cell centre and returns
 //! that `elevation`; the altitude correction to the runner (6,5 °C/km) is
 //! ours, the same for live data and scenarios, and one cached answer serves
@@ -13,17 +15,23 @@
 use serde::{Deserialize, Serialize};
 
 /// Base URL. An Edge Function proxy (the page's design) would replace this
-/// constant and nothing else: same query, same JSON.
+/// constant and nothing else: same query, same JSON. US-35 still ships
+/// without it (direct client call, no key, same 1 h cache per cell).
 pub const FORECAST_ENDPOINT: &str = "https://api.open-meteo.com/v1/forecast";
 
 const CURRENT: &str = "temperature_2m,relative_humidity_2m,precipitation,rain,snowfall,\
 weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m";
-const HOURLY: &str = "temperature_2m,precipitation,rain,snowfall,weather_code,cloud_cover,\
-wind_speed_10m,wind_direction_10m,wind_gusts_10m,freezing_level_height";
-/// Past hours asked (the wet-ground window, with margin).
-pub const PAST_HOURS: u32 = 3;
-/// Next hours asked (forecast).
-pub const FORECAST_HOURS: u32 = 12;
+const HOURLY: &str = "temperature_2m,relative_humidity_2m,precipitation,rain,snowfall,\
+weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,\
+freezing_level_height";
+/// Past hours asked (US-35: they initialise the soil humidity and the fresh
+/// snow at the start; `meteo.v1.json` `evolution.passe_h`).
+pub const PAST_HOURS: u32 = 12;
+/// Next hours asked (US-35: a start within 24 h and a run of 24 h at most
+/// stay inside; `evolution.prevision_h`).
+pub const FORECAST_HOURS: u32 = 48;
+/// Hours of [`Reading::forecast`], the US-28 banner's summary (unchanged).
+pub const SUMMARY_HOURS: u32 = 12;
 
 /// The request for the cell centred on `lat`, `lon` (two decimals).
 pub fn forecast_url(endpoint: &str, lat: f64, lon: f64) -> String {
@@ -79,11 +87,36 @@ pub struct HourForecast {
     pub wind_dir_deg: f64,
 }
 
+/// US-35: one hourly row of the series, as Open-Meteo gives it: instant
+/// values at `time_s`; precipitation, rain and snowfall summed over the
+/// hour ending at `time_s`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HourRow {
+    pub time_s: i64,
+    pub t_c: f64,
+    pub rh_pct: f64,
+    pub precip_mm: f64,
+    pub rain_mm: f64,
+    pub snowfall_cm: f64,
+    pub cloud_pct: f64,
+    pub wind_kmh: f64,
+    pub wind_dir_deg: f64,
+    pub gust_kmh: f64,
+    pub code: u16,
+    /// `None` when the source has none (the reanalysis, some models).
+    #[serde(default)]
+    pub visibility_m: Option<f64>,
+}
+
 /// A parsed answer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     pub now: CellValues,
     pub forecast: Vec<HourForecast>,
+    /// US-35: every hourly row (past and forecast), hourly and in order; an
+    /// answer cached before US-35 reads empty.
+    #[serde(default)]
+    pub hours: Vec<HourRow>,
 }
 
 #[derive(Deserialize)]
@@ -117,6 +150,7 @@ type Column = Option<Vec<Option<f64>>>;
 struct RawHourly {
     time: Option<Vec<i64>>,
     temperature_2m: Column,
+    relative_humidity_2m: Column,
     precipitation: Column,
     rain: Column,
     snowfall: Column,
@@ -124,6 +158,8 @@ struct RawHourly {
     cloud_cover: Column,
     wind_speed_10m: Column,
     wind_direction_10m: Column,
+    wind_gusts_10m: Column,
+    visibility: Column,
     freezing_level_height: Column,
 }
 
@@ -184,6 +220,7 @@ pub fn parse(text: &str, recent_hours: u32) -> Result<Reading, String> {
         recent_snow_cm: 0.0,
     };
     let mut forecast = Vec::new();
+    let mut hours: Vec<HourRow> = Vec::new();
     let mut recent_precip = None::<f64>;
     let mut recent_snow = 0.0;
     if let Some(h) = raw.hourly {
@@ -209,7 +246,49 @@ pub fn parse(text: &str, recent_hours: u32) -> Result<Reading, String> {
                     at(&h.precipitation, i).unwrap_or(0.0).max(0.0);
                 recent_snow += at(&h.snowfall, i).unwrap_or(0.0).max(0.0);
             }
-            if t > time_s && forecast.len() < FORECAST_HOURS as usize {
+            // US-35: every row, a missing value carried from the previous
+            // row (neutral for the first); rows without any temperature
+            // before the first one are skipped.
+            let prev = hours.last().copied();
+            if let Some(t_c) = at(&h.temperature_2m, i).or(prev.map(|r| r.t_c)) {
+                let keep =
+                    |v: Option<f64>, old: Option<f64>, neutral: f64| v.or(old).unwrap_or(neutral);
+                let row = HourRow {
+                    time_s: t,
+                    t_c,
+                    rh_pct: keep(at(&h.relative_humidity_2m, i), prev.map(|r| r.rh_pct), 50.0)
+                        .clamp(0.0, 100.0),
+                    precip_mm: at(&h.precipitation, i).unwrap_or(0.0).max(0.0),
+                    rain_mm: at(&h.rain, i).unwrap_or(0.0).max(0.0),
+                    snowfall_cm: at(&h.snowfall, i).unwrap_or(0.0).max(0.0),
+                    cloud_pct: keep(at(&h.cloud_cover, i), prev.map(|r| r.cloud_pct), 0.0)
+                        .clamp(0.0, 100.0),
+                    wind_kmh: keep(at(&h.wind_speed_10m, i), prev.map(|r| r.wind_kmh), 0.0)
+                        .max(0.0),
+                    wind_dir_deg: keep(
+                        at(&h.wind_direction_10m, i),
+                        prev.map(|r| r.wind_dir_deg),
+                        0.0,
+                    )
+                    .rem_euclid(360.0),
+                    gust_kmh: keep(
+                        at(&h.wind_gusts_10m, i).or(at(&h.wind_speed_10m, i)),
+                        prev.map(|r| r.gust_kmh),
+                        0.0,
+                    )
+                    .max(0.0),
+                    code: match at(&h.weather_code, i) {
+                        Some(c) => code_of(Some(c)),
+                        None => prev.map_or(0, |r| r.code),
+                    },
+                    visibility_m: at(&h.visibility, i).filter(|v| *v > 0.0),
+                };
+                // A gap ends the hourly series: the first contiguous run only.
+                if prev.is_none_or(|p| t == p.time_s + 3_600) {
+                    hours.push(row);
+                }
+            }
+            if t > time_s && forecast.len() < SUMMARY_HOURS as usize {
                 if let Some(t_c) = at(&h.temperature_2m, i) {
                     forecast.push(HourForecast {
                         time_s: t,
@@ -232,7 +311,11 @@ pub fn parse(text: &str, recent_hours: u32) -> Result<Reading, String> {
     } else {
         now.snowfall_cm_h
     };
-    Ok(Reading { now, forecast })
+    Ok(Reading {
+        now,
+        forecast,
+        hours,
+    })
 }
 
 #[cfg(test)]
@@ -334,13 +417,81 @@ pub(crate) mod tests {
             "cloud_cover",
             "wind_gusts_10m",
             "freezing_level_height",
-            "past_hours=3",
-            "forecast_hours=12",
+            "past_hours=12",
+            "forecast_hours=48",
             "wind_speed_unit=kmh",
             "timeformat=unixtime",
         ] {
             assert!(u.contains(v), "{v}");
         }
         assert!(!u.contains("apikey") && !u.contains("elevation="));
+    }
+
+    /// US-35 (AC1): 48 h of forecast and 12 past hours per cell, with the
+    /// humidity, the gusts and the visibility of every hour.
+    #[test]
+    fn url_asks_48_h_12_h_and_the_us35_variables() {
+        let u = forecast_url(FORECAST_ENDPOINT, 42.65, 0.65);
+        let hourly = u
+            .split("&hourly=")
+            .nth(1)
+            .and_then(|h| h.split('&').next())
+            .unwrap();
+        for v in [
+            "temperature_2m",
+            "relative_humidity_2m",
+            "precipitation",
+            "snowfall",
+            "cloud_cover",
+            "wind_speed_10m",
+            "wind_direction_10m",
+            "wind_gusts_10m",
+            "weather_code",
+            "visibility",
+        ] {
+            assert!(hourly.split(',').any(|x| x == v), "{v}");
+        }
+        assert!(u.contains("&past_hours=12&forecast_hours=48&"));
+        assert_eq!((PAST_HOURS, FORECAST_HOURS), (12, 48));
+        let ev = &super::super::params::MeteoParams::v1().evolution;
+        assert_eq!((ev.passe_h, ev.prevision_h), (PAST_HOURS, FORECAST_HOURS));
+    }
+
+    /// US-35: every hourly row is kept (past and forecast), a missing value
+    /// carried from the row before, the summary forecast unchanged.
+    #[test]
+    fn hourly_rows_are_kept_with_nulls_carried() {
+        let r = parse(SAMPLE, 3).unwrap();
+        assert_eq!(r.hours.len(), 7);
+        assert_eq!(r.hours[0].time_s, 1_796_986_800);
+        assert!(r
+            .hours
+            .windows(2)
+            .all(|w| w[1].time_s == w[0].time_s + 3_600));
+        // The sample's last temperature and cloud cover are null: carried.
+        assert_eq!(r.hours[6].t_c, r.hours[5].t_c);
+        assert_eq!(r.hours[6].cloud_pct, 90.0);
+        assert_eq!(r.hours[0].precip_mm, 5.0);
+        assert_eq!(r.hours[0].code, 73);
+        // No humidity, gusts or visibility in the sample: neutral, the
+        // wind for the gusts, no visibility.
+        assert_eq!(r.hours[0].rh_pct, 50.0);
+        assert_eq!(r.hours[0].gust_kmh, 25.2);
+        assert_eq!(r.hours[0].visibility_m, None);
+        assert_eq!(r.forecast.len(), 2);
+        // A reading cached before US-35 (no `hours`) still reads.
+        let mut v: serde_json::Value = serde_json::to_value(&r).unwrap();
+        v.as_object_mut().unwrap().remove("hours");
+        let old: Reading = serde_json::from_value(v).unwrap();
+        assert!(old.hours.is_empty());
+        let text = r#"{"elevation":2342,"current":{"time":0,"temperature_2m":1},
+            "hourly":{"time":[0,3600],"temperature_2m":[1,2],"relative_humidity_2m":[90,95],
+            "wind_gusts_10m":[40,50],"visibility":[24000,null],"weather_code":[95,96]}}"#;
+        let r = parse(text, 3).unwrap();
+        assert_eq!(r.hours[1].rh_pct, 95.0);
+        assert_eq!(r.hours[1].gust_kmh, 50.0);
+        assert_eq!(r.hours[0].visibility_m, Some(24_000.0));
+        assert_eq!(r.hours[1].visibility_m, None);
+        assert_eq!((r.hours[0].code, r.hours[1].code), (95, 96));
     }
 }

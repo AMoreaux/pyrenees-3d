@@ -61,6 +61,11 @@ pub(super) struct SacAppState {
     bar: Option<BarView>,
     /// « Vous avez froid » shown this session (count, for the hooks).
     pub cold_shown: u32,
+    /// US-35: the band's chosen start (Unix s; `None`: the scene time),
+    /// its markup and hook info, rebuilt every second while the Sac is open.
+    pub depart_s: Option<f64>,
+    pub band_at_ms: f64,
+    pub band: Option<(String, serde_json::Value)>,
 }
 
 /// The pill's clock (`trail_mode::tick_pill` compares with
@@ -93,6 +98,14 @@ impl App {
                 SacAction::Refill => self.sac_refill(),
                 SacAction::Layer(i) => self.sac_layer(i),
                 SacAction::Gear(gs) => self.gear_gesture_by_hand(&gs),
+                SacAction::MeteoChoice(k) => {
+                    crate::weather::choose_key(&k);
+                    self.sac.band_at_ms = 0.0;
+                }
+                SacAction::Depart(t) => {
+                    self.sac.depart_s = Some(t);
+                    self.sac.band_at_ms = 0.0;
+                }
             }
         }
     }
@@ -500,6 +513,7 @@ impl App {
         } else {
             self.discover_focus_water()
         };
+        let band = self.sac_band();
         Ctx {
             banner,
             banner_altitude_m: alt,
@@ -521,6 +535,8 @@ impl App {
                 .filter(|r| r.started() && self.trail_realiste_ref().is_some())
                 .and_then(|r| r.rt.gear.clone()),
             gear_route: self.gear_route_hint(),
+            meteo_band: band.as_ref().map(|b| b.0.clone()),
+            meteo_band_info: band.map(|b| b.1).unwrap_or_default(),
         }
     }
 

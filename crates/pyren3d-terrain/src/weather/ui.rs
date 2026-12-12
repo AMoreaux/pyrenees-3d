@@ -144,6 +144,103 @@ pub fn selector_options() -> Vec<(&'static str, &'static str, String)> {
     out
 }
 
+/// US-35: every scenario with its source day, for the Habillage selector
+/// (US-30's five, then the four dynamic ones) and the ghost's menu:
+/// (`data-meteo` key, label, title).
+pub fn selector_options_all() -> Vec<(&'static str, String, String)> {
+    let mut out = vec![(
+        "live",
+        "Du jour".to_string(),
+        "Météo du jour à l’emplacement de la vue (Open-Meteo), évolution horaire en sortie"
+            .to_string(),
+    )];
+    for id in ScenarioId::EVERY {
+        let s = id.scenario();
+        if id.dynamic() {
+            out.push((
+                id.key(),
+                format!("{} · {}", s.label, id.day_fr()),
+                format!(
+                    "Scénario dynamique tiré d’une journée réelle : {} (série horaire de 48 h)",
+                    id.day_fr()
+                ),
+            ));
+        } else {
+            out.push((
+                id.key(),
+                s.label.to_string(),
+                format!("Scénario tiré d’une journée réelle : {}", s.when),
+            ));
+        }
+    }
+    out
+}
+
+/// « Pluie puis regel · 23 oct. 2025 »: a scenario and its source day (the
+/// ghost's menu, the Sac's chips).
+pub fn scenario_with_day(id: ScenarioId) -> String {
+    format!("{} · {}", id.scenario().label, id.day_fr())
+}
+
+/// US-35: the pill's line with the 60 min trend: « 2 °C ↘ · ressenti
+/// −3 °C · vent 25 km/h O ↗ · neige dans 40 min ». Arrows only when the
+/// trend thresholds are met.
+pub fn trend_line(c: &Conditions, tr: &super::series::Trend) -> String {
+    use super::series::PrecipChange;
+    let mut t = format_temp(c.t_c);
+    if let Some(a) = tr.temp {
+        t.push(' ');
+        t.push_str(a.glyph());
+    }
+    let mut parts = vec![t];
+    if let Some(w) = c.wind_chill_c {
+        parts.push(format!("ressenti {}", format_temp(w)));
+    }
+    let mut wind = format_wind(c.wind_kmh(), c.wind_dir_deg);
+    if tr.wind_up {
+        wind.push_str(" ↗");
+    }
+    parts.push(wind);
+    match tr.precip {
+        Some(PrecipChange::Rain { in_min }) => {
+            parts.push(format!("pluie dans {in_min}\u{202f}min"))
+        }
+        Some(PrecipChange::Snow { in_min }) => {
+            parts.push(format!("neige dans {in_min}\u{202f}min"))
+        }
+        Some(PrecipChange::Stops { in_min }) => {
+            parts.push(format!("fin des précipitations dans {in_min}\u{202f}min"))
+        }
+        None => {}
+    }
+    parts.join(" · ")
+}
+
+/// US-35: the pill during a run with an hourly series: the trend line, the
+/// notes, « Orage annoncé dans 30 min », the single « Au-delà de la
+/// prévision · conditions de 21 h maintenues », the credit.
+pub fn pill_markup_run(
+    c: &Conditions,
+    tr: &super::series::Trend,
+    storm: Option<&str>,
+    beyond: Option<&str>,
+) -> String {
+    let mut html = format!("<span class=\"mp-line\">{}</span>", trend_line(c, tr));
+    for n in notes(c) {
+        html.push_str(&format!("<span class=\"mp-note\">{n}</span>"));
+    }
+    if let Some(s) = storm {
+        html.push_str(&format!("<span class=\"mp-note mp-storm\">{s}</span>"));
+    }
+    if let Some(b) = beyond {
+        html.push_str(&format!("<span class=\"mp-note mp-beyond\">{b}</span>"));
+    }
+    html.push_str(&format!(
+        "<a class=\"mp-credit\" href=\"{CREDIT_URL}\" target=\"_blank\" rel=\"noopener\">{CREDIT_SHORT}</a>"
+    ));
+    html
+}
+
 /// The Réaliste pill: values, notes, credit (escaped: only fixed texts and
 /// numbers go in).
 pub fn pill_markup(c: &Conditions, source: Source) -> String {
@@ -273,5 +370,63 @@ mod tests {
         assert_eq!(opts[4].1, "Pluie");
         assert_eq!(choice_label(Choice::Scenario(ScenarioId::Neige)), "Neige");
         assert_eq!(choice_label(Choice::Live), "Du jour");
+    }
+
+    /// US-35: the four dynamic scenarios are in the Habillage selector with
+    /// their source day; the static markup matches.
+    #[test]
+    fn every_scenario_in_the_selector_with_its_source_day() {
+        let opts = selector_options_all();
+        assert_eq!(opts.len(), 10);
+        let html = include_str!("../../../pyren3d-viewer/index.html");
+        for (key, label, title) in &opts {
+            let button = format!("data-meteo=\"{key}\"");
+            let at = html.find(&button).unwrap_or_else(|| panic!("{key}"));
+            let end = at + html[at..].find("</button>").expect("button") + "</button>".len();
+            let tail = &html[at..end];
+            assert!(
+                tail.contains(&format!(">{label}</button>")),
+                "{key}: {label}"
+            );
+            assert!(tail.contains(title.as_str()), "{key}: {title}");
+        }
+        assert_eq!(opts[6].1, "Averse orageuse d’après-midi · 3 juil. 2025");
+        assert_eq!(opts[9].1, "Pluie puis regel · 23 oct. 2025");
+        assert_eq!(
+            scenario_with_day(ScenarioId::CreteVentNeige),
+            "Crête : vent et neige · 29 janv. 2025"
+        );
+    }
+
+    /// « 2 °C ↘ · vent 25 km/h ↗ · neige dans 40 min » (page example).
+    #[test]
+    fn pill_with_the_60_min_trend() {
+        use super::super::series::{Arrow, PrecipChange, Trend};
+        let mut v = ScenarioId::VentFort.scenario().values;
+        v.t_c = 2.0;
+        v.elevation_m = 3_000.0;
+        v.wind_kmh = 25.0;
+        v.wind_dir_deg = 270.0;
+        let c = conditions_at(mp(), &v, Source::Fallback, 3_000.0);
+        let tr = Trend {
+            temp: Some(Arrow::Down),
+            wind_up: true,
+            precip: Some(PrecipChange::Snow { in_min: 40 }),
+        };
+        assert_eq!(
+            trend_line(&c, &tr),
+            "2\u{202f}°C ↘ · ressenti −3\u{202f}°C · vent 25\u{202f}km/h O ↗ · neige dans 40\u{202f}min"
+        );
+        // No trend: the US-30 line.
+        assert_eq!(trend_line(&c, &Trend::default()), pill_line(&c));
+        let html = pill_markup_run(
+            &c,
+            &tr,
+            Some("Orage annoncé dans 30\u{202f}min"),
+            Some("Au-delà de la prévision · conditions de 21\u{202f}h maintenues"),
+        );
+        assert!(html.contains("mp-storm") && html.contains("mp-beyond"));
+        assert_eq!(html.matches("Au-delà de la prévision").count(), 1);
+        assert!(html.contains(CREDIT_SHORT));
     }
 }

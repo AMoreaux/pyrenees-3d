@@ -97,6 +97,10 @@ pub enum SacAction {
     Layer(usize),
     /// US-34 « Chausser », « Sortir le piolet »… (standing still).
     Gear(Vec<Gesture>),
+    /// US-35: a chip of the hourly band (`live` or a scenario key).
+    MeteoChoice(String),
+    /// US-35: the band's start cursor, Unix s.
+    Depart(f64),
 }
 
 /// US-31: the run's layers and thermal balance seen from the Sac.
@@ -195,6 +199,9 @@ pub struct Ctx {
     /// `(name, badge, hint lines)`.
     pub gear: Option<GearRun>,
     pub gear_route: Option<pyren3d_terrain::physio::materiel_ui::RouteHint>,
+    /// US-35: the hourly band's markup and what the hook reads of it.
+    pub meteo_band: Option<String>,
+    pub meteo_band_info: serde_json::Value,
 }
 
 impl Default for Ctx {
@@ -221,6 +228,8 @@ impl Default for Ctx {
             cold_shown: 0,
             gear: None,
             gear_route: None,
+            meteo_band: None,
+            meteo_band_info: serde_json::Value::Null,
         }
     }
 }
@@ -268,6 +277,8 @@ struct State {
     materiel: MaterielSac,
     materiel_column_missing: bool,
     mat_error: Option<&'static str>,
+    /// US-35: the hourly band unfolded.
+    band_open: bool,
 }
 
 impl Default for State {
@@ -300,7 +311,21 @@ impl Default for State {
             materiel: MaterielSac::default(),
             materiel_column_missing: false,
             mat_error: None,
+            band_open: true,
         }
+    }
+}
+
+/// US-35: the hourly band is unfolded.
+pub fn band_open() -> bool {
+    st(|s| s.band_open)
+}
+
+/// US-35: the band inside the banner (after the US-34 section).
+fn with_band(s: &State, html: String) -> String {
+    match &s.ctx.meteo_band {
+        Some(band) => pyren3d_terrain::weather::band::add_to_panel(&html, band),
+        None => html,
     }
 }
 
@@ -835,24 +860,30 @@ fn paint() {
         if !s.open {
             return None;
         }
-        s.painted = with_gear(
+        s.painted = with_band(
             s,
-            with_view(s, true, |v, w, c| {
-                pyren3d_terrain::fantome::ui::add_sac_ghost(
-                    &panel_markup_full(alimentation(), v, Some(w), Some(c)),
-                    GHOST_READY.with(std::cell::Cell::get),
-                )
-            }),
-        );
-        Some((
             with_gear(
                 s,
-                with_view(s, false, |v, w, c| {
+                with_view(s, true, |v, w, c| {
                     pyren3d_terrain::fantome::ui::add_sac_ghost(
                         &panel_markup_full(alimentation(), v, Some(w), Some(c)),
                         GHOST_READY.with(std::cell::Cell::get),
                     )
                 }),
+            ),
+        );
+        Some((
+            with_band(
+                s,
+                with_gear(
+                    s,
+                    with_view(s, false, |v, w, c| {
+                        pyren3d_terrain::fantome::ui::add_sac_ghost(
+                            &panel_markup_full(alimentation(), v, Some(w), Some(c)),
+                            GHOST_READY.with(std::cell::Cell::get),
+                        )
+                    }),
+                ),
             ),
             gear_mass_line(s),
         ))
@@ -1102,6 +1133,16 @@ fn duration_input(text: &str, persist_now: bool) {
 fn action(name: &str, index: Option<usize>, value: Option<String>) {
     match name {
         "close" => close(),
+        // US-35: the hourly band.
+        "meteo-bande" => {
+            st(|s| s.band_open = !s.band_open);
+            paint();
+        }
+        "meteo-choix" => {
+            if let Some(v) = value {
+                st(|s| s.actions.push(SacAction::MeteoChoice(v)));
+            }
+        }
         "add" => {
             st(|s| {
                 s.form = Some((None, ArticleDraft::default()));
@@ -1390,6 +1431,20 @@ pub fn wire(document: &web_sys::Document) {
             {
                 duration_input(&input.value(), false);
             }
+            // US-35: the band's start cursor (quarter hours from now).
+            if let Some(input) = event
+                .target()
+                .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
+                .filter(|i| i.id() == "sac-depart")
+            {
+                let from = input
+                    .get_attribute("data-from")
+                    .and_then(|f| f.parse::<f64>().ok())
+                    .unwrap_or(0.0);
+                let k = input.value().parse::<f64>().unwrap_or(0.0);
+                let at = from + k * pyren3d_terrain::weather::band::CURSOR_STEP_S;
+                st(|s| s.actions.push(SacAction::Depart(at)));
+            }
         });
         listen(&host, "change", |event: Event| {
             // US-31: the type select changes the clo placeholder.
@@ -1614,6 +1669,8 @@ fn info_json() -> String {
                 "lastText": s.ctx.reminder_text,
             },
             "run": run,
+            "meteoBand": s.ctx.meteo_band_info,
+            "meteoBandOpen": s.band_open,
             "banner": {
                 "text": s.ctx.banner.line,
                 "note": s.ctx.banner.note,
@@ -1746,6 +1803,16 @@ fn debug_set(options: JsValue) -> String {
                 .unwrap_or_default();
         }
         s.form = None;
+        // US-35: the band unfolded or not, its start (Unix s).
+        if let Some(b) = v["bandOpen"].as_bool() {
+            s.band_open = b;
+        }
+        if let Some(t) = v["depart"].as_f64() {
+            s.actions.push(SacAction::Depart(t));
+        }
+        if let Some(k) = v["meteo"].as_str() {
+            s.actions.push(SacAction::MeteoChoice(k.to_string()));
+        }
     });
     persist();
     if is_open() {

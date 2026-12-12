@@ -39,12 +39,24 @@
 //! progression). Everything is decided inside the step from the frozen
 //! profile and weather: ×1, ×50 and the ghost do the same gestures at the
 //! same simulated seconds.
+//!
+//! **US-35 « Météo évolutive ».** With [`SimWeather::Series`] (the hourly
+//! series frozen at the start, decision 35.1 A) each step interpolates the
+//! weather at the runner at its simulated second (`super::meteo`), advances
+//! the soil humidity H and the fresh-snow window, and feeds every existing
+//! consumer with it: the progressive grip `+0,05 × H` (or snow), the
+//! « ressenti », the IREQ and the wetting of US-31, the sweat of US-29, the
+//! frozen state of US-34 (précarious, then crampons). It records the
+//! « Météo rencontrée » aggregates and events and raises « Orage annoncé »
+//! (live forecast only). Same step, same series: ×1, ×50 and the ghost
+//! read the same values.
 
+use super::meteo::{source_of, MeteoEvent, RunMeteo, WxAt};
 use super::route::{Partial, RouteProfile};
 use crate::physio::hydratation::Hydration;
 use crate::physio::materiel::{
-    evaluate, gestures_for, step_allowed, wx_at, Class, Equip, GearRun, Gesture, Ground, Impact,
-    Label, MaterielSac, Missing, Need,
+    evaluate, gestures_for, step_allowed, Class, Equip, GearRun, Gesture, Ground, Impact, Label,
+    MaterielSac, Missing, Need,
 };
 use crate::physio::model::{Conditions as AtConditions, Modifiers, Surface};
 use crate::physio::params::{Params, Sortie as SParams};
@@ -52,9 +64,12 @@ use crate::physio::session::{Frame, Realiste, StepInput};
 use crate::physio::thermique::{ThermalState, ThermalWeather};
 use crate::trails::Difficulty;
 use crate::weather::openmeteo::{CellValues, HourForecast};
+use crate::weather::series::WeatherSeries;
 use crate::weather::{
-    conditions_at, m_tech_with_grip, physio_modifiers, Conditions, MeteoParams, Source,
+    conditions_at, conditions_evolving, m_tech_with_grip, m_tech_with_wetness, physio_modifiers,
+    Conditions, MeteoParams, Source,
 };
+use std::sync::Arc;
 
 /// Lifecycle state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +178,11 @@ pub enum AlertKind {
     GroundFreezes {
         in_sac: bool,
     },
+    /// US-35: « Orage annoncé dans 30 min » (live forecast, WMO 95, 96,
+    /// 99 on the current cell within 30 simulated minutes).
+    Storm {
+        in_min: u32,
+    },
 }
 
 impl AlertKind {
@@ -186,6 +206,7 @@ impl AlertKind {
             AlertKind::TrackHidden => "trace-masquee",
             AlertKind::GearMissing { .. } => "materiel-requis",
             AlertKind::GroundFreezes { .. } => "sol-gele",
+            AlertKind::Storm { .. } => "orage",
         }
     }
 }
@@ -243,6 +264,9 @@ pub enum EventKind {
     Blocked(GearBlock),
     /// US-34: the ground froze under the feet without crampons.
     Freeze,
+    /// US-35: rain or snow starts or stops, the frozen state appears, the
+    /// horizon of the series is passed.
+    Meteo(MeteoEvent),
     // Game events (not part of the simulation: they depend on how the run
     // was played, not on its states).
     Start {
@@ -365,6 +389,9 @@ pub enum SimWeather {
         source: Source,
         hours: Vec<HourForecast>,
     },
+    /// US-35: the hourly series (forecast of the day or a scenario),
+    /// interpolated at each step with the soil humidity H.
+    Series(Arc<WeatherSeries>),
 }
 
 impl SimWeather {
@@ -372,6 +399,10 @@ impl SimWeather {
     pub fn values_at(&self, t: f64) -> Option<(CellValues, Source)> {
         match self {
             SimWeather::None => None,
+            SimWeather::Series(ws) => Some((
+                ws.sample(&MeteoParams::v1().evolution, t, None).values(),
+                source_of(ws.origin),
+            )),
             SimWeather::Fixed { values, source } => Some((*values, *source)),
             SimWeather::Forecast { now, source, hours } => {
                 let hour = hours
@@ -406,6 +437,22 @@ impl SimWeather {
     /// A value is shown somewhere (the Open-Meteo credit).
     pub fn shown(&self) -> bool {
         !matches!(self, SimWeather::None)
+    }
+
+    /// US-35: a shared handle on the frozen series.
+    pub fn series_arc(&self) -> Option<Arc<WeatherSeries>> {
+        match self {
+            SimWeather::Series(ws) => Some(Arc::clone(ws)),
+            _ => None,
+        }
+    }
+
+    /// US-35: the frozen series, if any.
+    pub fn series(&self) -> Option<&WeatherSeries> {
+        match self {
+            SimWeather::Series(ws) => Some(ws),
+            _ => None,
+        }
     }
 }
 
@@ -447,6 +494,11 @@ pub struct StepOut {
     /// US-34: the ground froze under the feet this step (the pill
     /// « Chausser (2 min) » by hand).
     pub freeze: bool,
+    /// US-35: « Orage annoncé » this step (minutes before it): the pill by
+    /// hand, a pause in the autoplay.
+    pub storm: Option<u32>,
+    /// US-35: the run went past the last hour of its series this step.
+    pub beyond: Option<i64>,
 }
 
 /// Fixed inputs of a run.
@@ -552,6 +604,11 @@ pub struct Sortie {
     pub gear_stop: Option<GearBlock>,
     /// US-34: each freeze alert `(t s, précarious seconds after it)`.
     pub freezes: Vec<(u32, u32)>,
+    /// US-35: the weather of the run (H, fresh snow, aggregates).
+    pub meteo: RunMeteo,
+    /// US-35 (35.1 A): the weather was frozen for this run (by hand, at
+    /// its first frame; in the autoplay, at its start): never replaced.
+    pub weather_frozen: bool,
     watch: Watch,
     params: &'static Params,
 }
@@ -591,6 +648,8 @@ impl Sortie {
             blocks: Vec::new(),
             gear_stop: None,
             freezes: Vec::new(),
+            meteo: RunMeteo::default(),
+            weather_frozen: false,
             watch: Watch::default(),
             params,
         }
@@ -610,6 +669,25 @@ impl Sortie {
             t_s: self.clock_s,
             kind,
         });
+    }
+
+    /// US-35 (decision 35.1 A): the weather the run reads, frozen once the
+    /// run has started (manual, autoplay alike): later calls change
+    /// nothing, so no forecast fetched during the run ever reaches it.
+    /// Before the start it may still be replaced (preparation).
+    pub fn freeze_weather(&mut self, weather: SimWeather) {
+        if self.weather_frozen {
+            return;
+        }
+        self.setup.weather = weather;
+        if self.started() {
+            self.weather_frozen = true;
+            if let (Some(ws), Some(o)) = (self.setup.weather.series(), self.origin) {
+                if self.clock_s == 0 {
+                    self.meteo = RunMeteo::start(ws, self.setup.start_unix_s, [o.x, o.y, o.h]);
+                }
+            }
+        }
     }
 
     /// Starts the run (first step, Space or Y from Prête). `pos` is where
@@ -637,6 +715,10 @@ impl Sortie {
         });
         self.push(EventKind::Start { autoplay });
         self.watch.drink_mark_l = 0.0;
+        // US-35: the ground at the start, from the series' past hours.
+        if let Some(ws) = self.setup.weather.series() {
+            self.meteo = RunMeteo::start(ws, self.setup.start_unix_s, pos);
+        }
     }
 
     /// Space: pause, or resume in the mode before (the pending alert is
@@ -790,12 +872,29 @@ impl Sortie {
     /// US-34: the matrix at `ground` and altitude `z` now, for the current
     /// equipment (the viewer's per-frame refusal reads it too).
     pub fn gear_eval(&self, ground: Ground, z: f64) -> Impact {
-        let wx = self
-            .setup
+        let wx = self.wx_now().map(|w| w.wx(z));
+        evaluate(&self.params.materiel, ground, wx, self.equip())
+    }
+
+    /// What the matrix reads now: with a series, the last step's
+    /// interpolated values and ground state (before the first step, the
+    /// start cell at the scene time, dry); else the cell values.
+    pub fn wx_now(&self) -> Option<WxAt> {
+        if let Some(ws) = self.setup.weather.series() {
+            return self.meteo.wx.or_else(|| {
+                let ev = &MeteoParams::v1().evolution;
+                let v = ws.sample(ev, self.scene_unix_s(), None).values();
+                Some(WxAt::Evolving {
+                    values: v,
+                    wet: self.meteo.ground.wet(ev),
+                    fresh: self.meteo.ground.fresh_snow(ev),
+                })
+            });
+        }
+        self.setup
             .weather
             .values_at(self.scene_unix_s())
-            .map(|(v, _)| wx_at(&v, z));
-        evaluate(&self.params.materiel, ground, wx, self.equip())
+            .map(|(v, _)| WxAt::Cell(v))
     }
 
     /// US-34: the first metre ahead along the route (within `max_m` of
@@ -804,11 +903,7 @@ impl Sortie {
     pub fn gear_ahead(&self, from_d: f64, max_m: f64) -> Option<(f64, Impact)> {
         let route = self.route.as_ref()?;
         self.rt.gear.as_ref()?;
-        let values = self
-            .setup
-            .weather
-            .values_at(self.scene_unix_s())
-            .map(|(v, _)| v);
+        let values = self.wx_now();
         let e = self.equip();
         let mp = &self.params.materiel;
         let i0 = route.index_at(from_d);
@@ -816,7 +911,7 @@ impl Sortie {
             .iter()
             .take_while(|q| q.d <= from_d + max_m)
             .find_map(|q| {
-                let imp = evaluate(mp, q.ground, values.as_ref().map(|v| wx_at(v, q.h)), e);
+                let imp = evaluate(mp, q.ground, values.as_ref().map(|v| v.wx(q.h)), e);
                 imp.blocked().then_some((q.d - from_d, imp))
             })
     }
@@ -961,22 +1056,65 @@ impl Sortie {
             ),
         };
         let altitude = here[2];
-        // The weather at this simulated instant (fixed at the start).
-        let weather = self.setup.weather.at(t_unix, altitude);
-        let grip = weather.map(|c| c.grip()).unwrap_or_default();
-        let mut tech = m_tech_with_grip(p, MeteoParams::v1(), difficulty, surface, grip);
+        let mp = MeteoParams::v1();
+        // The weather at this simulated instant (fixed at the start). US-35:
+        // the series interpolated at the runner, with H and fresh snow.
+        let series = self.setup.weather.series().map(|ws| {
+            let ev = &mp.evolution;
+            let xy = Some((here[0], here[1]));
+            let sample = ws.sample(ev, t_unix, xy);
+            self.meteo.ground.advance(
+                ev,
+                t_unix,
+                dt,
+                sample.t_at(mp, altitude),
+                sample.precip_mm_h,
+            );
+            let c = conditions_evolving(
+                mp,
+                &sample,
+                source_of(ws.origin),
+                altitude,
+                &self.meteo.ground,
+            );
+            (sample, c)
+        });
+        let weather = match series {
+            Some((_, c)) => Some(c),
+            None => self.setup.weather.at(t_unix, altitude),
+        };
+        let mut tech = match (series, weather) {
+            (Some(_), Some(c)) => {
+                m_tech_with_wetness(p, mp, difficulty, surface, c.ground_h, c.fresh_snow)
+            }
+            _ => {
+                let grip = weather.map(|c| c.grip()).unwrap_or_default();
+                m_tech_with_grip(p, mp, difficulty, surface, grip)
+            }
+        };
         // US-34: the matrix at the runner (none without the gear model).
-        let values = self
-            .rt
-            .gear
-            .as_ref()
-            .and_then(|_| self.setup.weather.values_at(t_unix))
-            .map(|(v, _)| v);
+        let values: Option<WxAt> = match series {
+            Some((sample, _)) => {
+                let ev = &mp.evolution;
+                Some(WxAt::Evolving {
+                    values: sample.values(),
+                    wet: self.meteo.ground.wet(ev),
+                    fresh: self.meteo.ground.fresh_snow(ev),
+                })
+            }
+            None => self
+                .rt
+                .gear
+                .as_ref()
+                .and_then(|_| self.setup.weather.values_at(t_unix))
+                .map(|(v, _)| WxAt::Cell(v)),
+        };
+        self.meteo.wx = values.filter(|_| series.is_some());
         let imp = self.rt.gear.as_ref().map(|g| {
             evaluate(
                 &p.materiel,
                 ground,
-                values.as_ref().map(|v| wx_at(v, altitude)),
+                values.as_ref().map(|v| v.wx(altitude)),
                 g.equip,
             )
         });
@@ -1017,7 +1155,7 @@ impl Sortie {
                     let i1 = route.index_at(d1);
                     for k in (i0 + 1)..=i1 {
                         let q = route.pts[k];
-                        let wx = values.as_ref().map(|v| wx_at(v, q.h));
+                        let wx = values.as_ref().map(|v| v.wx(q.h));
                         let ti = evaluate(&p.materiel, q.ground, wx, g.equip);
                         if !step_allowed(&here_imp, &ti) {
                             d1 = route.pts[k - 1].d.max(self.cursor_d);
@@ -1069,6 +1207,31 @@ impl Sortie {
         });
         out.frame = Some(frame);
         let raining = weather.is_some_and(|c| c.precipitating);
+        // US-35: « Météo rencontrée », the weather events, the storm watch.
+        if let (Some((sample, c)), Some(ws)) = (series, self.setup.weather.series_arc()) {
+            let frozen = match imp {
+                Some(i) => i.class == crate::physio::materiel::Class::Frozen,
+                None => {
+                    let ev = &mp.evolution;
+                    c.t_c <= p.materiel.gel_t_max_c
+                        && (self.meteo.ground.wet(ev) || self.meteo.ground.fresh_snow(ev))
+                }
+            };
+            self.meteo.sample = Some(sample);
+            self.meteo.conditions = Some(c);
+            for e in self.meteo.record(&c, &sample, frozen, dt) {
+                if let MeteoEvent::Beyond { horizon_s } = e {
+                    out.beyond = Some(horizon_s);
+                }
+                self.push(EventKind::Meteo(e));
+            }
+            self.meteo.storm_in_min = None;
+            if let Some(m) = self.meteo.storm(&ws, t_unix, Some((pos[0], pos[1]))) {
+                self.meteo.storm_in_min = Some(m);
+                out.storm = Some(m);
+                self.alert(AlertKind::Storm { in_min: m }, &mut out);
+            }
+        }
         self.watch_state(&frame, &mut out);
         if let Some(i) = imp {
             let on_route = matches!(motion, Motion::Route);
@@ -1163,7 +1326,7 @@ impl Sortie {
         refused: Option<Impact>,
         moved: f64,
         on_route: bool,
-        values: Option<&crate::weather::openmeteo::CellValues>,
+        values: Option<&WxAt>,
         out: &mut StepOut,
     ) {
         let dt = sp(self.params).pas_s;
@@ -1258,12 +1421,7 @@ impl Sortie {
 
     /// Whether a metre within `ahead_m` after the runner asks `pred` of
     /// its need (frozen state of this second).
-    fn need_ahead(
-        &self,
-        ahead_m: f64,
-        values: Option<&crate::weather::openmeteo::CellValues>,
-        pred: impl Fn(Need) -> bool,
-    ) -> bool {
+    fn need_ahead(&self, ahead_m: f64, values: Option<&WxAt>, pred: impl Fn(Need) -> bool) -> bool {
         let Some(route) = self.route.as_ref() else {
             return false;
         };
@@ -1274,7 +1432,7 @@ impl Sortie {
             .iter()
             .take_while(|q| q.d <= from + ahead_m)
             .any(|q| {
-                let wx = values.map(|v| wx_at(v, q.h));
+                let wx = values.map(|v| v.wx(q.h));
                 pred(evaluate(mp, q.ground, wx, Equip::default()).need)
             })
     }
@@ -1283,12 +1441,7 @@ impl Sortie {
     /// piolet stowed and crampons off after 150 m without need when
     /// nothing is required in the next 300 m (bâtons back out with the
     /// piolet stowed).
-    fn gear_policy(
-        &mut self,
-        here: Impact,
-        values: Option<&crate::weather::openmeteo::CellValues>,
-        out: &mut StepOut,
-    ) {
+    fn gear_policy(&mut self, here: Impact, values: Option<&WxAt>, out: &mut StepOut) {
         let Some(g) = self.rt.gear.as_ref() else {
             return;
         };

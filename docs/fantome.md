@@ -273,3 +273,26 @@ aucun. » and, when stopped, « Bloqué : crampons requis (glacier 14°) à
 (empty if none), ignored by the M4 detection. Writer entry points:
 `write_gpx_with` / `description_with` (`GhostGear`); `write_gpx` without
 gear keeps the US-32 output byte for byte. See [`materiel.md`](materiel.md).
+
+## US-35: weather of the ghost
+
+- The ghost reads the same hourly series as the run, frozen at the popover's
+  opening (« Du jour »: the cached forecast at that moment; a scenario: its
+  48 h series from the chosen start hour and date). Changing the hour, the
+  date or the scenario recomputes (150 ms debounce). The « Météo » menu lists
+  « Du jour » and the nine scenarios with their source day; with « Du jour »
+  the start is bounded to now → +24 h (« Hors de la fenêtre de prévision »).
+- Mini-summary: a fifth vigilance line « Météo : pluie 13 h – 15 h · gel dès
+  17 h · au-delà de la prévision : non » (alert colour on a freeze, a storm
+  or the horizon passed); the storm alert (live forecast only) is resolved
+  by « continuer »: « 1:30 · Orage annoncé · continué ».
+- Description: « Météo : du jour, prévision Open-Meteo émise le 11 déc. 2026
+  à 8 h, évolution horaire (Données météo : Open-Meteo.com, CC BY 4.0). » or
+  « Météo : scénario Pluie puis regel (journée du 23 oct. 2025), évolution
+  horaire (…). », then « Au-delà de la prévision dès 21 h : conditions
+  maintenues. » when the run went past the series. `<p3d:meteo>`: `du_jour`
+  or `scenario:<id>` (`scenario:pluie-regel`); new `<p3d:prevision>` with the
+  issue instant (UTC, the cache entry) for « Du jour ». The detection reads
+  only the namespace and ignores them; still no profile value.
+- Determinism inputs: the issue instant of the forecast or the scenario id
+  and file version (`scenario:<id>:v2`).

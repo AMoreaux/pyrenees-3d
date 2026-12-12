@@ -230,3 +230,15 @@ classes and θ of a route are computed once when its profile is built
 * The autoplay checks the frozen state of points ahead with the weather of
   the current second (the series is fixed at the start, so this stays
   deterministic).
+
+## US-35: the frozen state during the run
+
+With an hourly series (US-35) the matrix reads, at each step, the
+temperature brought to each point and the runner's ground state: wet when
+the soil humidity H ≥ 0,5, fresh snow after ≥ 1 mm of snow-phase water in
+the last 6 simulated hours (`sortie::meteo::WxAt::Evolving`). « Pluie puis
+regel » on rock: the ground soaked by the morning rain freezes at the first
+second where T ≤ 0 °C at the runner with H ≥ 0,5 — précarious progression,
+then « Chausser (2 min) » (pill by hand, pause on alert in the autoplay).
+The Sac's hourly band forecasts it (crampons pictogram, « Gel prévu
+au-dessus de 2 900 m dès 9 h 30 »).

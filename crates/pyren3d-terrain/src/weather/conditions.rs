@@ -86,6 +86,13 @@ pub struct Conditions {
     pub code: u16,
     pub sky: Sky,
     pub source: Source,
+    /// US-35: soil humidity H (0 … 1). US-30's instant rule: 1 when wet.
+    pub ground_h: f64,
+    /// US-35: share of the precipitation falling as snow at this altitude
+    /// (phase 0 / 2 °C; US-30's instant rule: 0 or 1).
+    pub snow_share: f64,
+    /// US-35: visibility, m (the source's, else the named fallback).
+    pub visibility_m: f64,
 }
 
 impl Conditions {
@@ -119,6 +126,8 @@ pub fn conditions_at(p: &MeteoParams, v: &CellValues, source: Source, z: f64) ->
     let recent_snow = snow_phase(v, t_c, z, v.recent_snow_cm);
     let precipitating = v.precip_mm_h > 0.0;
     let apparent_c = apparent_temperature(t_c, v.rh_pct, wind_mps);
+    let snowing = precipitating && snow_phase(v, t_c, z, v.snowfall_cm_h);
+    let wet = recent && !recent_snow;
     Conditions {
         altitude_m: z,
         t_c,
@@ -130,8 +139,8 @@ pub fn conditions_at(p: &MeteoParams, v: &CellValues, source: Source, z: f64) ->
         snowfall_cm_h: v.snowfall_cm_h,
         cloud: (v.cloud_pct / 100.0).clamp(0.0, 1.0),
         precipitating,
-        snowing: precipitating && snow_phase(v, t_c, z, v.snowfall_cm_h),
-        wet: recent && !recent_snow,
+        snowing,
+        wet,
         fresh_snow: recent && recent_snow,
         wind_chill_c: wind_chill(p, t_c, v.wind_kmh),
         apparent_c,
@@ -139,6 +148,75 @@ pub fn conditions_at(p: &MeteoParams, v: &CellValues, source: Source, z: f64) ->
         code: v.code,
         sky: describe(v.code).1,
         source,
+        ground_h: if wet { 1.0 } else { 0.0 },
+        snow_share: if snowing { 1.0 } else { 0.0 },
+        visibility_m: super::series::fallback_visibility(
+            &p.evolution,
+            v.rh_pct,
+            v.cloud_pct,
+            v.precip_mm_h,
+            snowing,
+        ),
+    }
+}
+
+/// US-35: the weather at altitude `z` from an interpolated sample and the
+/// runner's ground state: the phase at this altitude (0 / 2 °C), « en
+/// cours » from 0,1 mm/h, wet ground for H ≥ 0,5, fresh snow by the 6 h
+/// rule (a fresh snow is not « wet »: it counts as snow), the interpolated
+/// visibility. Every other quantity is [`conditions_at`]'s.
+pub fn conditions_evolving(
+    p: &MeteoParams,
+    sample: &super::series::WxSample,
+    source: Source,
+    z: f64,
+    ground: &super::series::GroundState,
+) -> Conditions {
+    let ev = &p.evolution;
+    let mut c = conditions_at(p, &sample.values(), source, z);
+    let share = super::series::snow_fraction(ev, c.t_c);
+    let fresh = ground.fresh_snow(ev);
+    c.precipitating = sample.precip_mm_h >= ev.precipitation_min_mm_h;
+    c.snow_share = share;
+    c.snowing = c.precipitating && share >= 0.5;
+    c.fresh_snow = fresh;
+    c.wet = ground.wet(ev) && !fresh;
+    c.ground_h = ground.h;
+    c.visibility_m = sample.visibility_m;
+    c
+}
+
+/// US-35: `m_tech` with the progressive grip: fresh snow counts as snow
+/// (as [`m_tech_with_grip`]); otherwise `+ wet_extra × H` on rock and scree
+/// (+0,05 on a saturated ground, nothing on a dry one).
+pub fn m_tech_with_wetness(
+    params: &Params,
+    meteo: &MeteoParams,
+    trail: Option<Difficulty>,
+    surface: Surface,
+    h: f64,
+    fresh_snow: bool,
+) -> f64 {
+    if fresh_snow {
+        return m_tech_with_grip(
+            params,
+            meteo,
+            trail,
+            surface,
+            Grip {
+                wet: false,
+                fresh_snow: true,
+            },
+        );
+    }
+    let base = m_tech(params, trail, surface);
+    let listed = surface
+        .key()
+        .is_some_and(|k| meteo.grip.wet_surfaces.iter().any(|w| w == k));
+    if listed {
+        base + meteo.grip.wet_extra * h.clamp(0.0, 1.0)
+    } else {
+        base
     }
 }
 
@@ -442,5 +520,33 @@ pub(crate) mod tests {
         };
         let m = physio_modifiers(fed, Some(&hot));
         assert_eq!((m.carb_intake_g_per_h, m.carried_kg), (60.0, 3.0));
+    }
+
+    /// US-35: the malus grows with H (+0,05 × H on rock and scree only);
+    /// fresh snow counts as snow.
+    #[test]
+    fn progressive_grip_with_soil_humidity() {
+        let p = Params::v1();
+        let t3 = Some(Difficulty::T3);
+        for s in [Surface::Rock, Surface::Scree] {
+            let dry = m_tech(p, t3, s);
+            assert_eq!(m_tech_with_wetness(p, mp(), t3, s, 0.0, false), dry);
+            let half = m_tech_with_wetness(p, mp(), t3, s, 0.5, false);
+            assert!((half - dry - 0.025).abs() < 1e-12);
+            let full = m_tech_with_wetness(p, mp(), t3, s, 1.0, false);
+            let wet = Grip {
+                wet: true,
+                fresh_snow: false,
+            };
+            assert!((full - m_tech_with_grip(p, mp(), t3, s, wet)).abs() < 1e-12);
+        }
+        assert_eq!(
+            m_tech_with_wetness(p, mp(), t3, Surface::Normal, 1.0, false),
+            m_tech(p, t3, Surface::Normal)
+        );
+        assert_eq!(
+            m_tech_with_wetness(p, mp(), t3, Surface::Rock, 0.7, true),
+            m_tech(p, t3, Surface::Snow)
+        );
     }
 }
