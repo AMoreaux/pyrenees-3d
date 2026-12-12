@@ -957,6 +957,11 @@ impl App {
         self.discover_rank_water(rank)
     }
 
+    /// US-35: the US-27 estimated time of a shown route, s.
+    pub(super) fn discover_route_seconds(&self, rank: usize) -> Option<f64> {
+        self.discover_route(rank).map(|r| r.time.seconds)
+    }
+
     fn discover_route(&self, rank: usize) -> Option<&Route> {
         let d = &self.discover;
         d.routes.get(*d.shown.get(rank)?)

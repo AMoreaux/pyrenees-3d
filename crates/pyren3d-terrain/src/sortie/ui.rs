@@ -507,12 +507,17 @@ pub fn bilan_markup(
         Export::Gone => format!(r#"<button type="button" class="so-btn" data-so="export" disabled aria-disabled="true" title="{EXPORT_GONE}">Exporter le fantôme (GPX)</button>"#),
     };
     format!(
-        r#"<div class="so-bilan" role="dialog" aria-modal="true" aria-labelledby="so-bt">{head}<div class="so-body"><div class="so-figs">{figures}</div>{chart}<div class="so-cols"><section class="so-sec"><h3>Temps par zone de FC</h3>{zones}</section>{nutrition}{water}{thermal}{materiel}{souffle}</div><section class="so-sec so-events"><h3>Événements clés</h3><ol>{events}</ol></section><section class="so-sec">{estimate}<div class="rb-compare">{compare}</div></section>{credit}</div><footer class="so-foot">{export_btn}<button type="button" class="so-btn" data-so="delete-bilan">Supprimer ce bilan</button><button type="button" class="so-btn so-primary" data-so="close-bilan">Fermer</button></footer></div>"#,
+        r#"<div class="so-bilan" role="dialog" aria-modal="true" aria-labelledby="so-bt">{head}<div class="so-body"><div class="so-figs">{figures}</div>{chart}<div class="so-cols"><section class="so-sec"><h3>Temps par zone de FC</h3>{zones}</section>{nutrition}{water}{thermal}{materiel}{meteo}{souffle}</div><section class="so-sec so-events"><h3>Événements clés</h3><ol>{events}</ol></section><section class="so-sec">{estimate}<div class="rb-compare">{compare}</div></section>{credit}</div><footer class="so-foot">{export_btn}<button type="button" class="so-btn" data-so="delete-bilan">Supprimer ce bilan</button><button type="button" class="so-btn so-primary" data-so="close-bilan">Fermer</button></footer></div>"#,
         chart = chart(b, axis),
         materiel = b
             .materiel
             .as_ref()
             .map(crate::physio::materiel_ui::bilan_markup)
+            .unwrap_or_default(),
+        meteo = b
+            .meteo
+            .as_ref()
+            .map(super::meteo::bilan_markup)
             .unwrap_or_default(),
     )
 }
@@ -597,6 +602,7 @@ mod tests {
             weather: Some("du jour".into()),
             partial: false,
             materiel: None,
+            meteo: None,
         }
     }
 

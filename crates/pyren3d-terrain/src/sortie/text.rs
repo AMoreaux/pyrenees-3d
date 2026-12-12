@@ -137,6 +137,24 @@ pub fn alert_label(k: AlertKind, t: u32, s: &Sortie) -> String {
                 duration(f64::from(prec))
             )
         }
+        // US-35: the ghost continues (default resolution).
+        AlertKind::Storm { in_min } => {
+            if s.setup.ghost {
+                format!("{at} · Orage annoncé · continué")
+            } else {
+                format!("{at} · {}", storm_text(in_min))
+            }
+        }
+    }
+}
+
+/// US-35: « Orage annoncé dans 30 min » (« Orage annoncé » when it is
+/// already there).
+pub fn storm_text(in_min: u32) -> String {
+    if in_min == 0 {
+        "Orage annoncé".to_string()
+    } else {
+        format!("Orage annoncé dans {in_min}\u{202f}min")
     }
 }
 
@@ -179,6 +197,9 @@ pub fn alert_question(k: AlertKind) -> &'static str {
             "Matériel requis absent du Sac · l’autoplay ne peut pas continuer"
         }
         AlertKind::GroundFreezes { .. } => "Le sol gèle · chausser les crampons ?",
+        AlertKind::Storm { .. } => {
+            "Orage annoncé dans 30 min · la foudre n’est pas simulée, à vous de décider"
+        }
     }
 }
 
@@ -274,6 +295,7 @@ pub fn event_label(k: &EventKind) -> Option<String> {
         ),
         EventKind::Blocked(b) => format!("Bloqué · {}", b.cause()),
         EventKind::Freeze => "Sol gelé sans crampons".to_string(),
+        EventKind::Meteo(m) => m.label(),
         EventKind::Alert(_) | EventKind::Start { .. } | EventKind::Pause | EventKind::Resume => {
             return None
         }

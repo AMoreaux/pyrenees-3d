@@ -41,6 +41,100 @@ pub struct Thermo {
     pub max_drift_scale: f64,
 }
 
+/// US-35 « Météo évolutive » (all named designer hypotheses except the
+/// Koschmieder constant, see `notes.evolution`, `notes.visibilite`,
+/// `notes.koschmieder`).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Evolution {
+    /// Forecast hours asked per cell, and past hours.
+    pub prevision_h: u32,
+    pub passe_h: u32,
+    /// Start window from now, h; longest run, h.
+    pub fenetre_depart_h: f64,
+    pub sortie_max_h: f64,
+    pub phase: Phase,
+    pub sol: Sol,
+    pub neige_fraiche: NeigeFraiche,
+    /// A precipitation « en cours » from this rate, mm/h.
+    pub precipitation_min_mm_h: f64,
+    pub tendance: Tendance,
+    pub orage: Orage,
+    pub scene: Scene,
+    pub visibilite: Visibilite,
+}
+
+/// Snow at or below `neige_max_c`, rain at or above `pluie_min_c`, a
+/// linear mix between them.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Phase {
+    pub neige_max_c: f64,
+    pub pluie_min_c: f64,
+}
+
+/// Soil humidity H (0 … 1).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Sol {
+    /// Liquid water that saturates the ground, mm (H += mm / this).
+    pub mm_saturation: f64,
+    /// Drying time constant above `chaud_au_dessus_c`, h.
+    pub sechage_chaud_h: f64,
+    pub chaud_au_dessus_c: f64,
+    /// Between `sans_sechage_max_c` and `chaud_au_dessus_c`, h.
+    pub sechage_frais_h: f64,
+    /// No drying at or below this temperature (the water freezes).
+    pub sans_sechage_max_c: f64,
+    /// « Sol mouillé » from this H.
+    pub mouille_des: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct NeigeFraiche {
+    /// Snow-phase water over the window, mm.
+    pub min_mm: f64,
+    pub fenetre_h: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Tendance {
+    pub fenetre_min: u32,
+    pub vent_hausse_kmh: f64,
+    pub seuil_t_c: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Orage {
+    pub codes: Vec<u16>,
+    pub preavis_min: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Scene {
+    /// Koschmieder: V = koschmieder / σ (2 % contrast).
+    pub koschmieder: f64,
+    /// Largest change of the particle density per real second (share of
+    /// the budget).
+    pub particules_variation_par_s: f64,
+    pub eclair_periode_min_s: f64,
+    pub eclair_duree_ms: f64,
+    /// Wet ground at H = 1: albedo × (1 − this), and gloss.
+    pub sol_mouille_assombrissement: f64,
+    pub sol_mouille_brillance: f64,
+}
+
+/// Fallback visibility when the source has none, m.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Visibilite {
+    pub degagee_m: f64,
+    pub dans_nuage_m: f64,
+    pub dans_nuage_hr_min: f64,
+    pub dans_nuage_nebulosite_min: f64,
+    pub pluie_m_a_1mm: f64,
+    pub pluie_exposant: f64,
+    pub neige_m_a_1mm: f64,
+    pub neige_exposant: f64,
+    pub min_m: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct MeteoParams {
     pub name: String,
@@ -50,6 +144,8 @@ pub struct MeteoParams {
     pub wind_chill: WindChill,
     pub grip: Grip,
     pub thermo: Thermo,
+    /// US-35.
+    pub evolution: Evolution,
     /// Status and source of each group.
     pub notes: BTreeMap<String, String>,
 }
@@ -100,5 +196,36 @@ mod tests {
         assert!(notes["thermo"].contains("Galloway et Maughan 1997"));
         assert!(notes["thermo"].contains("Ely et al. 2007"));
         assert!(MeteoParams::parse("{}").is_err());
+    }
+
+    /// US-35: the evolution group is a named hypothesis, the page's values.
+    #[test]
+    fn evolution_values_and_status() {
+        let p = MeteoParams::v1();
+        let e = &p.evolution;
+        assert_eq!((e.prevision_h, e.passe_h), (48, 12));
+        assert_eq!((e.fenetre_depart_h, e.sortie_max_h), (24.0, 24.0));
+        assert_eq!((e.phase.neige_max_c, e.phase.pluie_min_c), (0.0, 2.0));
+        assert_eq!(
+            (
+                e.sol.sechage_chaud_h,
+                e.sol.sechage_frais_h,
+                e.sol.mouille_des
+            ),
+            (3.0, 8.0, 0.5)
+        );
+        assert_eq!(
+            (e.neige_fraiche.min_mm, e.neige_fraiche.fenetre_h),
+            (1.0, 6.0)
+        );
+        assert_eq!(e.orage.codes, [95, 96, 99]);
+        assert_eq!(e.orage.preavis_min, 30);
+        assert_eq!(e.tendance.vent_hausse_kmh, 15.0);
+        assert_eq!(e.scene.koschmieder, 3.912);
+        assert_eq!(e.scene.particules_variation_par_s, 0.1);
+        assert_eq!(e.scene.eclair_periode_min_s, 8.0);
+        assert!(p.notes["evolution"].starts_with("Hypothèse"));
+        assert!(p.notes["visibilite"].starts_with("Hypothèse"));
+        assert!(p.notes["koschmieder"].starts_with("Publiée"));
     }
 }

@@ -70,6 +70,9 @@ mod app_sortie;
 // « Sac et alimentation » (US-28): the Sac panel (O), food in the Réaliste.
 #[path = "app_sac.rs"]
 mod app_sac;
+// « Météo évolutive » (US-35): the Sac's hourly weather band.
+#[path = "app_band.rs"]
+mod app_band;
 // « Matériel d'alpinisme » (US-34): gear, pills, refusal by hand.
 #[path = "app_materiel.rs"]
 mod app_materiel;

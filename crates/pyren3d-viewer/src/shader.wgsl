@@ -12,6 +12,7 @@ struct Frame {
     pad0: vec4<f32>,
     // x: share of the orthophoto (« Habillage », animated), 0..1.
     // y: 1 when the procedural detail may be drawn. z: 1 for the 9-tap shadow filter.
+    // w: wet ground H, 0..1 (US-35).
     pad1: vec4<f32>,
     // Time of day (US-18): sky gradient, haze, sun disc (w visibility).
     zenith: vec4<f32>,
@@ -33,9 +34,15 @@ struct Frame {
     // Weather (US-30): x added to 1 in the fog density, y particle kind
     // (0 none, 1 rain, 2 snow), z particle count, w particle fade.
     weather: vec4<f32>,
-    // x, y wind toward east and north (m/s), z fall speed (m/s).
+    // x, y wind toward east and north (m/s), z fall speed (m/s),
+    // w visibility extinction σ beyond the clear reference (Koschmieder, m⁻¹, US-35).
     wind: vec4<f32>,
 }
+
+// US-35 wet ground at H = 1 (meteo.v1.json `evolution.scene`): darkening
+// of the albedo and gloss of rock, scree and bare ground.
+const WET_DARKEN: f32 = 0.35;
+const WET_GLOSS: f32 = 0.6;
 
 @group(0) @binding(0)
 var<uniform> frame: Frame;
@@ -61,8 +68,11 @@ fn haze_color(dir: vec3<f32>) -> vec3<f32> {
 
 // Height fog: σ0 = 4.5e-5 m⁻¹, scale height 1600 m, base 1500 m; denser
 // under cloud, rain, snow or fog (US-30, `frame.weather.x`, 0 when clear).
+// US-35: the visibility's extinction (Koschmieder, `frame.wind.w`) by the
+// maximum of the two.
 fn fog_amount(world: vec3<f32>) -> f32 {
-    let sigma = 4.5e-5 * exp(-(world.y - 1500.0) / 1600.0) * (1.0 + frame.weather.x);
+    let sigma_h = 4.5e-5 * exp(-(world.y - 1500.0) / 1600.0) * (1.0 + frame.weather.x);
+    let sigma = max(sigma_h, frame.wind.w);
     return clamp(1.0 - exp(-distance(world, frame.camera_pos.xyz) * sigma), 0.0, 0.92);
 }
 
@@ -421,6 +431,16 @@ fn fs_terrain(in: TerrainOut) -> @location(0) vec4<f32> {
     let photo_lit = photo_rgb * frame.photo_gain.rgb * mix(1.0, shade, 0.3) * mix(1.0, cast_ratio, 0.4);
     let k = clamp(frame.pad1.x * photo.a, 0.0, 1.0);
     lit = mix(lit, photo_lit, k);
+
+    // US-35: wet ground ∝ H, darker and glossy where mineral (not under the
+    // decorative snow, not on meadows and forests).
+    if (frame.pad1.w > 0.0) {
+        let wet = frame.pad1.w * mineral;
+        lit = lit * (1.0 - WET_DARKEN * wet);
+        let half_v = normalize(sun + view_dir);
+        let spec = pow(max(dot(n, half_v), 0.0), 48.0) * WET_GLOSS * wet * visibility;
+        lit = lit + frame.sun_light.rgb * spec;
+    }
 
     let radial = length(vec2<f32>(in.world.x - frame.pad0.x, in.world.z - frame.pad0.y));
     let ring = (1.0 - smoothstep(0.0, 18.0, abs(radial - frame.pad0.z))) * frame.pad0.w;

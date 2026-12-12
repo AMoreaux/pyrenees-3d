@@ -10,7 +10,7 @@
 //! Child module of `app`. The page side is `crate::sortie`.
 
 use pyren3d_terrain::fantome::generate::{
-    gear_to_add, ghost_gear, points, summary, GhostRun, Summary,
+    gear_to_add, ghost_gear, ghost_weather, points, summary, GhostRun, Summary,
 };
 use pyren3d_terrain::fantome::gpx_out::{
     file_name, write_gpx_with, GhostMeta, GhostMode, GhostPoint, GhostWeather, ProfileOrigin,
@@ -34,8 +34,10 @@ use pyren3d_terrain::sortie::ui::{
 use pyren3d_terrain::trail_mode::daylight::{daylight_clamp, sun_times};
 use pyren3d_terrain::trail_mode::keys::TrailKey;
 use pyren3d_terrain::trail_mode::speed::{FreeRunner, RunKeys};
+use pyren3d_terrain::weather::series::{LocalGeo, WeatherSeries};
 use pyren3d_terrain::weather::{Choice, ScenarioId};
 use pyren3d_terrain::{ground_height, CameraMode};
+use std::sync::Arc;
 
 use super::app_trail::Card;
 use super::App;
@@ -108,6 +110,10 @@ struct GhostUi {
     bytes: usize,
     step_ms: Option<f64>,
     error: Option<String>,
+    /// US-35: the series frozen for this popover `(weather key, start day,
+    /// series)`: the live forecast at the opening (D35-3), a scenario per
+    /// chosen day.
+    frozen: Option<(String, i64, SimWeather)>,
 }
 
 pub(super) struct SortieState {
@@ -190,6 +196,13 @@ fn multiplier(i: usize) -> f64 {
 
 impl App {
     // --- accessors ----------------------------------------------------------
+
+    /// US-35 (35.1 A): a run is under way (by hand or in the autoplay):
+    /// no weather fetch, its series is frozen.
+    pub(super) fn sortie_running(&self) -> bool {
+        self.trail_run()
+            .is_some_and(|r| matches!(r.phase, Phase::Running | Phase::Paused))
+    }
 
     pub(super) fn trail_run(&self) -> Option<&Sortie> {
         self.trail
@@ -380,8 +393,13 @@ impl App {
             return;
         };
         let pos = self.trail_feet_xyz();
-        let weather = self.sim_weather(None);
         let (sunset, start_unix) = self.sortie_sun();
+        // US-35: a run already started keeps its frozen series.
+        let start_for_weather = self
+            .trail_run()
+            .filter(|r| r.started())
+            .map_or(start_unix, |r| r.setup.start_unix_s);
+        let weather = self.sim_weather(None, start_for_weather);
         let mult = self.sortie.mult_index;
         let gestion = self.sortie.gestion;
         let Some(run) = self.trail_run_mut() else {
@@ -397,15 +415,17 @@ impl App {
                 run.cursor_d = d;
                 let q = route.at(d);
                 let heading = route.heading_at(d);
-                run.setup.weather = weather;
                 run.setup.gestion = gestion;
                 run.setup.zone = run.rt.control.target;
                 run.mult_index = mult;
                 if run.phase == Phase::Ready {
                     run.setup.start_unix_s = start_unix;
                     run.setup.sunset_unix_s = sunset;
+                    run.freeze_weather(weather.clone());
                     run.start(true, [q.x, q.y, q.h]);
+                    run.freeze_weather(weather);
                 } else {
+                    run.freeze_weather(weather);
                     run.set_auto(true, multiplier(mult));
                     if run.phase == Phase::Paused {
                         run.resume(false);
@@ -505,6 +525,11 @@ impl App {
             Some(r) => r.track_id.clone(),
             None => self.sortie_active_track(),
         }
+    }
+
+    /// US-35: the profile of `key` for the Sac's band (built once, kept).
+    pub(super) fn sortie_profile_cached(&mut self, key: &str) -> Option<RouteProfile> {
+        self.sortie_profile(key)
     }
 
     /// The profile of `key`, built once (D32-16).
@@ -622,8 +647,11 @@ impl App {
     // --- weather and sun -------------------------------------------------------
 
     /// The weather a run (or a ghost) reads, fixed now: `key` `live` or a
-    /// scenario (`None`: the Habillage choice). No network call.
-    fn sim_weather(&self, key: Option<&str>) -> SimWeather {
+    /// scenario (`None`: the Habillage choice). No network call. US-35: the
+    /// hourly series — the cached forecasts of the cells (start cell first,
+    /// the others for the bilinear interpolation) or the scenario replayed
+    /// from the local midnight of `start_unix_s`'s day.
+    pub(super) fn sim_weather(&self, key: Option<&str>, start_unix_s: f64) -> SimWeather {
         // US-34, tests only: `pyren3dMaterielSet({ weather })`.
         if let Some(values) = self.gear.forced {
             return SimWeather::Fixed {
@@ -633,38 +661,50 @@ impl App {
                 ),
             };
         }
+        // US-35, tests only: `pyren3dMeteoSeriesSet({ rows })`.
+        if key.is_none_or(|k| k == "live") {
+            if let Some(ws) = self.weather.injected_series.as_ref() {
+                return SimWeather::Series(Arc::clone(ws));
+            }
+        }
         let choice = match key {
             Some("live") => Choice::Live,
             Some(k) => ScenarioId::from_key(k).map_or(Choice::Live, Choice::Scenario),
             None => self.weather.meteo.choice,
         };
         match choice {
-            Choice::Scenario(id) => SimWeather::Fixed {
-                values: id.scenario().values,
-                source: pyren3d_terrain::weather::Source::Scenario(id),
-            },
+            Choice::Scenario(id) => SimWeather::Series(Arc::new(WeatherSeries::scenario(
+                id,
+                local_midnight(start_unix_s),
+            ))),
             Choice::Live => {
-                let resolved = self
-                    .weather
-                    .resolved
-                    .filter(|r| !matches!(r.source, pyren3d_terrain::weather::Source::Scenario(_)));
-                let hours = self
+                let cache = &self.weather.meteo.cache;
+                let entry = self
                     .weather
                     .cell
-                    .and_then(|c| {
-                        self.weather
-                            .meteo
-                            .cache
-                            .get(c)
-                            .or(self.weather.meteo.cache.latest())
-                    })
-                    .map(|e| e.reading.forecast.clone())
-                    .unwrap_or_default();
-                match resolved {
-                    Some(r) => SimWeather::Forecast {
-                        now: r.values,
+                    .and_then(|c| cache.get(c))
+                    .or(cache.latest());
+                if let Some(e) = entry {
+                    let others: Vec<_> =
+                        cache.entries.iter().map(|x| (x.cell, &x.reading)).collect();
+                    if let Some(ws) =
+                        WeatherSeries::live((e.cell, &e.reading, e.fetched_at_ms), &others)
+                    {
+                        let p = self.weather.point;
+                        let projection = self.layout.projection;
+                        let geo = LocalGeo::around(p[0], p[1], &|x, y| projection.to_wgs84(x, y));
+                        return SimWeather::Series(Arc::new(ws.with_geo(geo)));
+                    }
+                }
+                // Nothing cached: the US-30 fallback values, constant.
+                match self
+                    .weather
+                    .resolved
+                    .filter(|r| !matches!(r.source, pyren3d_terrain::weather::Source::Scenario(_)))
+                {
+                    Some(r) => SimWeather::Fixed {
+                        values: r.values,
                         source: r.source,
-                        hours,
                     },
                     None => SimWeather::None,
                 }
@@ -672,15 +712,30 @@ impl App {
         }
     }
 
-    fn weather_label(&self, key: Option<&str>) -> GhostWeather {
-        match self.sim_weather(key) {
-            SimWeather::None => GhostWeather::Aucune,
-            SimWeather::Fixed {
-                source: pyren3d_terrain::weather::Source::Scenario(id),
-                ..
-            } => GhostWeather::Scenario(id.scenario().label.to_string()),
-            _ => GhostWeather::DuJour,
+    /// US-35: the ghost's frozen weather (computed once per key and day).
+    fn ghost_sim_weather(&mut self) -> SimWeather {
+        let Some((key, start)) = self
+            .sortie
+            .ghost
+            .as_ref()
+            .map(|g| (g.weather.clone(), g.start_unix_s))
+        else {
+            return SimWeather::None;
+        };
+        let day = local_midnight(start as f64);
+        let live = ScenarioId::from_key(&key).is_none();
+        if let Some((k, d, w)) = self.sortie.ghost.as_ref().and_then(|g| g.frozen.as_ref()) {
+            if *k == key && (live || *d == day) {
+                return w.clone();
+            }
         }
+        let w = self.sim_weather(Some(&key), start as f64);
+        if matches!(w, SimWeather::Series(_)) {
+            if let Some(g) = self.sortie.ghost.as_mut() {
+                g.frozen = Some((key, day, w.clone()));
+            }
+        }
+        w
     }
 
     /// `(sunset, scene time now)`, Unix s.
@@ -898,6 +953,15 @@ impl App {
         if out.arrived {
             ui::show_pill(ARRIVAL_PILL, 8.0, false, now);
         }
+        // US-35: the single « Au-delà de la prévision » pill.
+        if let (Some(h), None) = (out.beyond, out.alert) {
+            ui::show_pill(
+                &pyren3d_terrain::sortie::meteo::beyond_text(h),
+                6.0,
+                false,
+                now,
+            );
+        }
         if out.actions.is_empty() || out.alert.is_some() {
             return;
         }
@@ -965,7 +1029,16 @@ impl App {
         let pos = self.trail_feet_xyz();
         let moving_keys = keys.forward || keys.back || keys.left || keys.right;
         let now = now_s();
-        let weather = self.sim_weather(None);
+        let start_s = self
+            .trail_run()
+            .filter(|r| r.started())
+            .map_or(self.scene_unix_ms() / 1_000.0, |r| r.setup.start_unix_s);
+        let frozen = self.trail_run().is_some_and(|r| r.weather_frozen);
+        let weather = if frozen {
+            SimWeather::None
+        } else {
+            self.sim_weather(None, start_s)
+        };
         let held = self.sortie.guard.is_some() || self.sortie.bilan_open;
         self.sortie_auto_pause(dt);
         let scene_s = self.scene_unix_ms() / 1_000.0;
@@ -994,8 +1067,11 @@ impl App {
             }
             return;
         }
-        // By hand the weather is the live one at the runner.
-        physio.run.setup.weather = weather;
+        // US-35 (35.1 A): by hand too, the series is frozen at the start
+        // (its first frame), never replaced during the run.
+        if !physio.run.weather_frozen {
+            physio.run.freeze_weather(weather);
+        }
         physio.run.real_played_s += dt;
         let steps = if driving {
             // Test hook: every simulated second of the frame.
@@ -1022,6 +1098,24 @@ impl App {
             if let Some(mut frame) = out.frame {
                 frame.readout.speed_mps = self.trail.speed;
                 physio.frame = Some(frame);
+            }
+            // US-35: « Orage annoncé dans 30 min » (pill by hand) and the
+            // single « Au-delà de la prévision » pill.
+            if let Some(m) = out.storm {
+                ui::show_pill(
+                    &pyren3d_terrain::sortie::text::storm_text(m),
+                    8.0,
+                    true,
+                    now,
+                );
+            }
+            if let Some(h) = out.beyond {
+                ui::show_pill(
+                    &pyren3d_terrain::sortie::meteo::beyond_text(h),
+                    6.0,
+                    false,
+                    now,
+                );
             }
             if physio.run.phase != Phase::Running {
                 break;
@@ -1107,6 +1201,12 @@ impl App {
                 source: pyren3d_terrain::weather::Source::Scenario(id),
                 ..
             } => Some(format!("scénario {}", id.scenario().label)),
+            SimWeather::Series(ws) => match ws.origin {
+                pyren3d_terrain::weather::SeriesOrigin::Scenario { id, .. } => {
+                    Some(format!("scénario {}", id.scenario().label))
+                }
+                _ => Some("du jour".to_string()),
+            },
             _ => Some("du jour".to_string()),
         };
         build(
@@ -1128,17 +1228,7 @@ impl App {
         let Some(b) = self.sortie_bilan_of_run(false) else {
             return;
         };
-        let weather = {
-            let run = &self.trail.physio.as_ref().expect("physio").run;
-            match &run.setup.weather {
-                SimWeather::None => GhostWeather::Aucune,
-                SimWeather::Fixed {
-                    source: pyren3d_terrain::weather::Source::Scenario(id),
-                    ..
-                } => GhostWeather::Scenario(id.scenario().label.to_string()),
-                _ => GhostWeather::DuJour,
-            }
-        };
+        let weather = ghost_weather(&self.trail.physio.as_ref().expect("physio").run);
         let physio = self.trail.physio.as_mut().expect("physio");
         physio.run.end();
         self.sortie.played = Some(Played {
@@ -1391,6 +1481,7 @@ impl App {
                 bytes: 0,
                 step_ms: None,
                 error: None,
+                frozen: None,
             };
             self.sortie.ghost = Some(g);
             self.ghost_finish();
@@ -1441,7 +1532,11 @@ impl App {
             Choice::Live => "live".to_string(),
             Choice::Scenario(id) => id.key().to_string(),
         };
-        let start = self.ghost_default_start(&weather);
+        // US-35: from the Sac, the start chosen on its hourly band.
+        let start = match self.sac.depart_s.filter(|_| source == "sac") {
+            Some(t) => (t / 60.0).floor() as i64 * 60,
+            None => self.ghost_default_start(&weather),
+        };
         let zone = self
             .trail
             .physio
@@ -1464,6 +1559,7 @@ impl App {
             bytes: 0,
             step_ms: None,
             error: None,
+            frozen: None,
         });
     }
 
@@ -1471,6 +1567,18 @@ impl App {
     /// hour otherwise.
     fn ghost_default_start(&self, weather: &str) -> i64 {
         match ScenarioId::from_key(weather) {
+            // US-35: a dynamic scenario starts at its source hour as
+            // labelled in the archive (local hour of the replay).
+            Some(id) if id.dynamic() => {
+                let u = id.scenario().utc;
+                let (y, mo, d, h) = (
+                    u[0..4].parse::<i32>().unwrap_or(2025),
+                    u[5..7].parse::<u32>().unwrap_or(1),
+                    u[8..10].parse::<u32>().unwrap_or(1),
+                    u[11..13].parse::<u32>().unwrap_or(9),
+                );
+                paris_to_utc(y, mo, d, (h + 1).min(23), 0)
+            }
             Some(id) => parse_iso_utc(id.scenario().utc).unwrap_or(0),
             None => ((self.scene_unix_ms() / 1_000.0) / 60.0).floor() as i64 * 60,
         }
@@ -1569,8 +1677,7 @@ impl App {
     }
 
     fn ghost_start_run(&mut self) {
-        let weather_key = self.sortie.ghost.as_ref().map(|g| g.weather.clone());
-        let weather = self.sim_weather(weather_key.as_deref());
+        let weather = self.ghost_sim_weather();
         let Some(profile) = crate::profil::active_profile() else {
             return;
         };
@@ -1654,7 +1761,7 @@ impl App {
                 .as_ref()
                 .map_or(GhostWeather::Aucune, |p| p.weather.clone())
         } else {
-            self.weather_label(Some(&g.weather))
+            ghost_weather(&run.sortie)
         };
         let mode = if from_bilan {
             let mut labels = Vec::new();
@@ -1730,17 +1837,29 @@ impl App {
         } else {
             PopState::Ready
         };
-        let menu: Vec<(&str, &str)> = std::iter::once(("live", "Du jour"))
-            .chain(
-                ScenarioId::ALL
-                    .iter()
-                    .map(|id| (id.key(), id.scenario().label)),
-            )
+        // US-35: every scenario with its source day.
+        let labels: Vec<(&str, String)> = std::iter::once(("live", "Du jour".to_string()))
+            .chain(ScenarioId::EVERY.iter().map(|id| {
+                (
+                    id.key(),
+                    pyren3d_terrain::weather::ui::scenario_with_day(*id),
+                )
+            }))
             .collect();
-        let values = if g.source == "bilan" {
+        let menu: Vec<(&str, &str)> = labels.iter().map(|(k, l)| (*k, l.as_str())).collect();
+        let from_bilan = g.source == "bilan";
+        let ghost_weather_now = if from_bilan {
+            SimWeather::None
+        } else {
+            self.ghost_sim_weather()
+        };
+        let Some(g) = self.sortie.ghost.as_ref() else {
+            return;
+        };
+        let values = if from_bilan {
             None
         } else {
-            self.sim_weather(Some(&g.weather))
+            ghost_weather_now
                 .at(
                     g.start_unix_s as f64,
                     g.route
@@ -1757,20 +1876,21 @@ impl App {
                     )
                 })
         };
+        // US-35: with the weather of the day, the start window is now →
+        // +24 h (in the 48 h forecast); « Hors de la fenêtre de prévision »
+        // outside it.
         let (bounds, out) = if live && g.source != "bilan" {
-            let hours = match self.sim_weather(Some("live")) {
-                SimWeather::Forecast { hours, now, .. } => {
-                    Some((now.time_s, hours.last().map(|h| h.time_s)))
-                }
-                _ => None,
-            };
-            match hours {
-                Some((from, Some(to))) => (
-                    Some((local_value(from - 3_600), local_value(to))),
-                    g.start_unix_s < from - 3_600 || g.start_unix_s > to,
-                ),
-                _ => (None, false),
-            }
+            let now = (js_sys::Date::now() / 1_000.0).floor() as i64;
+            let from = now - now.rem_euclid(60);
+            let to = from
+                + (pyren3d_terrain::weather::MeteoParams::v1()
+                    .evolution
+                    .fenetre_depart_h
+                    * 3_600.0) as i64;
+            (
+                Some((local_value(from), local_value(to))),
+                g.start_unix_s < from || g.start_unix_s > to,
+            )
         } else {
             (None, false)
         };
@@ -2052,6 +2172,12 @@ fn parse_iso_utc(text: &str) -> Option<i64> {
 }
 
 /// `datetime-local` value (Europe/Paris) of a Unix second.
+/// US-35: Unix s of 00:00 (Europe/Paris) of the day of `unix_s`.
+fn local_midnight(unix_s: f64) -> i64 {
+    let c = paris_civil(unix_s.floor() as i64);
+    paris_to_utc(c.y, c.mo, c.d, 0, 0)
+}
+
 fn local_value(unix_s: i64) -> String {
     let c = paris_civil(unix_s);
     format!("{:04}-{:02}-{:02}T{:02}:{:02}", c.y, c.mo, c.d, c.h, c.mi)

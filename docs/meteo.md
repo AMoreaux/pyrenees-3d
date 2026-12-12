@@ -23,8 +23,11 @@ the viewer, `weather.rs` (page, fetch, storage, hooks), `app_weather.rs`
 - Request (browser `fetch`, no key, `credentials: omit`):
   `https://api.open-meteo.com/v1/forecast?latitude=<cell centre>&longitude=<…>`
   `&current=temperature_2m,relative_humidity_2m,precipitation,rain,snowfall,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m`
-  `&hourly=temperature_2m,precipitation,rain,snowfall,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,freezing_level_height`
-  `&past_hours=3&forecast_hours=12&timezone=GMT&wind_speed_unit=kmh&timeformat=unixtime`.
+  `&hourly=temperature_2m,relative_humidity_2m,precipitation,rain,snowfall,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,freezing_level_height`
+  `&past_hours=12&forecast_hours=48&timezone=GMT&wind_speed_unit=kmh&timeformat=unixtime`
+  (US-35: 12 past hours and 48 h of forecast, every hourly row kept in the
+  cache entry; was `past_hours=3&forecast_hours=12`). Still a direct client
+  call: the page's Edge function is not built (no key, same 1 h cache).
   Open-Meteo answers with `access-control-allow-origin: *` (checked with curl).
 - Cell: 0.1° × 0.1° (≈ 11 × 8 km here, 3 × 3 cells over the extract); the
   models behind Open-Meteo are 1–11 km, a finer cell would only fetch the same
@@ -140,3 +143,143 @@ daytime mean over the two years (gusts are much stronger).
   `({ offline: true })`, `({ inject: <Open-Meteo answer> })` (a fresh live
   answer for the current cell, for tests without network),
   `({ clearCache: true })`.
+
+## Météo évolutive en cours de sortie (US-35)
+
+During a run (Trail Réaliste by hand, autoplay ×1 … ×50, ghost) the weather
+evolves hour by hour instead of staying the start's. Code:
+`weather/series.rs` (series, interpolation, soil humidity, trend, storm),
+`weather/scenario_series.rs` + `scenarios-meteo.v2.json` (scenario series),
+`weather/band.rs` (the Sac's hourly band), `sortie/meteo.rs` (the run's
+state, « Météo rencontrée », the ghost's line), the step in `sortie/sim.rs`;
+viewer `app_weather.rs`, `app_band.rs`, `app_sortie.rs`, `shader.wgsl`,
+`precip.wgsl`. Every threshold is a named hypothesis of `meteo.v1.json`
+(`evolution`, `notes.evolution`, `notes.visibilite`), Koschmieder's 3,912
+is published (`notes.koschmieder`). No new physiological constant.
+
+### Series, frozen at the start (decision PO 35.1 A)
+
+- « Du jour »: the cached Open-Meteo answers (12 past + 48 forecast hours per
+  cell): the start cell first, the other cached cells for the bilinear
+  interpolation. A scenario: its 48 h series, replayed from the chosen start
+  hour on the chosen date (the archive's hour labels are the local hours of
+  the replay; the sun follows the chosen date).
+- Frozen once: at the run's start, by hand as in the autoplay (35.1 A: a
+  long manual run is never updated by a newer forecast), and at the ghost
+  popover's opening (scenario: per chosen day). No network call during a run
+  (`hold` of the fetch while a run is Running or Paused).
+- Determinism input: `live:<issue ms>` (the cache entry's instant) or
+  `scenario:<id>:v2`.
+- Start window: now → +24 h (ghost popover with « Du jour », Sac cursor); a
+  run lasts 24 h at most (US-32), so it stays within the 48 h.
+- Beyond the last row: the last hour persists (precipitation included),
+  signalled once (« Au-delà de la prévision · conditions de 21 h maintenues »),
+  in the bilan and the ghost's line.
+
+### Interpolation in the 1 s step (f64, no clock, no randomness)
+
+| Quantity | Open-Meteo value | At simulated time t |
+|---|---|---|
+| T, RH, cloud cover, visibility | instant at the full hour | linear between h and h + 1 |
+| Wind, gusts | instant | linear speed, direction by the shortest arc (350° → 10° gives 0° at h 30) |
+| Precipitation, snowfall | sum of the hour before | rates at the hour's middle (h − 0,5), linear between middles; node values corrected once (`¾ aₕ + (aₕ₋₁ + aₕ₊₁)/8 = rₕ`, projected Jacobi, ≥ 0) so each wet hour keeps its sum (within 5 %; a dry hour next to a downpour receives the ramp's spill) |
+| `weather_code` | category | not interpolated: the hour containing t (storm alert only) |
+
+Space: bilinear between the centres of the cached neighbouring cells
+(weights renormalised over the present ones), then the US-30 gradient
+(6,5 °C / 1 000 m) from the blended cell elevation to the runner. Measured
+cost (release, native): 0,00027 ms per step for the interpolation and the
+ground update (budget 0,002 ms).
+
+### Phase, soil humidity H, fresh snow (at the runner)
+
+- Phase: snow if T ≤ 0 °C, rain if T ≥ 2 °C, linear mix between (the cell's
+  rain / snow split is not reused).
+- H ∈ [0, 1]: +1 per mm of liquid water received (rain, or snow melting above
+  0 °C), capped at 1; exponential drying τ = 3 h above 5 °C, 8 h between 0
+  and 5 °C, none at 0 °C and below. « Sol mouillé » for H ≥ 0,5. Grip
+  `+0,05 × H` on rock and scree (`m_tech_with_wetness`).
+- Fresh snow: ≥ 1 mm of snow-phase water over the last 6 simulated hours
+  (a ring of 360 one-minute buckets): counted as « Neige » for US-34 and as
+  snow for the grip.
+- Initial state: the series' past (12 h at most) played by minutes at the
+  start point.
+- Consumers fed each step (laws unchanged): grip, « ressenti », US-31 IREQ
+  and wetting, US-29 sweat (apparent T), US-34 frozen state (T ≤ 0 °C with H
+  ≥ 0,5 or snow → précarious progression, then crampons by the policy).
+
+### Scenarios (`scenarios-meteo.v2.json`, version 2)
+
+Open-Meteo Historical Weather API (reanalysis, CC BY 4.0), consulted 12 Dec.
+2026; one row per hour (`t_c, rh_pct, precip_mm, rain_mm, snowfall_cm,
+cloud_pct, wind_kmh, wind_dir_deg, gust_kmh, code`), 48 rows (source day and
+next day). Hours: the labels returned with `timezone=Europe/Paris` (the API
+answered a fixed `utc_offset_seconds = 3600`), replayed as local hours.
+
+| Scenario | Source day | Cell |
+|---|---|---|
+| Beau froid, Chaud, Vent fort, Pluie, Neige (US-30, extended to 48 h) | 24 janv. 2022, 23 août 2023, 1er févr. 2022, 25 août 2022, 23 févr. 2023 | query 42,65 N 0,65 E → 42,636 N 0,664 E, 2 810 m |
+| Averse orageuse d'après-midi | 3 juil. 2025 | 42,636 N 0,664 E, 2 342 m (Renclusa) |
+| Crête : vent et neige | 29 janv. 2025 | idem |
+| Éclaircie matinale et dégel | 7 avr. 2025 | idem |
+| Pluie puis regel | 23 oct. 2025 | idem |
+
+`visibility` is null in the reanalysis: fallback (hypothesis) 30 km dry,
+300 m in cloud (RH ≥ 97 % and cover ≥ 95 %), 8 km × R^−0,6 in rain,
+1,5 km × R^−0,7 in snow, at least 100 m. No thunderstorm code in the
+reanalysis: the storm alert exists only with the live forecast (D35-8).
+Outside a run, a scenario still shows its single source hour (US-30).
+
+### Scene (uniforms only, no new pass)
+
+- Light: the interpolated cloud cover drives the US-30 attenuation
+  continuously (the hour stays master).
+- Haze: Koschmieder `σ = 3,912 / V` beyond the clear reference (V ≥ 30 km
+  adds nothing to the US-18 haze), in `wind.w`, combined with the height fog
+  by the maximum in `fog_amount`.
+- Particles: density ∝ rate, rain / snow mix by the phase (`weather.y` from
+  1 to 2, per-particle choice), at most 10 % of the budget per real second
+  (`limit_density`).
+- Wet ground: `pad1.w` = H; mineral ground darker (× 1 − 0,35 H) and glossy.
+- Wind sway: the interpolated wind (off at tier 2 and with
+  `prefers-reduced-motion`, as before).
+- Lightning: live codes 95 / 96 / 99 only, a 120 ms ambient flash, at most
+  one every 8 s (plus 0–6 s of irregularity), none with
+  `prefers-reduced-motion`, no sound.
+
+### HUD, Sac, alerts
+
+- Pill: interpolated values and the 60 min trend — « 2 °C ↘ · vent
+  25 km/h ↗ · neige dans 40 min » (T crossing 0 °C, mean wind +15 km/h or
+  more, a precipitation ≥ 0,1 mm/h starting or stopping).
+- « Orage annoncé dans 30 min » (live codes 95 / 96 / 99 of the current cell
+  within 30 simulated minutes, one alert per episode): pause on alert in the
+  autoplay, pill by hand, « 1:30 · Orage annoncé · continué » in the ghost.
+- Sac (O): the Météo banner gets an unfoldable hourly band from the chosen
+  start to the estimated arrival + 2 h, at the planned point of the route
+  (US-27 estimate spread along the route in proportion to the distance; the
+  run's route, « Partir en Réaliste », or the route in focus in Découvrir),
+  else 6 h + 2 h at the reference point. Each column (the hour starting
+  there): icon, T and ressenti, mean wind · gust, precipitation bar (rain or
+  snow by the phase there), water point, crampons pictogram when the US-34
+  frozen state is forecast (H played along the plan); chips « Du jour » and
+  the nine scenarios with their source day; start cursor now → +24 h by
+  quarter hours; « au-delà de la prévision » marker; « Vigilance : … » and
+  « Gel prévu au-dessus de 2 900 m dès 9 h 30 »; attribution. Refuges on
+  the way come with US-36 (`BandPlan::stops`).
+
+### Hooks (US-35)
+
+- `pyren3dMeteoInfo().evolution`: origin key, rows, frozen flag, the
+  interpolated sample, the runner's T / phase / wet / fresh snow, H, the 6 h
+  snow water, frozen state, aggregates, trend, pill line, storm and horizon
+  notes, weather events. `render` gains `snowMix`, `wet`, `sigmaVis`,
+  `shownDensity`, `maxDensityChangePerS`, `flash`, `flashes`,
+  `reducedMotion`.
+- `pyren3dMeteoSet({ series: { scenario: 'averse-orageuse', stormHours: [13] } })`
+  injects a synthetic live series (today's date, codes 95 at those hours);
+  `({ series: { startS, elevation, rows: [[…], …] } })`; `({ series: null })`;
+  `({ reducedMotion: true | false | null })`.
+- `pyren3dSacSet({ bandOpen, depart: <Unix s>, meteo: 'pluie-regel' })`;
+  `pyren3dSacInfo().meteoBand` (columns, freeze line, vigilance, crampons,
+  horizon, cursor, credit).

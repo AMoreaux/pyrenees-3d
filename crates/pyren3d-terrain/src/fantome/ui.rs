@@ -165,6 +165,7 @@ pub fn popover_markup(v: &PopoverView<'_>) -> String {
                 let vigil: String = s
                     .vigilance
                     .iter()
+                    .chain(s.meteo.iter())
                     .map(|(st, text)| {
                         format!(
                             r#"<li class="fg-v" data-s="{}"><span class="fg-dot"></span>{}</li>"#,
@@ -336,6 +337,7 @@ mod tests {
             partial: None,
             unresolved: vec![],
             sac: "4 portions · 1,0 L · 2 couches".into(),
+            meteo: None,
         }
     }
 

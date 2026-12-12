@@ -9,6 +9,14 @@
 //! Coefficients are visual design choices (hypotheses), except the global
 //! light ratio under cloud: Kasten and Czeplak 1980 (Solar Energy 24,
 //! 177–189), `G / G_clear = 1 − 0,75 (N / 8)^3,4`.
+//!
+//! US-35 (uniforms only, no new pass): the visibility's extinction by
+//! Koschmieder (`σ = 3,912 / V`, combined with the US-18 height fog by the
+//! maximum in the shader), the rain / snow mix of the particles by the
+//! phase, the wet ground ∝ H, a particle density that changes by at most
+//! 10 % of the budget per real second ([`limit_density`]), and the
+//! lightning of the live storm codes ([`Lightning`]: a 120 ms ambient
+//! flash, at most one every 8 s, none with `prefers-reduced-motion`).
 
 use super::conditions::Conditions;
 use super::wmo::Sky;
@@ -52,6 +60,13 @@ pub struct RenderParams {
     pub wind: [f32; 2],
     /// Gain of the crowns' sway (1: today's gentle sway).
     pub sway: f32,
+    /// US-35: share of snow among the particles (phase), 0 … 1.
+    pub snow_mix: f32,
+    /// US-35: wet ground, H (0 … 1).
+    pub wet: f32,
+    /// US-35: extinction of the visibility beyond the clear reference,
+    /// m⁻¹ (0: US-18's haze alone).
+    pub sigma_vis: f32,
 }
 
 impl RenderParams {
@@ -65,6 +80,9 @@ impl RenderParams {
         fall_mps: 0.0,
         wind: [0.0, 0.0],
         sway: 1.0,
+        snow_mix: 0.0,
+        wet: 0.0,
+        sigma_vis: 0.0,
     };
 
     /// No change to today's scene.
@@ -74,6 +92,8 @@ impl RenderParams {
             && self.fog_extra <= 0.0
             && self.particles == ParticleKind::None
             && self.sway == 1.0
+            && self.wet <= 0.0
+            && self.sigma_vis <= 0.0
     }
 }
 
@@ -116,6 +136,18 @@ pub fn render_params(c: Option<&Conditions>) -> RenderParams {
     };
     let toward = super::atmo::wind_toward(c.wind_dir_deg);
     let drift = c.wind_mps.min(15.0);
+    let ev = &super::params::MeteoParams::v1().evolution;
+    // A mixed phase: the fall speed between rain and snow.
+    let snow_mix = if particles == ParticleKind::None {
+        0.0
+    } else {
+        c.snow_share.clamp(0.0, 1.0) as f32
+    };
+    let fall = if particles == ParticleKind::None {
+        fall
+    } else {
+        7.0 + (1.1 - 7.0) * snow_mix
+    };
     RenderParams {
         cloud,
         // The direct beam fades out under a full overcast.
@@ -129,7 +161,81 @@ pub fn render_params(c: Option<&Conditions>) -> RenderParams {
         fall_mps: fall,
         wind: [(toward[0] * drift) as f32, (toward[1] * drift) as f32],
         sway,
+        snow_mix,
+        wet: c.ground_h.clamp(0.0, 1.0) as f32,
+        sigma_vis: koschmieder_sigma(ev, c.visibility_m) as f32,
     }
+}
+
+/// Koschmieder (2 % contrast): `σ = 3,912 / V`, counted beyond the clear
+/// reference visibility (`evolution.visibilite.degagee_m`) so that a clear
+/// day keeps the US-18 haze exactly; `V` bounded below by `min_m`. The
+/// shader takes the maximum with the height fog, whose distance of 50 %
+/// haze already stays within the coarsest LOD's range (US-03).
+pub fn koschmieder_sigma(ev: &super::params::Evolution, visibility_m: f64) -> f64 {
+    let k = ev.scene.koschmieder;
+    let v = visibility_m.max(ev.visibilite.min_m);
+    (k / v - k / ev.visibilite.degagee_m).max(0.0)
+}
+
+/// The particle density moves toward `target` by at most `rate` of the
+/// budget per real second (`dt_s` real seconds since the last frame).
+pub fn limit_density(prev: f32, target: f32, dt_s: f32, rate: f32) -> f32 {
+    let step = (rate * dt_s.max(0.0)).max(0.0);
+    prev + (target - prev).clamp(-step, step)
+}
+
+/// Lightning (WMO 95, 96, 99 of the live forecast): an ambient flash of
+/// 120 ms, at most one every 8 s (WCAG 2.3.1: under 3 flashes per second),
+/// none with `prefers-reduced-motion`; no sound. Pure: real time passed in.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lightning {
+    /// Real second of the last flash.
+    pub last_s: Option<f64>,
+    pub flashes: u32,
+}
+
+impl Lightning {
+    /// The flash intensity now (0 … 1).
+    pub fn update(
+        &mut self,
+        ev: &super::params::Evolution,
+        now_s: f64,
+        storm: bool,
+        reduced_motion: bool,
+    ) -> f32 {
+        let period = ev.scene.eclair_periode_min_s;
+        let dur = ev.scene.eclair_duree_ms / 1_000.0;
+        if reduced_motion || !storm {
+            return 0.0;
+        }
+        if let Some(t) = self.last_s {
+            if now_s - t < dur {
+                return (1.0 - (now_s - t) / dur) as f32;
+            }
+            // A natural irregularity: 0 to 6 s more, from the last instant.
+            let jitter = ((t * 12.9898).sin() * 43_758.545).fract().abs() * 6.0;
+            if now_s - t < period + jitter {
+                return 0.0;
+            }
+        }
+        self.last_s = Some(now_s);
+        self.flashes += 1;
+        1.0
+    }
+}
+
+/// The light during a flash of intensity `k`: the ambient and the bounce
+/// brighten (the sun and the hour untouched).
+pub fn flash_lighting(base: &Lighting, k: f32) -> Lighting {
+    if k <= 0.0 {
+        return *base;
+    }
+    let mut l = *base;
+    let boost = 1.0 + 2.5 * k.clamp(0.0, 1.0);
+    l.ambient = base.ambient.map(|x| (x + 0.15 * k) * boost);
+    l.bounce = base.bounce.map(|x| x * boost);
+    l
 }
 
 /// The sway gain for the vegetation regulator's tier: the wind is off from
@@ -290,5 +396,109 @@ mod tests {
         assert_eq!(particle_fade(300.0), 1.0);
         assert_eq!(particle_fade(1_500.0), 0.0);
         assert!(particle_fade(900.0) > 0.0 && particle_fade(900.0) < 1.0);
+    }
+
+    /// US-35: Koschmieder beyond the clear reference; the mix and the wet
+    /// ground follow the conditions.
+    #[test]
+    fn visibility_fog_mix_and_wet_ground() {
+        let ev = &super::super::params::MeteoParams::v1().evolution;
+        assert_eq!(koschmieder_sigma(ev, 30_000.0), 0.0);
+        assert_eq!(koschmieder_sigma(ev, 60_000.0), 0.0);
+        let fog = koschmieder_sigma(ev, 300.0);
+        assert!((fog - (3.912 / 300.0 - 3.912 / 30_000.0)).abs() < 1e-12);
+        assert_eq!(koschmieder_sigma(ev, 10.0), koschmieder_sigma(ev, 100.0));
+        // Pluie (US-30): wet ground saturated, rain only.
+        let rain = render_params(Some(&at(ScenarioId::Pluie, 2_000.0)));
+        assert_eq!((rain.wet, rain.snow_mix), (1.0, 0.0));
+        assert!(rain.sigma_vis > 0.0);
+        let mut c = at(ScenarioId::Pluie, 2_000.0);
+        c.snow_share = 0.5;
+        c.ground_h = 0.3;
+        let mixed = render_params(Some(&c));
+        assert_eq!((mixed.snow_mix, mixed.wet), (0.5, 0.3));
+        assert!(mixed.fall_mps < 7.0 && mixed.fall_mps > 1.1);
+    }
+
+    /// AC8 (logic): never more than 10 % of the density per real second,
+    /// whatever the frame rate or the multiplier behind the target.
+    #[test]
+    fn particle_density_moves_at_most_10_percent_per_real_second() {
+        let rate = 0.1;
+        let mut d = 0.0f32;
+        let mut history = vec![(0.0f32, d)];
+        let mut t = 0.0f32;
+        // 60 frames per second, the target jumping (×50: an hour in 72 s).
+        for k in 0..1_200 {
+            let target = if (k / 90) % 2 == 0 { 1.0 } else { 0.0 };
+            d = limit_density(d, target, 1.0 / 60.0, rate);
+            t += 1.0 / 60.0;
+            history.push((t, d));
+        }
+        for w in history.windows(61) {
+            let (t0, a) = w[0];
+            let (t1, b) = w[60];
+            assert!((t1 - t0 - 1.0).abs() < 1e-3);
+            assert!((b - a).abs() <= rate + 1e-5, "{a} → {b}");
+        }
+        // A long frame does not jump either.
+        assert!((limit_density(0.0, 1.0, 0.5, rate) - 0.05).abs() < 1e-7);
+    }
+
+    /// AC9 (logic): with a storm, at most one flash every 8 s; none with
+    /// `prefers-reduced-motion`, none without a storm.
+    #[test]
+    fn lightning_at_most_every_8_s_and_never_with_reduced_motion() {
+        let ev = &super::super::params::MeteoParams::v1().evolution;
+        let mut l = Lightning::default();
+        let mut starts = Vec::new();
+        let mut was = false;
+        for k in 0..(120 * 60) {
+            let now = f64::from(k) / 60.0;
+            let f = l.update(ev, now, true, false);
+            if f > 0.0 && !was {
+                starts.push(now);
+            }
+            was = f > 0.0;
+            if f > 0.0 {
+                // Each flash lasts 120 ms at most.
+                assert!(now - l.last_s.unwrap() < 0.121);
+            }
+        }
+        assert!(starts.len() >= 8, "{}", starts.len());
+        for w in starts.windows(2) {
+            assert!(w[1] - w[0] >= 8.0, "{w:?}");
+        }
+        let mut quiet = Lightning::default();
+        for k in 0..(120 * 60) {
+            assert_eq!(quiet.update(ev, f64::from(k) / 60.0, true, true), 0.0);
+            assert_eq!(quiet.update(ev, f64::from(k) / 60.0, false, false), 0.0);
+        }
+        assert_eq!(quiet.flashes, 0);
+        // The flash brightens the ambient only.
+        let base = noon();
+        let f = flash_lighting(&base, 1.0);
+        assert!(f.ambient[0] > base.ambient[0] && f.sun_light == base.sun_light);
+        assert_eq!(flash_lighting(&base, 0.0), base);
+    }
+
+    /// US-35: the shader's wet-ground constants are `evolution.scene`, the
+    /// Koschmieder σ goes in `wind.w` and H in `pad1.w` (uniforms only).
+    #[test]
+    fn shader_reads_the_us35_uniforms_with_the_json_constants() {
+        let sc = &super::super::params::MeteoParams::v1().evolution.scene;
+        let wgsl = include_str!("../../../pyren3d-viewer/src/shader.wgsl");
+        assert!(wgsl.contains(&format!(
+            "const WET_DARKEN: f32 = {:?};",
+            sc.sol_mouille_assombrissement
+        )));
+        assert!(wgsl.contains(&format!(
+            "const WET_GLOSS: f32 = {:?};",
+            sc.sol_mouille_brillance
+        )));
+        assert!(wgsl.contains("let sigma = max(sigma_h, frame.wind.w);"));
+        assert!(wgsl.contains("frame.pad1.w * mineral"));
+        let precip = include_str!("../../../pyren3d-viewer/src/precip.wgsl");
+        assert!(precip.contains("let snow_share = clamp(frame.weather.y - 1.0, 0.0, 1.0);"));
     }
 }

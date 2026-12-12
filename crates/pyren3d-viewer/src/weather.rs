@@ -2,7 +2,12 @@
 //! Habillage, the Réaliste pill, the Open-Meteo request (browser `fetch`,
 //! timeout by `AbortController`), the per-cell cache in `localStorage`, the
 //! credit, and the `window` hooks `pyren3dMeteoInfo()` and
-//! `pyren3dMeteoSet({ mode, scenario, offline, inject, clearCache })`.
+//! `pyren3dMeteoSet({ mode, scenario, offline, inject, clearCache,
+//! series, reducedMotion })` (US-35: `series` injects a synthetic live
+//! hourly series, e.g. `{ scenario: 'averse-orageuse', stormHours: [13] }`
+//! — a scenario's rows on today's date as a live forecast with the codes
+//! 95 at those hours — or `{ startS, elevation, rows: [[t, rh, mm, rain,
+//! snow cm, cloud, wind, dir, gust, code], …] }`; `null` clears it).
 //!
 //! Every rule (cells, 1 h cache, throttle, fallback, formulas, texts) lives
 //! in `pyren3d_terrain::weather`; this file only talks to the browser. No
@@ -29,6 +34,11 @@ pub enum MeteoAction {
     /// the current cell (headless tests without network).
     Inject(String),
     ClearCache,
+    /// US-35 debug hook: a synthetic live series (`None` clears it).
+    Series(Option<String>),
+    /// US-35 debug hook: force `prefers-reduced-motion` (`None`: the
+    /// browser's).
+    ReducedMotion(Option<bool>),
 }
 
 type FetchResult = (CellKey, Result<Reading, String>, f64);
@@ -105,6 +115,19 @@ fn choose(choice: Choice) {
     store_choice(choice);
     push(MeteoAction::Choose(choice));
     paint_choice(choice);
+}
+
+/// US-35: the Sac's chips choose like the Habillage selector (`live` or a
+/// scenario key; anything else is ignored).
+pub fn choose_key(key: &str) {
+    match key {
+        "live" => choose(Choice::Live),
+        k => {
+            if let Some(id) = ScenarioId::from_key(k) {
+                choose(Choice::Scenario(id));
+            }
+        }
+    }
 }
 
 fn key_of(choice: Choice) -> &'static str {
@@ -229,6 +252,28 @@ fn wire_hooks() {
             (Some(_), None) => return false,
             (None, None) => {}
         }
+        match &v["series"] {
+            serde_json::Value::Null if v.get("series").is_some() => {
+                push(MeteoAction::Series(None));
+                understood = true;
+            }
+            serde_json::Value::Object(_) => {
+                push(MeteoAction::Series(Some(v["series"].to_string())));
+                understood = true;
+            }
+            _ => {}
+        }
+        match &v["reducedMotion"] {
+            serde_json::Value::Bool(b) => {
+                push(MeteoAction::ReducedMotion(Some(*b)));
+                understood = true;
+            }
+            serde_json::Value::Null if v.get("reducedMotion").is_some() => {
+                push(MeteoAction::ReducedMotion(None));
+                understood = true;
+            }
+            _ => {}
+        }
         match &v["inject"] {
             serde_json::Value::Null => {}
             serde_json::Value::String(s) => {
@@ -244,6 +289,73 @@ fn wire_hooks() {
     });
     let _ = js_sys::Reflect::set(&window, &"pyren3dMeteoSet".into(), set.as_ref());
     set.forget();
+}
+
+/// US-35: the synthetic live series of the hook (issued `now_ms`).
+pub fn series_from_hook(
+    text: &str,
+    now_ms: f64,
+) -> Option<pyren3d_terrain::weather::WeatherSeries> {
+    use pyren3d_terrain::fantome::tz::{paris_civil, paris_to_utc};
+    use pyren3d_terrain::weather::openmeteo::HourRow;
+    use pyren3d_terrain::weather::series::SeriesOrigin;
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    let origin = SeriesOrigin::Live { issued_ms: now_ms };
+    if let Some(key) = v["scenario"].as_str() {
+        let id = ScenarioId::from_key(key)?;
+        let today = paris_civil((now_ms / 1_000.0) as i64);
+        let day = paris_to_utc(today.y, today.mo, today.d, 0, 0);
+        let src = pyren3d_terrain::weather::WeatherSeries::scenario(id, day);
+        let storms: Vec<i64> = v["stormHours"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|h| h.as_i64()).collect())
+            .unwrap_or_default();
+        let rows: Vec<HourRow> = src
+            .rows()
+            .iter()
+            .enumerate()
+            .map(|(i, r)| HourRow {
+                code: if storms.contains(&(i as i64)) {
+                    95
+                } else {
+                    r.code
+                },
+                ..*r
+            })
+            .collect();
+        return Some(pyren3d_terrain::weather::WeatherSeries::from_rows(
+            origin,
+            src.cells[0].elevation_m,
+            rows,
+        ));
+    }
+    let start = v["startS"].as_i64()?;
+    let elevation = v["elevation"].as_f64().unwrap_or(2_000.0);
+    let rows: Vec<HourRow> = v["rows"]
+        .as_array()?
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| {
+            let a = r.as_array()?;
+            let f = |k: usize| a.get(k).and_then(|x| x.as_f64()).unwrap_or(0.0);
+            Some(HourRow {
+                time_s: start + i as i64 * 3_600,
+                t_c: f(0),
+                rh_pct: f(1),
+                precip_mm: f(2),
+                rain_mm: f(3),
+                snowfall_cm: f(4),
+                cloud_pct: f(5),
+                wind_kmh: f(6),
+                wind_dir_deg: f(7),
+                gust_kmh: f(8),
+                code: f(9) as u16,
+                visibility_m: a.get(10).and_then(|x| x.as_f64()),
+            })
+        })
+        .collect();
+    (rows.len() >= 2)
+        .then(|| pyren3d_terrain::weather::WeatherSeries::from_rows(origin, elevation, rows))
 }
 
 /// Starts the request of a cell (the throttle already allowed it); the

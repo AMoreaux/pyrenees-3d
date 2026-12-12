@@ -49,7 +49,8 @@ struct FrameUniforms {
     params: [f32; 4],
     /// x east, z north, radius metres, 1 when a summit is selected.
     selected: [f32; 4],
-    /// x orthophoto share, y procedural detail on, z wide shadow filter.
+    /// x orthophoto share, y procedural detail on, z wide shadow filter,
+    /// w wet ground H (US-35).
     pad1: [f32; 4],
     /// Sky gradient and haze colours of the time of day (US-18).
     zenith: [f32; 4],
@@ -70,7 +71,8 @@ struct FrameUniforms {
     /// Weather (US-30): x added to 1 in the fog density, y particle kind
     /// (0 none, 1 rain, 2 snow), z particle count, w particle fade.
     weather: [f32; 4],
-    /// x, y wind toward east and north (m/s), z fall speed (m/s), w unused.
+    /// x, y wind toward east and north (m/s), z fall speed (m/s), w the
+    /// visibility's extinction σ (Koschmieder, m⁻¹, US-35).
     wind: [f32; 4],
 }
 
@@ -127,6 +129,8 @@ pub struct Gpu {
     /// `weather` and `wind` of the frame uniforms (US-30), neutral zeros.
     pub weather: [f32; 4],
     pub wind: [f32; 4],
+    /// US-35: wet ground H (0 … 1), `pad1.w`.
+    pub wet: f32,
 }
 
 pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
@@ -432,6 +436,7 @@ pub async fn init(canvas: web_sys::HtmlCanvasElement) -> Result<Gpu, String> {
         others,
         precip,
         weather: [0.0; 4],
+        wet: 0.0,
         wind: [0.0; 4],
     })
 }
@@ -701,7 +706,7 @@ impl Gpu {
                 } else {
                     0.0
                 },
-                0.0,
+                self.wet,
             ],
             zenith: rgb(light.palette.zenith, 0.0),
             horizon: rgb(light.palette.horizon, 0.0),

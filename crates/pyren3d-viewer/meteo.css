@@ -26,6 +26,18 @@
   white-space: nowrap;
 }
 
+/* US-35: the four dynamic scenarios (label · source day) take a full row.
+   The label wraps onto two lines if needed so the source day stays visible
+   (no ellipsis — the spec lists each scenario WITH its day). */
+.hb-meteo-grid .hb-opt:nth-child(n + 7) {
+  grid-column: 1 / -1;
+  height: auto;
+  line-height: 13px;
+  white-space: normal;
+  text-align: left;
+  padding: 3px 8px;
+}
+
 .hb-meteo-line,
 .hb-meteo-note,
 .hb-meteo-credit {
@@ -115,6 +127,17 @@ body:has(#photo-card:not([hidden])) #meteo-pill {
 
 #meteo-pill .mp-stale {
   color: #b7c0cc;
+}
+
+/* US-35: « Orage annoncé dans 30 min », the single horizon note. */
+#meteo-pill .mp-storm {
+  color: #ff7a3d;
+  font-weight: 600;
+}
+
+#meteo-pill .mp-beyond {
+  color: #b7c0cc;
+  font-style: italic;
 }
 
 #meteo-pill .mp-credit {

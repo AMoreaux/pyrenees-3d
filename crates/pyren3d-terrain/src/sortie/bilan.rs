@@ -187,6 +187,10 @@ pub struct StoredBilan {
     /// bilan stored before reads `None`).
     #[serde(default)]
     pub materiel: Option<crate::physio::materiel_ui::MaterielBilan>,
+    /// US-35: « Météo rencontrée » (`None` without an hourly series; a
+    /// bilan stored before reads `None`).
+    #[serde(default)]
+    pub meteo: Option<super::meteo::MeteoBilan>,
 }
 
 pub const STORED_VERSION: u32 = 1;
@@ -411,6 +415,18 @@ pub fn build(s: &Sortie, ctx: &BilanContext) -> Option<StoredBilan> {
         partial: s.partial
             || matches!(s.partial_reason(), Some(Partial::OffDem { .. })) && s.arrived,
         materiel: materiel(s),
+        meteo: meteo(s),
+    })
+}
+
+/// US-35: « Météo rencontrée » — source (issue time or scenario and source
+/// day), extremes at the runner, totals, wet and frozen time, storm
+/// alerts, horizon passed.
+pub fn meteo(s: &Sortie) -> Option<super::meteo::MeteoBilan> {
+    let ws = s.setup.weather.series()?;
+    Some(super::meteo::MeteoBilan {
+        source: super::meteo::source_text(ws.origin),
+        agg: s.meteo.agg,
     })
 }
 
@@ -473,6 +489,7 @@ pub fn event_key(k: &EventKind) -> &'static str {
         EventKind::Gesture { .. } => "geste",
         EventKind::Blocked(_) => "blocage",
         EventKind::Freeze => "gel",
+        EventKind::Meteo(m) => m.key(),
         EventKind::Start { .. } => "depart",
         EventKind::Pause => "pause",
         EventKind::Resume => "reprise",

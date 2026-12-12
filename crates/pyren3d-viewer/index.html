@@ -333,12 +333,16 @@
           <output id="meteo-value" class="hb-value" aria-live="polite">Du jour</output>
         </div>
         <div id="meteo-choices" class="hb-meteo-grid" role="radiogroup" aria-labelledby="meteo-title">
-          <button type="button" class="hb-opt" role="radio" data-meteo="live" aria-checked="true" tabindex="0" title="Météo du jour à l’emplacement de la vue (Open-Meteo)">Du jour</button>
+          <button type="button" class="hb-opt" role="radio" data-meteo="live" aria-checked="true" tabindex="0" title="Météo du jour à l’emplacement de la vue (Open-Meteo), évolution horaire en sortie">Du jour</button>
           <button type="button" class="hb-opt" role="radio" data-meteo="beau-froid" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 24 janv. 2022, 13 h">Beau froid</button>
           <button type="button" class="hb-opt" role="radio" data-meteo="chaud" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 23 août 2023, 13 h">Chaud</button>
           <button type="button" class="hb-opt" role="radio" data-meteo="vent-fort" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 1er févr. 2022, 11 h">Vent fort</button>
           <button type="button" class="hb-opt" role="radio" data-meteo="pluie" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 25 août 2022, 15 h">Pluie</button>
           <button type="button" class="hb-opt" role="radio" data-meteo="neige" aria-checked="false" tabindex="-1" title="Scénario tiré d’une journée réelle : 23 févr. 2023, 12 h">Neige</button>
+          <button type="button" class="hb-opt" role="radio" data-meteo="averse-orageuse" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 3 juil. 2025 (série horaire de 48 h)">Averse orageuse d’après-midi · 3 juil. 2025</button>
+          <button type="button" class="hb-opt" role="radio" data-meteo="crete-vent-neige" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 29 janv. 2025 (série horaire de 48 h)">Crête : vent et neige · 29 janv. 2025</button>
+          <button type="button" class="hb-opt" role="radio" data-meteo="eclaircie-degel" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 7 avr. 2025 (série horaire de 48 h)">Éclaircie matinale et dégel · 7 avr. 2025</button>
+          <button type="button" class="hb-opt" role="radio" data-meteo="pluie-regel" aria-checked="false" tabindex="-1" title="Scénario dynamique tiré d’une journée réelle : 23 oct. 2025 (série horaire de 48 h)">Pluie puis regel · 23 oct. 2025</button>
         </div>
         <p id="meteo-summary" class="hb-meteo-line"></p>
         <p id="meteo-source" class="hb-meteo-note" role="status" data-warn="false">Chargement de la météo…</p>

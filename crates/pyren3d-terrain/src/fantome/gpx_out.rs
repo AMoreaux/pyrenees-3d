@@ -80,6 +80,77 @@ pub enum GhostWeather {
     /// A scenario, by its label (« Beau froid »).
     Scenario(String),
     Aucune,
+    /// US-35: the forecast of the day replayed hour by hour; its issue
+    /// instant (Unix s, the cache entry) and the horizon passed, if any.
+    DuJourEvolutive {
+        issued_unix_s: i64,
+        beyond_from_s: Option<i64>,
+    },
+    /// US-35: a scenario replayed hour by hour: key, label, source day
+    /// (« 23 oct. 2025 »), horizon passed.
+    ScenarioEvolutive {
+        key: String,
+        label: String,
+        day_fr: String,
+        beyond_from_s: Option<i64>,
+    },
+}
+
+/// « 8 h », « 9 h 30 » (Europe/Paris).
+fn hour_text(unix_s: i64) -> String {
+    let c = paris_civil(unix_s);
+    if c.mi == 0 {
+        format!("{} h", c.h)
+    } else {
+        format!("{} h {:02}", c.h, c.mi)
+    }
+}
+
+/// US-35: « Météo : du jour, prévision Open-Meteo émise le 11 déc. 2026 à
+/// 8 h, évolution horaire » / « Météo : scénario Pluie puis regel (journée
+/// du 23 oct. 2025), évolution horaire », the credit, and « Au-delà de la
+/// prévision dès 21 h : conditions maintenues. » when the run went past
+/// the series.
+pub fn meteo_sentence(weather: &GhostWeather) -> Option<String> {
+    let (head, beyond) = match weather {
+        GhostWeather::DuJourEvolutive {
+            issued_unix_s,
+            beyond_from_s,
+        } => {
+            let hour = issued_unix_s - issued_unix_s.rem_euclid(3_600);
+            (
+                format!(
+                    "Météo\u{a0}: du jour, prévision Open-Meteo émise le {} à {}, évolution horaire",
+                    date_fr(hour),
+                    hour_text(hour)
+                ),
+                *beyond_from_s,
+            )
+        }
+        GhostWeather::ScenarioEvolutive {
+            label,
+            day_fr,
+            beyond_from_s,
+            ..
+        } => (
+            format!(
+                "Météo\u{a0}: scénario {} (journée du {}), évolution horaire",
+                label.trim(),
+                day_fr.trim()
+            ),
+            *beyond_from_s,
+        ),
+        _ => return None,
+    };
+    let mut out = format!("{head} {CREDIT}.");
+    if let Some(h) = beyond {
+        let _ = write!(
+            out,
+            " Au-delà de la prévision dès {}\u{a0}: conditions maintenues.",
+            hour_text(h)
+        );
+    }
+    Some(out)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -220,6 +291,12 @@ pub fn description_with(meta: &GhostMeta, gear: Option<&GhostGear>) -> String {
             let _ = write!(out, "Météo\u{a0}: scénario {} {CREDIT}. ", label.trim());
         }
         GhostWeather::Aucune => out.push_str("Météo\u{a0}: aucune. "),
+        w => {
+            if let Some(sentence) = meteo_sentence(w) {
+                out.push_str(&sentence);
+                out.push(' ');
+            }
+        }
     }
     let _ = write!(
         out,
@@ -258,6 +335,10 @@ pub fn short_description(meta: &GhostMeta) -> String {
         GhostWeather::DuJour => "météo du jour".to_string(),
         GhostWeather::Scenario(label) => format!("météo scénario {}", label.trim()),
         GhostWeather::Aucune => "sans météo".to_string(),
+        GhostWeather::DuJourEvolutive { .. } => "météo du jour (évolution horaire)".to_string(),
+        GhostWeather::ScenarioEvolutive { label, .. } => {
+            format!("météo scénario {} (évolution horaire)", label.trim())
+        }
     };
     format!(
         "Trace simulée par Pyrénées 3D, pas une sortie réelle. Zone cible {}, {weather}, modèle physio v1 (rév. {}).",
@@ -266,11 +347,13 @@ pub fn short_description(meta: &GhostMeta) -> String {
     )
 }
 
-/// `<p3d:meteo>`: `du_jour`, `scenario:beau-froid`, `aucune`.
+/// `<p3d:meteo>`: `du_jour`, `scenario:beau-froid`, `aucune` (US-35: the
+/// scenario's identifier, `scenario:pluie-regel`).
 fn meteo_key(weather: &GhostWeather) -> String {
     match weather {
-        GhostWeather::DuJour => "du_jour".to_string(),
+        GhostWeather::DuJour | GhostWeather::DuJourEvolutive { .. } => "du_jour".to_string(),
         GhostWeather::Scenario(label) => format!("scenario:{}", slug(label)),
+        GhostWeather::ScenarioEvolutive { key, .. } => format!("scenario:{}", slug(key)),
         GhostWeather::Aucune => "aucune".to_string(),
     }
 }
@@ -396,6 +479,15 @@ pub fn write_gpx_with(meta: &GhostMeta, gear: Option<&GhostGear>, points: &[Ghos
     );
     push_element(&mut out, "        ", "p3d:zone", &zone_label(meta.zone));
     push_element(&mut out, "        ", "p3d:meteo", &meteo_key(&meta.weather));
+    // US-35: the issue instant of the forecast (UTC), the determinism input.
+    if let GhostWeather::DuJourEvolutive { issued_unix_s, .. } = meta.weather {
+        push_element(
+            &mut out,
+            "        ",
+            "p3d:prevision",
+            &iso_utc(issued_unix_s),
+        );
+    }
     if let Some(g) = gear {
         push_element(&mut out, "        ", "p3d:materiel", &g.keys);
     }

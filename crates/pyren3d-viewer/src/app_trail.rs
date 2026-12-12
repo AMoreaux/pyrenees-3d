@@ -1273,6 +1273,22 @@ impl App {
         let apparent = here.map(|c| c.apparent_c);
         let thermal_weather = here.as_ref().map(ThermalWeather::of);
         let drive = v["drive"].as_object().cloned();
+        // US-35: the hook's steps read the run's frozen series too (frozen
+        // here when the run starts through it).
+        let scene_s = self.scene_unix_ms() / 1_000.0;
+        let hook_weather = self
+            .trail
+            .physio
+            .as_ref()
+            .filter(|p| v["advance_s"].as_f64().is_some() && !p.run.weather_frozen)
+            .map(|p| {
+                let start = if p.run.started() {
+                    p.run.setup.start_unix_s
+                } else {
+                    scene_s
+                };
+                self.sim_weather(None, start)
+            });
         let Some(physio) = self.trail.physio.as_mut() else {
             return;
         };
@@ -1299,7 +1315,11 @@ impl App {
             let slope = self.trail.slope.to_radians().tan();
             let _ = (apparent, thermal_weather);
             if physio.run.phase == pyren3d_terrain::sortie::sim::Phase::Ready {
+                physio.run.setup.start_unix_s = scene_s;
                 physio.run.start(false, pos);
+            }
+            if let Some(w) = hook_weather {
+                physio.run.freeze_weather(w);
             }
             for _ in 0..(n.round() as u32).min(86_400) {
                 let at = Conditions {

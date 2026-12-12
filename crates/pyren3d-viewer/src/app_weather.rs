@@ -4,10 +4,22 @@
 //! the light, haze, particles and wind of the scene, the Habillage block,
 //! the Réaliste pill, and `pyren3dMeteoInfo`.
 //!
+//! US-35: during a run with an hourly series the scene, the pill and the
+//! hook follow the run's interpolated weather at the runner (simulated
+//! time: ×1 … ×50 alike): the cloud cover dims the light continuously, the
+//! visibility thickens the haze (Koschmieder), the particles follow the
+//! rate and the phase with at most 10 % of their budget per real second,
+//! the wet ground darkens and shines with H, the lightning of the live
+//! storm codes flashes (none with `prefers-reduced-motion`), and the pill
+//! shows the 60 min trend. No fetch while a run is under way (35.1 A).
+//!
 //! Never broadcast (US-24): nothing here reaches the multiplayer channel.
 
 use pyren3d_terrain::weather::cache::Source;
-use pyren3d_terrain::weather::render::{particle_fade, sway_for_tier};
+use pyren3d_terrain::weather::render::{
+    flash_lighting, limit_density, particle_fade, sway_for_tier, Lightning,
+};
+use pyren3d_terrain::weather::series::{trend, Trend, WeatherSeries};
 use pyren3d_terrain::weather::ui::{
     pill_markup, source_line, summary_line, CREDIT_TEXT, FALLBACK_MESSAGE,
 };
@@ -94,6 +106,25 @@ pub(super) struct WeatherState {
     pub realiste: Option<RealisteWeather>,
     particle_count: u32,
     fade: f32,
+    /// US-35, tests: a synthetic live series (`pyren3dMeteoSet({ series })`).
+    pub injected_series: Option<std::sync::Arc<WeatherSeries>>,
+    /// US-35: the particle density and mix on screen (rate-limited), the
+    /// last frame's real time.
+    shown_density: f32,
+    shown_mix: f32,
+    last_frame_ms: f64,
+    /// Largest density change over one real second seen (the hook).
+    max_change_per_s: f32,
+    density_log: std::collections::VecDeque<(f64, f32)>,
+    lightning: Lightning,
+    pub flash: f32,
+    forced_reduced: Option<bool>,
+    /// The run's weather drives the scene this frame.
+    pub from_run: bool,
+    pub trend: Trend,
+    run_pill_at_ms: f64,
+    pub storm_note: Option<String>,
+    pub beyond_note: Option<String>,
 }
 
 impl WeatherState {
@@ -116,6 +147,20 @@ impl WeatherState {
             realiste: None,
             particle_count: 0,
             fade: 0.0,
+            injected_series: None,
+            shown_density: 0.0,
+            shown_mix: 0.0,
+            last_frame_ms: 0.0,
+            max_change_per_s: 0.0,
+            density_log: std::collections::VecDeque::new(),
+            lightning: Lightning::default(),
+            flash: 0.0,
+            forced_reduced: None,
+            from_run: false,
+            trend: Trend::default(),
+            run_pill_at_ms: 0.0,
+            storm_note: None,
+            beyond_note: None,
         }
     }
 
@@ -149,13 +194,20 @@ impl App {
                         page::store_cache(&self.weather.meteo.cache);
                     }
                 }
+                MeteoAction::Series(text) => {
+                    self.weather.injected_series = text
+                        .and_then(|t| page::series_from_hook(&t, now))
+                        .map(std::sync::Arc::new);
+                }
+                MeteoAction::ReducedMotion(v) => self.weather.forced_reduced = v,
             }
         }
+        let running = self.sortie_running();
         let w = &mut self.weather;
         w.meteo.offline = w.forced_offline || !page::browser_online();
         // US-32: no call during the autoplay (the forecast was read once at
-        // its start).
-        if !self.sortie.hold_weather {
+        // its start); US-35 (35.1 A): nor during a run by hand.
+        if !self.sortie.hold_weather && !running {
             if let Some(c) = w.meteo.poll(now, cell) {
                 page::start_fetch(c);
             }
@@ -166,12 +218,32 @@ impl App {
             }
         }
         w.resolved = w.meteo.resolve(now, cell);
-        w.conditions = w.at(w.point[2]);
+        // US-35: the run's interpolated weather at the runner.
+        let run_c = self
+            .trail_run()
+            .filter(|r| r.started() && r.setup.weather.series().is_some())
+            .and_then(|r| r.meteo.conditions);
+        let w = &mut self.weather;
+        w.from_run = run_c.is_some();
+        w.conditions = run_c.or_else(|| w.at(w.point[2]));
         let render = render_params(w.conditions.as_ref());
-        if render != w.render {
+        // Lightning: live storm codes only (D35-8), never with reduced
+        // motion.
+        let storm = w.conditions.is_some_and(|c| {
+            MeteoParams::v1().evolution.orage.codes.contains(&c.code)
+                && matches!(c.source, Source::Live { .. } | Source::Cached { .. })
+        });
+        let reduced = w
+            .forced_reduced
+            .unwrap_or_else(super::app_map::reduced_motion);
+        let flash = w
+            .lightning
+            .update(&MeteoParams::v1().evolution, now / 1_000.0, storm, reduced);
+        if render != w.render || flash != w.flash {
             w.render = render;
+            w.flash = flash;
             if let Some(base) = w.base_light {
-                self.gpu.lighting = apply_to_lighting(&base, &render);
+                self.gpu.lighting = flash_lighting(&apply_to_lighting(&base, &render), flash);
             }
         }
         // Particles: fewer and fainter when the camera is high above ground.
@@ -179,15 +251,61 @@ impl App {
         let height = cam.y - self.ground_at(cam.x, cam.z);
         let w = &mut self.weather;
         w.fade = particle_fade(height);
-        let (kind, budget) = match w.render.particles {
-            ParticleKind::None => (0.0, 0),
-            ParticleKind::Rain => (1.0, MAX_RAIN),
-            ParticleKind::Snow => (2.0, MAX_SNOW),
+        // US-35: at most 10 % of the budget per real second (no jump at
+        // ×50), the rain / snow mix by the phase.
+        let dt = if w.last_frame_ms > 0.0 {
+            ((now - w.last_frame_ms) / 1_000.0).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
         };
-        w.particle_count = (w.render.density * w.fade.min(1.0) * budget as f32).round() as u32;
+        w.last_frame_ms = now;
+        let rate = MeteoParams::v1().evolution.scene.particules_variation_par_s as f32;
+        let target = match w.render.particles {
+            ParticleKind::None => 0.0,
+            _ => w.render.density,
+        };
+        w.shown_density = limit_density(w.shown_density, target, dt, rate);
+        if w.render.particles != ParticleKind::None {
+            w.shown_mix = limit_density(w.shown_mix, w.render.snow_mix, dt, rate * 2.0);
+        }
+        // The hook's measure: the change over the last real second (the
+        // oldest sample within 1 s, or the previous frame when slower,
+        // counted per second).
+        w.density_log.push_back((now, w.shown_density));
+        while w.density_log.len() > 2
+            && w.density_log
+                .get(1)
+                .is_some_and(|(t, _)| now - t >= 1_000.0)
+        {
+            w.density_log.pop_front();
+        }
+        if let Some((t0, d0)) = w.density_log.front().copied() {
+            let span_s = ((now - t0) / 1_000.0).max(1.0) as f32;
+            w.max_change_per_s = w
+                .max_change_per_s
+                .max((w.shown_density - d0).abs() / span_s);
+        }
+        let mix = w.shown_mix;
+        let (kind, budget) = if w.shown_density <= 0.0 {
+            (0.0, 0.0)
+        } else {
+            (
+                1.0 + mix,
+                MAX_RAIN as f32 + (MAX_SNOW as f32 - MAX_RAIN as f32) * mix,
+            )
+        };
+        w.particle_count = (w.shown_density * w.fade.min(1.0) * budget).round() as u32;
         self.gpu.precip.count = w.particle_count;
         self.gpu.weather = [w.render.fog_extra, kind, w.particle_count as f32, w.fade];
-        self.gpu.wind = [w.render.wind[0], w.render.wind[1], w.render.fall_mps, 0.0];
+        self.gpu.wind = [
+            w.render.wind[0],
+            w.render.wind[1],
+            w.render.fall_mps,
+            w.render.sigma_vis,
+        ];
+        // US-35: the wet ground, H (the shader's darkening and gloss are
+        // `evolution.scene` of `meteo.v1.json`).
+        self.gpu.wet = w.render.wet;
         self.weather_paint(now);
         if now >= self.weather.next_info_ms {
             self.weather.next_info_ms = now + INFO_EVERY_MS;
@@ -292,6 +410,12 @@ impl App {
                 loading: true,
             },
         };
+        // US-35: during a run with a series, the pill with the trend, the
+        // storm and the horizon notes (rebuilt every 500 ms).
+        if self.weather.from_run && pill {
+            self.weather_run_pill(now);
+            return;
+        }
         if self.weather.painted == Some(key) {
             return;
         }
@@ -317,6 +441,55 @@ impl App {
             }
         }
         page::paint_pill(w.pill_html.as_deref());
+    }
+
+    /// US-35: the pill of a run (trend over 60 simulated min).
+    fn weather_run_pill(&mut self, now: f64) {
+        if now < self.weather.run_pill_at_ms {
+            return;
+        }
+        self.weather.run_pill_at_ms = now + INFO_EVERY_MS;
+        let Some(run) = self.trail_run() else {
+            return;
+        };
+        let (Some(ws), Some(c)) = (run.setup.weather.series(), run.meteo.conditions) else {
+            return;
+        };
+        let mp = MeteoParams::v1();
+        let t = run.scene_unix_s();
+        let last = run.samples.last().map(|q| (q.x, q.y));
+        let tr = trend(mp, ws, t, last, c.altitude_m);
+        let storm = ws
+            .storm_ahead(
+                &mp.evolution,
+                t,
+                f64::from(mp.evolution.orage.preavis_min) * 60.0,
+                last,
+            )
+            .map(|(at, _)| {
+                pyren3d_terrain::sortie::text::storm_text(((at - t) / 60.0).round().max(0.0) as u32)
+            });
+        let beyond = run
+            .meteo
+            .agg
+            .beyond_from_s
+            .map(pyren3d_terrain::sortie::meteo::beyond_text);
+        let html = pyren3d_terrain::weather::ui::pill_markup_run(
+            &c,
+            &tr,
+            storm.as_deref(),
+            beyond.as_deref(),
+        );
+        let w = &mut self.weather;
+        w.trend = tr;
+        w.storm_note = storm;
+        w.beyond_note = beyond;
+        w.painted = None;
+        if w.pill_html.as_deref() != Some(html.as_str()) {
+            page::paint_pill(Some(&html));
+            w.pill_html = Some(html);
+        }
+        page::show_credit(true);
     }
 
     fn publish_weather_info(&self, now: f64) {
@@ -406,6 +579,31 @@ impl App {
             }
             Choice::Live => serde_json::Value::Null,
         };
+        let render_info = serde_json::json!({
+            "neutral": r.neutral(),
+            "cloud": r.cloud,
+            "direct": r.direct,
+            "global": r.global,
+            "fogExtra": r.fog_extra,
+            "particles": r.particles.key(),
+            "density": r.density,
+            "particleCount": w.particle_count,
+            "particleFade": w.fade,
+            "fallMps": r.fall_mps,
+            "wind": r.wind,
+            "sway": r.sway,
+            "snowMix": r.snow_mix,
+            "wet": r.wet,
+            "sigmaVis": r.sigma_vis,
+            "shownDensity": w.shown_density,
+            "shownMix": w.shown_mix,
+            "maxDensityChangePerS": w.max_change_per_s,
+            "flash": w.flash,
+            "flashes": w.lightning.flashes,
+            "reducedMotion": w.forced_reduced.unwrap_or_else(super::app_map::reduced_motion),
+            "vegetationTier": tier,
+            "swayApplied": sway_for_tier(r, tier),
+        });
         let json = serde_json::json!({
             "mode": mode,
             "scenario": scenario,
@@ -435,28 +633,94 @@ impl App {
             },
             "raw": raw,
             "conditions": conditions,
-            "render": {
-                "neutral": r.neutral(),
-                "cloud": r.cloud,
-                "direct": r.direct,
-                "global": r.global,
-                "fogExtra": r.fog_extra,
-                "particles": r.particles.key(),
-                "density": r.density,
-                "particleCount": w.particle_count,
-                "particleFade": w.fade,
-                "fallMps": r.fall_mps,
-                "wind": r.wind,
-                "sway": r.sway,
-                "vegetationTier": tier,
-                "swayApplied": sway_for_tier(r, tier),
-            },
+            "render": render_info,
             "realiste": realiste,
+            "evolution": self.weather_evolution_info(),
             "pill": w.pill_html.is_some(),
             "pillHtml": w.pill_html,
             "credit": CREDIT_TEXT,
             "creditShown": w.resolved.is_some(),
         });
         page::publish_info(json.to_string());
+    }
+}
+
+impl App {
+    /// US-35: `pyren3dMeteoInfo().evolution`: the run's series and the
+    /// interpolated weather at the runner (H, phase, fresh snow, trend,
+    /// storm, horizon), `null` outside a run with a series.
+    fn weather_evolution_info(&self) -> serde_json::Value {
+        let Some(run) = self.trail_run() else {
+            return serde_json::Value::Null;
+        };
+        let Some(ws) = run.setup.weather.series() else {
+            return serde_json::json!({ "series": false, "weatherFrozen": run.weather_frozen });
+        };
+        let mp = MeteoParams::v1();
+        let ev = &mp.evolution;
+        let (from, to) = ws.span();
+        let s = run.meteo.sample;
+        let c = run.meteo.conditions;
+        let w = &self.weather;
+        serde_json::json!({
+            "series": true,
+            "origin": ws.origin.key(),
+            "live": ws.origin.live(),
+            "cells": ws.cells.len(),
+            "rows": ws.rows().len(),
+            "firstRowS": from,
+            "lastRowS": to,
+            "weatherFrozen": run.weather_frozen,
+            "sceneUnixS": run.scene_unix_s(),
+            "clockS": run.clock_s,
+            "sample": s.map(|s| serde_json::json!({
+                "tCellC": s.t_c,
+                "elevationM": s.elevation_m,
+                "rhPct": s.rh_pct,
+                "cloudPct": s.cloud_pct,
+                "visibilityM": s.visibility_m,
+                "windKmh": s.wind_kmh,
+                "windDirDeg": s.wind_dir_deg,
+                "gustKmh": s.gust_kmh,
+                "precipMmH": s.precip_mm_h,
+                "snowfallCmH": s.snowfall_cm_h,
+                "code": s.code,
+                "beyond": s.beyond,
+                "horizonS": s.horizon_s,
+            })),
+            "runner": c.map(|c| serde_json::json!({
+                "altitudeM": c.altitude_m,
+                "tC": c.t_c,
+                "ressentiC": c.wind_chill_c,
+                "snowShare": c.snow_share,
+                "precipitating": c.precipitating,
+                "snowing": c.snowing,
+                "wet": c.wet,
+                "freshSnow": c.fresh_snow,
+                "visibilityM": c.visibility_m,
+            })),
+            "groundH": run.meteo.ground.h,
+            "snow6hMm": run.meteo.ground.snow_mm,
+            "wetGround": run.meteo.ground.wet(ev),
+            "freshSnow": run.meteo.ground.fresh_snow(ev),
+            "frozen": run.meteo.frozen,
+            "gearClass": run.gear_impact.map(|i| i.class.key()),
+            "precarious": run.gear_impact.is_some_and(|i| i.precarious),
+            "agg": serde_json::to_value(run.meteo.agg).unwrap_or_default(),
+            "trend": {
+                "temp": w.trend.temp.map(|a| a.glyph()),
+                "windUp": w.trend.wind_up,
+                "precip": w.trend.precip.map(|p| format!("{p:?}")),
+            },
+            "pillLine": c.map(|c| pyren3d_terrain::weather::ui::trend_line(&c, &w.trend)),
+            "stormNote": w.storm_note,
+            "beyondNote": w.beyond_note,
+            "beyondPills": run.events.iter().filter(|e| matches!(e.kind, pyren3d_terrain::sortie::sim::EventKind::Meteo(pyren3d_terrain::sortie::meteo::MeteoEvent::Beyond { .. }))).count(),
+            "stormAlerts": run.meteo.agg.storm_alerts,
+            "events": run.events.iter().filter_map(|e| match e.kind {
+                pyren3d_terrain::sortie::sim::EventKind::Meteo(m) => Some(serde_json::json!({ "t": e.t_s, "key": m.key() })),
+                _ => None,
+            }).collect::<Vec<_>>(),
+        })
     }
 }

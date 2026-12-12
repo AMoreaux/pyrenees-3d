@@ -3,12 +3,15 @@
 // camera-facing quads, no vertex buffer: each instance hashes its index to
 // a point of a world-fixed lattice that falls and drifts with the wind,
 // wrapped into a box centred on the camera. Rain: thin streaks along the
-// velocity; snow: soft round flakes that wobble.
+// velocity; snow: soft round flakes that wobble. US-35: `frame.weather.y`
+// runs from 1 (rain) to 2 (snow); between them each particle is a flake
+// with the snow share as probability (the phase 0 / 2 °C).
 
 struct PrecipOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) alpha: f32,
+    @location(2) snow: f32,
 }
 
 fn precip_pcg(v: u32) -> u32 {
@@ -26,7 +29,8 @@ fn precip_hash3(i: u32) -> vec3<f32> {
 
 @vertex
 fn vs_precip(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrecipOut {
-    let snow = frame.weather.y > 1.5;
+    let snow_share = clamp(frame.weather.y - 1.0, 0.0, 1.0);
+    let snow = precip_hash3(ii ^ 0x9e3779b9u).y < snow_share;
     let box_m = select(36.0, 26.0, snow);
     let h = precip_hash3(ii);
     let t = frame.params.x;
@@ -81,13 +85,14 @@ fn vs_precip(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
     out.uv = c;
     out.alpha = (1.0 - smoothstep(0.75, 1.0, edge)) * near * frame.weather.w * select(0.30, 0.85, snow);
+    out.snow = select(0.0, 1.0, snow);
     return out;
 }
 
 @fragment
 fn fs_precip(in: PrecipOut) -> @location(0) vec4<f32> {
     let light = frame.ambient.rgb + frame.bounce.rgb + frame.sun_light.rgb * 0.35;
-    if (frame.weather.y > 1.5) {
+    if (in.snow > 0.5) {
         let d = length(in.uv);
         let a = in.alpha * (1.0 - smoothstep(0.55, 1.0, d));
         return vec4<f32>(min(light * 1.6 + vec3<f32>(0.08), vec3<f32>(1.0)), a);
