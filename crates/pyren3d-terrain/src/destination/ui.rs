@@ -52,6 +52,44 @@ pub struct Preview {
     pub ghost_ready: bool,
     pub fiche: Option<String>,
     pub coords: String,
+    /// US-33 (S-3a): « Arrivée de nuit · ~19 h 40, coucher du soleil
+    /// 17 h 24 — prévoyez une frontale » (amber banner, non-blocking).
+    pub night: Option<String>,
+}
+
+/// Paris civil « 19 h 40 » of a Unix time, seconds.
+fn paris_clock(unix_s: f64) -> String {
+    let c = crate::fantome::tz::paris_civil(unix_s.round() as i64);
+    crate::sun::format_hour_minute(c.h, c.mi)
+}
+
+/// US-33 (S-3a): the night-arrival banner, or `None` in daylight.
+///
+/// `arrival_s`: simulated arrival (Unix seconds); `sun`: sunrise and sunset
+/// (Unix seconds) of the solar day of the arrival, from the ephemeris
+/// (`None`: polar day or night, no banner). After the sunset the banner
+/// gives the sunset; before the sunrise, the sunrise. `approx`: the time is
+/// an immediate estimate (« ~ »), else a simulated one.
+pub fn night_arrival_text(arrival_s: f64, sun: Option<(f64, f64)>, approx: bool) -> Option<String> {
+    let (rise, set) = sun?;
+    if !arrival_s.is_finite() {
+        return None;
+    }
+    let mark = if approx { "~" } else { "" };
+    let at = paris_clock(arrival_s);
+    if arrival_s > set {
+        Some(format!(
+            "Arrivée de nuit · {mark}{at}, coucher du soleil {} — prévoyez une frontale",
+            paris_clock(set)
+        ))
+    } else if arrival_s < rise {
+        Some(format!(
+            "Arrivée de nuit · {mark}{at}, lever du soleil {} — prévoyez une frontale",
+            paris_clock(rise)
+        ))
+    } else {
+        None
+    }
 }
 
 fn button(attr: &str, label: &str, class: &str, disabled: Option<&str>) -> String {
@@ -116,6 +154,12 @@ pub fn preview_markup(v: &Preview) -> String {
             );
         }
         body.push_str(&format!(r#"<p class="dc-legend">{legend}</p>"#));
+    }
+    if let Some(n) = &v.night {
+        body.push_str(&format!(
+            r#"<p class="dc-night" role="status" data-night="1"><span class="dc-night-i" aria-hidden="true"></span>{}</p>"#,
+            esc(n)
+        ));
     }
     for w in &v.warnings {
         body.push_str(&format!(r#"<p class="dc-warn">{}</p>"#, esc(w)));
@@ -208,7 +252,7 @@ pub fn line_markup(active: bool, choosing: bool) -> String {
         ""
     };
     format!(
-        r#"<p class="so-dest" data-active="{active}"><span class="dl-pin" aria-hidden="true"></span><span class="dl-t" id="so-dest"></span><span class="dl-r" id="so-dest-r"></span><button type="button" class="so-btn dl-choose" data-dest="choose" aria-pressed="{choosing}">{}</button>{cancel}</p>"#,
+        r#"<p class="so-dest" data-active="{active}"><span class="dl-pin" aria-hidden="true"></span><span class="dl-t" id="so-dest"></span><span class="dl-r" id="so-dest-r"></span><span class="dl-night" id="so-night" role="status"></span><button type="button" class="so-btn dl-choose" data-dest="choose" aria-pressed="{choosing}">{}</button>{cancel}</p>"#,
         if choosing {
             "Retour au coureur"
         } else {

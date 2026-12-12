@@ -183,7 +183,11 @@
   "actions": {
     "boire_min_ml": 100.0
   },
+  "decouverte": {
+    "fusion_parkings_m": 200.0
+  },
   "notes": {
+    "decouverte_parkings": "Hypothèse designer (US-33, P0-1) : deux parkings OSM à moins de 200 m l'un de l'autre (`fusion_parkings_m`, plage admise 150 à 250 m) sont un seul départ de Découvrir ; on garde un représentant par groupe (un parking nommé d'abord, puis le plus proche du centre du groupe, puis le mieux relié au graphe des sentiers, puis l'identifiant OSM). Les refuges ne sont jamais fusionnés avec un parking.",
     "destination_clic": "Hypothèse designer (US-37, D37-1) : un clic est un appui-relâcher du bouton gauche seul avec 5 px CSS de déplacement ou moins (`seuil_clic_px`) ; au-delà, c'est un glisser (caméra). Paramètre de jeu, pas une constante.",
     "destination_hors_sentier": "Hypothèse designer (US-37, D37-8, choix PO 37.1 A) : approche hors sentier en ligne droite drapée vers les 8 points du graphe US-19 les plus proches (`candidats`) dans 1 000 m (`rayon_hors_sentier_m`) ; coût hors sentier m_tech = 1,25 (`m_tech_hors_sentier`, = T4 de la table US-25) tant que l'US-26 ne fixe pas la technicité hors sentier ; estimation et autoplay utilisent la même valeur. Les 50° et 50 m sont ceux de l'US-22, non recopiés.",
     "destination_etapes": "Hypothèse designer (US-37, D37-15) : 10 étapes au plus par sortie (`etapes_max`) ; variante « Autre chemin » : arêtes déjà parcourues pénalisées × 2 (`penalite_deja_parcouru`).",

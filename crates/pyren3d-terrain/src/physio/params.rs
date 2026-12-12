@@ -349,6 +349,25 @@ pub struct Actions {
     pub boire_min_ml: f64,
 }
 
+/// US-33 « Passe UX globale »: the discovery's designer hypotheses
+/// (`notes.decouverte_*`).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Decouverte {
+    /// Car parks closer than this are one start, metres (150 to 250).
+    pub fusion_parkings_m: f64,
+}
+
+impl Decouverte {
+    /// The admitted range of `fusion_parkings_m`, metres.
+    pub const FUSION_RANGE_M: (f64, f64) = (150.0, 250.0);
+
+    /// `fusion_parkings_m` kept in its admitted range.
+    pub fn fusion_m(&self) -> f64 {
+        self.fusion_parkings_m
+            .clamp(Self::FUSION_RANGE_M.0, Self::FUSION_RANGE_M.1)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Params {
     pub name: String,
@@ -385,6 +404,8 @@ pub struct Params {
     pub destination: Destination,
     /// US-37: the action panel (game parameters).
     pub actions: Actions,
+    /// US-33: the discovery (car parks merged into one start).
+    pub decouverte: Decouverte,
     /// Status and source of each group (published or hypothesis).
     pub notes: BTreeMap<String, String>,
 }
@@ -436,6 +457,15 @@ mod tests {
         let p = Params::v1();
         assert_eq!(p.name, "modele-physio");
         assert_eq!(p.version, 1);
+        // US-33 (P0-1): 200 m, inside the admitted 150–250 m.
+        assert_eq!(p.decouverte.fusion_parkings_m, 200.0);
+        assert_eq!(p.decouverte.fusion_m(), 200.0);
+        assert!(p.notes.contains_key("decouverte_parkings"));
+        let mut d = p.decouverte;
+        d.fusion_parkings_m = 400.0;
+        assert_eq!(d.fusion_m(), 250.0);
+        d.fusion_parkings_m = 20.0;
+        assert_eq!(d.fusion_m(), 150.0);
         assert_eq!(p.minetti.run, [155.4, -30.4, -43.3, 46.3, 19.5, 3.6]);
         assert_eq!(p.minetti.walk, [280.5, -58.7, -76.8, 51.9, 19.6, 2.5]);
         assert_eq!(p.minetti.domain, [-0.45, 0.45]);

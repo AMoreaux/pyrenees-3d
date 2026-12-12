@@ -1132,6 +1132,7 @@ impl App {
             }
             paint_html("dest-card", None, &mut self.dest.card);
             paint_html("actions-rail", None, &mut self.dest.rail);
+            set_root_px("--ux-rail-top", None);
             self.dest_paint_pins(view_proj, false);
             ESC.with(|e| e.set(false));
             self.dest_publish();
@@ -1527,6 +1528,22 @@ impl App {
     }
 
     /// « 12:14 » at `s` simulated seconds from now.
+    /// US-33 (S-3a): the night banner for an arrival `s` simulated seconds
+    /// from now (`approx`: immediate estimate), from the ephemeris of the
+    /// arrival's day at the simulated date.
+    pub(super) fn dest_night(&self, s: f64, approx: bool) -> Option<String> {
+        let now = match self.trail_run().filter(|r| r.started()) {
+            Some(r) => r.scene_unix_s(),
+            None => self.dest_sun().1,
+        };
+        let at = now + s;
+        let lat = self.layout.projection.center_lat_deg;
+        let lon = self.layout.projection.center_lon_deg;
+        let sun = pyren3d_terrain::trail_mode::daylight::sun_times(at * 1_000.0, lat, lon)
+            .map(|(rise, set)| (rise / 1_000.0, set / 1_000.0));
+        dui::night_arrival_text(at, sun, approx)
+    }
+
     fn dest_clock_text(&self, s: f64) -> (String, bool) {
         let now = match self.trail_run().filter(|r| r.started()) {
             Some(r) => r.scene_unix_s(),
@@ -1611,7 +1628,8 @@ impl App {
                     None => (plan.time_s, false),
                 };
                 v.duration = duration(total);
-                let (clock, late) = self.dest_clock_text(total);
+                let (clock, _late) = self.dest_clock_text(total);
+                v.night = self.dest_night(total, !simulated);
                 v.arrival = if simulated {
                     format!("arrivée {clock} (heure simulée)")
                 } else {
@@ -1641,15 +1659,6 @@ impl App {
                 warn.extend(o.notes.iter().cloned());
                 if let Some(n) = &pin.note {
                     warn.push(n.clone());
-                }
-                if late {
-                    if let Some(set) = self.dest_sun().0 {
-                        let c = pyren3d_terrain::fantome::tz::paris_civil(set as i64);
-                        warn.push(format!(
-                            "Arrivée après la lumière du jour (coucher {}:{:02})",
-                            c.h, c.mi
-                        ));
-                    }
                 }
                 if let Some(rname) = self.sortie.route.as_ref().map(|r| r.name.clone()) {
                     if !active {
@@ -1702,7 +1711,12 @@ impl App {
         let css_w = f64::from(self.canvas.client_width().max(1));
         let css_h = f64::from(self.canvas.client_height().max(1));
         let rect = el.get_bounding_client_rect();
-        let (w, h) = (rect.width().max(250.0), rect.height().max(120.0));
+        // US-33: the natural height is the inner card's (the box may be
+        // clipped to the room above the bar, see below).
+        let natural = el
+            .first_element_child()
+            .map_or(rect.height(), |c| c.get_bounding_client_rect().height());
+        let (w, h) = (rect.width().max(250.0), natural.max(120.0));
         let bar_top = element("sortie-bar")
             .map(|b| b.get_bounding_client_rect().top())
             .filter(|t| *t > 0.0)
@@ -1712,6 +1726,8 @@ impl App {
             .map(|r| r.get_bounding_client_rect().left())
             .filter(|l| *l > 0.0)
             .unwrap_or(css_w);
+        // US-33 (S-1): never under the « Réglages » drawer.
+        let right_edge = drawer_left(css_w);
         let screen = anchor.and_then(|q| {
             let g = ground_height(&self.layout, &self.heights, q[0], q[1]).unwrap_or(0.0);
             project_css(
@@ -1734,9 +1750,82 @@ impl App {
             }
             None => ((css_w - w) / 2.0, 72.0),
         };
-        left = left.clamp(8.0, (css_w - w - 8.0).max(8.0));
+        left = left.clamp(8.0, (right_edge - w - 8.0).max(8.0));
         top = top.clamp(56.0, (bar_top - h - 12.0).max(8.0));
-        let style = format!("left:{left:.0}px;top:{top:.0}px");
+        // US-33 (S-1): never on the weather pill nor a card of the right
+        // column: to its left when there is room, else below it.
+        let obstacles = [
+            "meteo-pill",
+            "refuge-card",
+            "fiche",
+            "photo-card",
+            "trail-card",
+            "track-card",
+            "summit-search",
+            "profil-pill",
+            "discover-toggle",
+        ];
+        let rects: Vec<(f64, f64, f64, f64)> = obstacles
+            .iter()
+            .filter_map(|id| element(id).filter(|o| !o.has_attribute("hidden")))
+            .map(|o| o.get_bounding_client_rect())
+            .filter(|r| r.width() > 0.0 && r.height() > 0.0)
+            .map(|r| (r.left(), r.top(), r.right(), r.bottom()))
+            .collect();
+        let hits = |l: f64, t: f64| {
+            rects
+                .iter()
+                .any(|&(x0, y0, x1, y1)| l < x1 && x0 < l + w && t < y1 && y0 < t + h)
+        };
+        let fits = |l: f64| l >= 8.0 && l + w <= right_edge - 8.0;
+        if hits(left, top) {
+            // Columns to try: here, the left edge, beside each obstacle. In
+            // each, the card drops below what it meets; the spot with the
+            // most room above the bar wins (closest to the pin on a tie).
+            let mut lefts = vec![left, 8.0];
+            for &(x0, _, x1, _) in &rects {
+                lefts.push(x0 - w - 8.0);
+                lefts.push(x1 + 8.0);
+            }
+            let start = top;
+            let mut best: Option<(f64, f64, f64, f64)> = None;
+            for l in lefts.into_iter().filter(|&l| fits(l)) {
+                let mut t = start;
+                for _ in 0..=rects.len() {
+                    let below = rects
+                        .iter()
+                        .filter(|&&(x0, y0, x1, y1)| l < x1 && x0 < l + w && t < y1 && y0 < t + h)
+                        .map(|&(_, _, _, y1)| y1 + 8.0)
+                        .reduce(f64::max);
+                    match below {
+                        Some(y) => t = y,
+                        None => break,
+                    }
+                }
+                let room = (bar_top - 12.0 - t).min(h);
+                if hits(l, t) || room < 120.0 {
+                    continue;
+                }
+                let near = -(l - left).abs() - (t - start).abs();
+                if best.is_none_or(|(r, n, _, _)| (room, near) > (r, n)) {
+                    best = Some((room, near, l, t));
+                }
+            }
+            if let Some((_, _, l, t)) = best {
+                (left, top) = (l, t);
+            }
+        }
+        // Below an obstacle with too little room above the bar: the card
+        // keeps its place and scrolls inside.
+        let room = bar_top - 12.0 - top;
+        let style = if room < h {
+            format!(
+                "left:{left:.0}px;top:{top:.0}px;max-height:{:.0}px;overflow-y:auto",
+                room.max(120.0)
+            )
+        } else {
+            format!("left:{left:.0}px;top:{top:.0}px")
+        };
         if el.get_attribute("style").as_deref() != Some(style.as_str()) {
             let _ = el.set_attribute("style", &style);
         }
@@ -2080,7 +2169,8 @@ impl App {
                 .ok()
                 .and_then(|v| v.as_f64())
                 .unwrap_or(0.0);
-            let left = (r.right() + 8.0).min((w - 158.0).max(0.0));
+            // US-33 (S-1): left of the « Réglages » drawer when it is open.
+            let left = (r.right() + 8.0).min((drawer_left(w) - 158.0).max(0.0));
             let style = format!(
                 "left:{:.0}px;bottom:{:.0}px",
                 left,
@@ -2090,6 +2180,12 @@ impl App {
                 let _ = rail.set_attribute("style", &style);
             }
         }
+        // US-33 (P0-3): the rail's top for the refuge card above it.
+        let top = element("actions-rail")
+            .filter(|r| markup.is_some() && !r.has_attribute("hidden"))
+            .map(|r| r.get_bounding_client_rect().top())
+            .filter(|t| *t > 0.0);
+        set_root_px("--ux-rail-top", top);
     }
 
     /// A rail button (the same functions as the Sac, D37-18).
@@ -2634,10 +2730,11 @@ impl App {
     }
 
     /// The destination line of the bar: its text and the right part.
-    pub(super) fn dest_line_fields(&self) -> (String, String) {
+    pub(super) fn dest_line_fields(&self) -> (String, String, String) {
         let g = &self.dest.guide;
         let run = self.trail_run();
         let name = g.destination().map(|s| s.name.as_str());
+        let mut night = None;
         let (left, arrival) = match (run, name) {
             (Some(r), Some(_)) if !g.kept => {
                 let left = r
@@ -2651,12 +2748,14 @@ impl App {
                     .map(|t| {
                         let elapsed = r.clock_s.saturating_sub(self.dest.guide_eta_at);
                         let rest = f64::from(t.saturating_sub(elapsed));
+                        night = self.dest_night(rest, false);
                         format!("arrivée {} (simulée)", self.dest_clock_text(rest).0)
                     })
                     .or_else(|| {
                         self.dest.active.as_ref().map(|a| {
                             let done = r.cursor_d / a.total_m.max(1.0);
                             let rest = a.estimate_s * (1.0 - done).max(0.0);
+                            night = self.dest_night(rest, true);
                             format!("arrivée ≈ {}", self.dest_clock_text(rest).0)
                         })
                     })
@@ -2681,7 +2780,7 @@ impl App {
             }
             _ => String::new(),
         };
-        (text, right)
+        (text, right, night.unwrap_or_default())
     }
 
     /// Effort changes reach the preview (anti-rebond), the J / K relance
@@ -2689,6 +2788,43 @@ impl App {
     pub(super) fn dest_relance_ended(&mut self, target: u8) {
         ui::show_pill(&relance_ended_text(target), 3.0, false, now_s());
     }
+}
+
+/// US-33: the rail's top as `--ux-rail-top` on `<html>` (its only inline
+/// style; `None` removes it), for the refuge card in the Trail.
+fn set_root_px(name: &str, px: Option<f64>) {
+    thread_local! {
+        static LAST: std::cell::Cell<Option<Option<i64>>> = const { std::cell::Cell::new(None) };
+    }
+    let key = px.map(|v| v.round() as i64);
+    if LAST.with(std::cell::Cell::get) == Some(key) {
+        return;
+    }
+    LAST.with(|l| l.set(Some(key)));
+    let Some(root) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.document_element())
+    else {
+        return;
+    };
+    match key {
+        Some(v) => {
+            let _ = root.set_attribute("style", &format!("{name}:{v}px"));
+        }
+        None => {
+            let _ = root.remove_attribute("style");
+        }
+    }
+}
+
+/// US-33 (S-1): the left edge of the open « Réglages » drawer, minus its
+/// 12 px gap, or `css_w` when it is closed.
+fn drawer_left(css_w: f64) -> f64 {
+    element("reglages-drawer")
+        .filter(|d| !d.has_attribute("hidden"))
+        .map(|d| d.get_bounding_client_rect().left() - 12.0)
+        .filter(|l| *l > 0.0)
+        .map_or(css_w, |l| l.min(css_w))
 }
 
 /// A pointer event on the US-37 HUD (card, rail, pins): not a terrain

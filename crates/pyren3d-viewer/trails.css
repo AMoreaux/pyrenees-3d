@@ -88,7 +88,7 @@
 
 .trc-kicker {
   margin: 4px 36px 0 0;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 10.5px;
   line-height: 14px;
   font-weight: 600;
@@ -139,7 +139,7 @@
 
 .trc-source {
   margin: 14px 0 0;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 11px;
   line-height: 16px;
 }
@@ -174,7 +174,7 @@
 }
 
 .tt-grade {
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 11px;
   line-height: 15px;
 }

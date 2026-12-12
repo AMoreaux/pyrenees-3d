@@ -105,7 +105,7 @@ body:has(#photo-card:not([hidden])) #nav-tools {
   border: 0;
   border-radius: 14px;
   background: transparent;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 20px;
   line-height: 28px;
   cursor: pointer;
@@ -124,7 +124,7 @@ body:has(#photo-card:not([hidden])) #nav-tools {
 
 .help-mode {
   margin: 0 0 10px;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 12px;
 }
 
@@ -146,7 +146,7 @@ body:has(#photo-card:not([hidden])) #nav-tools {
 
 .help-list dd {
   margin: 0;
-  color: #b7c0cc;
+  color: var(--ink);
 }
 
 /* Only the active mode's gestures (body[data-mode], set by the viewer). */

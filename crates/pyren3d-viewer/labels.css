@@ -171,14 +171,14 @@
 .alt {
   font-size: var(--alt);
   font-weight: 500;
-  color: #b7c0cc;
+  color: var(--ink);
 }
 
 .local {
   display: none;
   font-size: var(--local);
   font-weight: 400;
-  color: #b7c0cc;
+  color: var(--ink);
   white-space: nowrap;
 }
 
@@ -198,7 +198,7 @@
   border-radius: 999px;
   background: rgba(14, 20, 30, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 12px;
   font-weight: 400;
   letter-spacing: 0.01em;

@@ -74,14 +74,14 @@
 
 .fiche-local {
   margin: 2px 36px 0 0;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 13px;
   line-height: 18px;
   font-weight: 400;
 }
 
 .fiche-local-tag {
-  color: #8592a3;
+  color: var(--ink-dim);
 }
 
 .fiche-altitude {
@@ -94,7 +94,7 @@
 
 .fiche-badge {
   margin-left: 10px;
-  color: #8592a3;
+  color: var(--ink-dim);
   font-size: 10px;
   line-height: 14px;
   font-weight: 600;
@@ -110,7 +110,7 @@
 
 .fiche-k {
   display: block;
-  color: #8592a3;
+  color: var(--ink-dim);
   font-size: 10px;
   line-height: 14px;
   font-weight: 600;
@@ -136,7 +136,7 @@ a.fiche-v:hover {
 .fiche-source {
   display: block;
   margin-top: 2px;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 12px;
   line-height: 16px;
   font-weight: 400;

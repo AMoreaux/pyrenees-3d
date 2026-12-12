@@ -35,7 +35,7 @@
   border: 0;
   border-radius: 14px;
   background: transparent;
-  color: #b7c0cc;
+  color: var(--ink);
   font: 600 13px/28px Inter, "Segoe UI", sans-serif;
   text-align: center;
   cursor: pointer;
@@ -86,7 +86,7 @@
 .ground-hint {
   padding: 5px 12px;
   border-radius: 13px;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 11px;
   line-height: 14px;
 }
@@ -103,7 +103,7 @@ body[data-pointer="locked"] .ground-hint {
 }
 
 .ground-line {
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 11px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;

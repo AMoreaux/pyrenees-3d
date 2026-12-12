@@ -116,6 +116,13 @@ pub struct Graph {
     cells: HashMap<(i64, i64), Vec<(u32, u32)>>,
 }
 
+impl Graph {
+    /// How many edges meet at `node` (its connectivity; 0 out of range).
+    pub fn degree(&self, node: usize) -> usize {
+        self.adj.get(node).map_or(0, Vec::len)
+    }
+}
+
 fn key(p: [f64; 2]) -> (i64, i64) {
     (
         (p[0] * KEY_SCALE).round() as i64,

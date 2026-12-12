@@ -90,7 +90,8 @@ pub enum TrailKey {
     /// + / − (both): camera distance.
     ZoomIn,
     ZoomOut,
-    /// F, H, E, Q, C, Digit1, brackets: pill « Indisponible en mode Trail ».
+    /// F, H, E, Q, C, brackets: pill « Indisponible en mode Trail ». The
+    /// digits 1 to 4 choose a mode, like the mode bar (US-33, P1-2).
     Unavailable,
     /// Movement keys of the free run, read as held keys.
     Move,
@@ -136,8 +137,9 @@ pub fn trail_key(code: &str, sub: SubMode) -> Option<TrailKey> {
         }
         // Space, E, Q and C have no effect in Course libre (no jump).
         "Space" => return None,
-        "KeyF" | "KeyH" | "KeyE" | "KeyQ" | "KeyC" | "Digit1" | "Numpad1" | "BracketLeft"
-        | "BracketRight" => TrailKey::Unavailable,
+        "KeyF" | "KeyH" | "KeyE" | "KeyQ" | "KeyC" | "BracketLeft" | "BracketRight" => {
+            TrailKey::Unavailable
+        }
         _ => return None,
     })
 }
@@ -170,11 +172,12 @@ impl Layout {
         }
     }
 
-    /// The four movement keys as printed.
+    /// The four movement keys as printed: the detected layout first, the
+    /// other one in parentheses (US-33 : ZQSD d’abord, WASD mentionné).
     pub fn movement(self) -> &'static str {
         match self {
-            Layout::Azerty => "ZQSD",
-            Layout::Qwerty => "WASD",
+            Layout::Azerty => "ZQSD (WASD)",
+            Layout::Qwerty => "WASD (ZQSD)",
         }
     }
 
@@ -221,15 +224,7 @@ mod tests {
         assert_eq!(trail_key("KeyI", Replay), None);
         assert_eq!(trail_key("Equal", Replay), Some(TrailKey::ZoomIn));
         assert_eq!(trail_key("Minus", FreeRun), Some(TrailKey::ZoomOut));
-        for code in [
-            "KeyF",
-            "KeyH",
-            "KeyE",
-            "KeyQ",
-            "KeyC",
-            "Digit1",
-            "BracketLeft",
-        ] {
+        for code in ["KeyF", "KeyH", "KeyE", "KeyQ", "KeyC", "BracketLeft"] {
             assert_eq!(
                 trail_key(code, FreeRun),
                 Some(TrailKey::Unavailable),
@@ -238,7 +233,8 @@ mod tests {
         }
         // Unchanged keys stay with their handlers.
         for code in [
-            "KeyT", "KeyL", "KeyV", "KeyU", "KeyN", "Slash", "Escape", "KeyG", "KeyR",
+            "KeyT", "KeyL", "KeyV", "KeyU", "KeyN", "Slash", "Escape", "KeyG", "KeyR", "Digit1",
+            "Digit2", "Digit3", "Digit4", "Numpad1",
         ] {
             assert_eq!(trail_key(code, Replay), None, "{code}");
             assert_eq!(trail_key(code, FreeRun), None, "{code}");
@@ -305,7 +301,8 @@ mod tests {
         assert_eq!(Layout::from_key("KeyB", "b"), None);
         assert_eq!(Layout::from_language("fr-FR"), Layout::Azerty);
         assert_eq!(Layout::from_language("en-GB"), Layout::Qwerty);
-        assert_eq!(Layout::Azerty.movement(), "ZQSD");
+        assert_eq!(Layout::Azerty.movement(), "ZQSD (WASD)");
+        assert_eq!(Layout::Qwerty.movement(), "WASD (ZQSD)");
     }
 
     /// US-32: Y and X only in the Réaliste; the other bindings unchanged.

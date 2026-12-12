@@ -56,6 +56,18 @@ pub fn wire(document: &Document) {
         let _ = pill.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
         click.forget();
     }
+    // US-33 (P1-6): « Temps réel » one click away from any preset or hour,
+    // next to the pill (a real button, Tab and Enter / Space).
+    if let Some(reset) = document.get_element_by_id("sun-realtime") {
+        let click = Closure::<dyn FnMut(web_sys::MouseEvent)>::new(|event: web_sys::MouseEvent| {
+            event.prevent_default();
+            apply(SunMode::RealTime);
+            set_open(false);
+            focus("#sun-pill");
+        });
+        let _ = reset.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
+        click.forget();
+    }
     if let Some(group) = document.get_element_by_id("sun-modes") {
         let click = Closure::<dyn FnMut(web_sys::MouseEvent)>::new(|event: web_sys::MouseEvent| {
             let Some(button) = event
@@ -255,5 +267,12 @@ pub fn paint(mode: SunMode, label: &str, now_label: &str, slider_hour: f32, hour
     }
     if let Some(root) = document.get_element_by_id("sun-time") {
         let _ = root.set_attribute("data-sun", if active.is_empty() { "heure" } else { active });
+    }
+    if let Some(reset) = document.get_element_by_id("sun-realtime") {
+        if mode == SunMode::RealTime {
+            let _ = reset.set_attribute("hidden", "");
+        } else {
+            let _ = reset.remove_attribute("hidden");
+        }
     }
 }

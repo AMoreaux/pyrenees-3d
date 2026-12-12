@@ -56,7 +56,7 @@
 
 .hb-meteo-note {
   margin-top: 2px;
-  color: #8592a3;
+  color: var(--ink-dim);
 }
 
 .hb-meteo-note[data-warn="true"] {
@@ -69,7 +69,7 @@
 
 .hb-meteo-credit a,
 #meteo-pill .mp-credit {
-  color: #8592a3;
+  color: var(--ink-dim);
   text-decoration: none;
 }
 
@@ -115,6 +115,11 @@ body:has(#photo-card:not([hidden])) #meteo-pill {
   right: 468px;
 }
 
+/* La fiche refuge vit à gauche de la pile droite (US-33, P0-3). */
+body:has(#refuge-card:not([hidden])) #meteo-pill {
+  right: 644px;
+}
+
 #meteo-pill .mp-line {
   white-space: nowrap;
 }
@@ -126,7 +131,7 @@ body:has(#photo-card:not([hidden])) #meteo-pill {
 }
 
 #meteo-pill .mp-stale {
-  color: #b7c0cc;
+  color: var(--ink);
 }
 
 /* US-35: « Orage annoncé dans 30 min », the single horizon note. */
@@ -136,7 +141,7 @@ body:has(#photo-card:not([hidden])) #meteo-pill {
 }
 
 #meteo-pill .mp-beyond {
-  color: #b7c0cc;
+  color: var(--ink);
   font-style: italic;
 }
 

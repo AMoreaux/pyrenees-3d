@@ -40,7 +40,7 @@ body[data-mode="trail"] #viewport[data-cursor="not-allowed"] { cursor: not-allow
 .dp.is-active { background: #ff7a3d; }
 .dp.is-kept { opacity: 0.5; }
 .dp.is-behind { opacity: 0.5; }
-.dp.is-refused { border-color: #8592a3; border-style: dashed; cursor: default; }
+.dp.is-refused { border-color: var(--ink-dim); border-style: dashed; cursor: default; }
 .dp:focus-visible { outline: 2px solid #f3f5f7; outline-offset: 2px; }
 
 /* The preview card (250 × 170 on the mock-up, 500 × 340 in 1080p). */
@@ -67,20 +67,20 @@ body[data-mode="trail"] #viewport[data-cursor="not-allowed"] { cursor: not-allow
 
 .dc-card.is-refused { border-color: rgba(255, 255, 255, 0.18); }
 .dc-head { display: flex; align-items: center; justify-content: space-between; }
-.dc-k { color: #8592a3; font-size: 10px; letter-spacing: 0.06em; }
-.dc-x { border: 0; background: none; color: #b7c0cc; font-size: 16px; cursor: pointer; }
+.dc-k { color: var(--ink-dim); font-size: 10px; letter-spacing: 0.06em; }
+.dc-x { border: 0; background: none; color: var(--ink); font-size: 16px; cursor: pointer; }
 .dc-t { margin: 2px 0 0; font-weight: 600; font-size: 15px; }
-.dc-sub { margin: 2px 0 0; color: #b7c0cc; font-size: 11.5px; }
+.dc-sub { margin: 2px 0 0; color: var(--ink); font-size: 11.5px; }
 .dc-eta { margin: 6px 0 0; }
 .dc-dur { font-size: 22px; font-weight: 600; }
-.dc-arr { color: #b7c0cc; font-size: 12px; }
-.dc-legend { display: flex; gap: 12px; margin: 6px 0 0; color: #8592a3; font-size: 10.5px; }
+.dc-arr { color: var(--ink); font-size: 12px; }
+.dc-legend { display: flex; gap: 12px; margin: 6px 0 0; color: var(--ink-dim); font-size: 10.5px; }
 .dc-lg { display: inline-flex; align-items: center; gap: 4px; }
 .dc-solid, .dc-dash { display: inline-block; width: 18px; height: 0; border-top: 3px solid #ff7a3d; }
 .dc-dash { border-top-style: dashed; }
 .dc-warn { margin: 4px 0 0; color: #f0b44c; font-size: 11.5px; }
 .dc-refusal { margin: 8px 0 0; color: #f3f5f7; font-size: 12.5px; }
-.dc-note { margin: 4px 0 0; color: #8592a3; font-size: 10.5px; }
+.dc-note { margin: 4px 0 0; color: var(--ink-dim); font-size: 10.5px; }
 .dc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .dc-menu { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 
@@ -121,7 +121,7 @@ body[data-mode="trail"] #viewport[data-cursor="not-allowed"] { cursor: not-allow
   border: 0;
   border-radius: 10px;
   background: none;
-  color: #b7c0cc;
+  color: var(--ink);
   font: inherit;
   font-size: 11px;
   cursor: pointer;
@@ -139,21 +139,21 @@ body[data-mode="trail"] #viewport[data-cursor="not-allowed"] { cursor: not-allow
   align-items: center;
   gap: 8px;
   margin: 6px 0 0;
-  color: #b7c0cc;
+  color: var(--ink);
   font-size: 11.5px;
 }
 
 .dl-pin {
   width: 10px;
   height: 10px;
-  border: 1.5px solid #b7c0cc;
+  border: 1.5px solid var(--ink);
   border-radius: 50% 50% 50% 0;
   transform: rotate(-45deg);
 }
 
 .so-dest[data-active="true"] .dl-pin { border-color: #ff7a3d; background: #ff7a3d; }
 .dl-t { flex: 1; }
-.dl-r { color: #8592a3; }
+.dl-r { color: var(--ink-dim); }
 
 /* The effort slider (dock, replaces the Zone block). */
 .ef-head { display: flex; align-items: center; gap: 6px; }
@@ -165,7 +165,7 @@ body[data-mode="trail"] #viewport[data-cursor="not-allowed"] { cursor: not-allow
   font: 9px/12px Inter, system-ui, sans-serif;
 }
 
-.ef-rr { color: #8592a3; font-size: 10px; }
+.ef-rr { color: var(--ink-dim); font-size: 10px; }
 .ef-row { display: flex; align-items: center; gap: 4px; margin-top: 3px; }
 .ef-notches { display: flex; gap: 2px; }
 
@@ -188,7 +188,7 @@ body[data-mode="trail"] #viewport[data-cursor="not-allowed"] { cursor: not-allow
   padding: 0;
   border: 2px solid transparent;
   border-radius: 3px;
-  background: var(--zc, #8592a3);
+  background: var(--zc, var(--ink-dim));
   opacity: 0.45;
   cursor: pointer;
 }
@@ -211,7 +211,7 @@ body[data-mode="trail"] #viewport[data-cursor="not-allowed"] { cursor: not-allow
 }
 
 .ef-relance.is-off { opacity: 0.25; cursor: not-allowed; }
-.ef-l { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); color: #8592a3; font-size: 8px; white-space: nowrap; }
+.ef-l { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); color: var(--ink-dim); font-size: 8px; white-space: nowrap; }
 
 /* The rail of actions (132 × 256 on the mock-up), right of the dock. */
 #actions-rail {
@@ -230,7 +230,7 @@ body[data-mode="trail"] #viewport[data-cursor="not-allowed"] { cursor: not-allow
 }
 
 #actions-rail[hidden] { display: none; }
-.ar-head { display: flex; justify-content: space-between; margin-bottom: 4px; color: #8592a3; font-size: 9px; letter-spacing: 0.06em; }
+.ar-head { display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--ink-dim); font-size: 9px; letter-spacing: 0.06em; }
 .ar-item { display: flex; gap: 2px; margin-top: 4px; }
 
 .ar-btn {
@@ -250,16 +250,16 @@ body[data-mode="trail"] #viewport[data-cursor="not-allowed"] { cursor: not-allow
   cursor: pointer;
 }
 
-.ar-btn.is-off { border-color: rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.02); color: #8592a3; }
+.ar-btn.is-off { border-color: rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.02); color: var(--ink-dim); }
 .ar-item.is-busy .ar-btn { border-color: #ff7a3d; }
 .ar-fill { position: absolute; top: 0; bottom: 0; left: 0; background: rgba(255, 122, 61, 0.22); }
 .ar-l, .ar-s { position: relative; }
 .ar-l { font-size: 11px; }
-.ar-s { color: #b7c0cc; font-size: 9.5px; }
-.ar-btn.is-off .ar-s { color: #8592a3; }
+.ar-s { color: var(--ink); font-size: 9.5px; }
+.ar-btn.is-off .ar-s { color: var(--ink-dim); }
 .ar-item.is-busy .ar-s { color: #ff7a3d; }
 .ar-btn.is-amber .ar-s { color: #f0b44c; }
-.ar-caret { width: 18px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px; background: rgba(255, 255, 255, 0.06); color: #b7c0cc; cursor: pointer; }
+.ar-caret { width: 18px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px; background: rgba(255, 255, 255, 0.06); color: var(--ink); cursor: pointer; }
 .ar-list { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 2px 8px; }
 .ar-li { display: flex; flex-direction: column; align-items: flex-start; padding: 2px 6px; border: 0; border-radius: 5px; background: rgba(255, 255, 255, 0.05); color: #f3f5f7; font: inherit; font-size: 11px; cursor: pointer; }
 .ar-confirm { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; font-size: 11px; }
