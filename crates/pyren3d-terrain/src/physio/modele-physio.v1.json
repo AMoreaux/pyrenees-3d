@@ -169,7 +169,27 @@
     "service_debut_h": 7,
     "service_fin_h": 21
   },
+  "destination": {
+    "seuil_clic_px": 5.0,
+    "candidats": 8,
+    "rayon_hors_sentier_m": 1000.0,
+    "m_tech_hors_sentier": 1.25,
+    "etapes_max": 10,
+    "penalite_deja_parcouru": 2.0,
+    "recalcul_eta_s": 60.0,
+    "vue_choix_hauteur_m": 1500.0,
+    "vue_choix_inclinaison_deg": 40.0
+  },
+  "actions": {
+    "boire_min_ml": 100.0
+  },
   "notes": {
+    "destination_clic": "Hypothèse designer (US-37, D37-1) : un clic est un appui-relâcher du bouton gauche seul avec 5 px CSS de déplacement ou moins (`seuil_clic_px`) ; au-delà, c'est un glisser (caméra). Paramètre de jeu, pas une constante.",
+    "destination_hors_sentier": "Hypothèse designer (US-37, D37-8, choix PO 37.1 A) : approche hors sentier en ligne droite drapée vers les 8 points du graphe US-19 les plus proches (`candidats`) dans 1 000 m (`rayon_hors_sentier_m`) ; coût hors sentier m_tech = 1,25 (`m_tech_hors_sentier`, = T4 de la table US-25) tant que l'US-26 ne fixe pas la technicité hors sentier ; estimation et autoplay utilisent la même valeur. Les 50° et 50 m sont ceux de l'US-22, non recopiés.",
+    "destination_etapes": "Hypothèse designer (US-37, D37-15) : 10 étapes au plus par sortie (`etapes_max`) ; variante « Autre chemin » : arêtes déjà parcourues pénalisées × 2 (`penalite_deja_parcouru`).",
+    "destination_eta": "Hypothèse designer (US-37, D37-11) : l'heure d'arrivée simulée est recalculée toutes les 60 s simulées pendant le guidage (`recalcul_eta_s`) et après chaque action, alerte ou changement de zone.",
+    "destination_vue": "Hypothèse designer (US-37, D37-6) : vue « Choisir sur la carte » en orbite 1 500 m au-dessus du coureur (`vue_choix_hauteur_m`), inclinaison 40° (`vue_choix_inclinaison_deg`).",
+    "actions_boire": "Paramètre de jeu (US-37, D37-22), hypothèse designer, pas une recommandation d'hydratation : le bouton Boire du panneau d'actions boit la perte sudorale estimée depuis la dernière prise (règle de l'autoplay US-32), au moins 100 ml (`boire_min_ml`), au plus le contenu des flasques.",
     "refuges_rayon": "Hypothèse designer (US-36, D36-4) : la proposition apparaît à 30 m ou moins du point OSM du refuge (nœud, ou centre du bâtiment s'il est cartographié en surface) et disparaît au-delà de 40 m (hystérésis) ; marqueurs en Trail Réaliste à moins de 500 m, comme les points d'eau de l'US-29. Les 15 m des sources (US-29) ne changent pas.",
     "refuges_arrets": "Hypothèse designer (US-36, D36-5) : accès à l'eau 120 s plus 20 s par flasque à remplir (valeur `hydratation.remplissage_s_par_contenant` de l'US-32, non recopiée ici), ravitaillement 480 s de plus ; immobiles, comptés dans le temps total, pas dans le temps en mouvement.",
     "refuges_autoplay": "Hypothèse designer (US-36, D36-7) : l'autoplay et le fantôme s'arrêtent remplir à un refuge ouvert à 30 m ou moins de l'itinéraire seulement si l'eau restante est inférieure à 75 % de la capacité (`seuil_eau_autoplay`) ; ravitaillement seulement s'il est prévu dans le Sac ; aucun détour.",

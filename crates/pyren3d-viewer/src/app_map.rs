@@ -82,6 +82,9 @@ pub(super) struct MapState {
     zoom_focus: Option<Vec3d>,
     compass: Option<Compass>,
     needle_deg: Option<f32>,
+    /// US-37: the last press stopped a pan or orbit throw (that click only
+    /// stops the inertia).
+    pub press_inertia: bool,
 }
 
 impl MapState {
@@ -207,6 +210,16 @@ impl App {
         ray_plane(pose.eye, r, plane)
     }
 
+    /// The gestures in force: the Map's in the US-37 choice view of the
+    /// Trail · Réaliste.
+    pub(super) fn gesture_mode(&self) -> CameraMode {
+        if self.mode == CameraMode::Trail && self.dest_choosing() {
+            CameraMode::Map
+        } else {
+            self.mode
+        }
+    }
+
     /// Stops inertia, the wheel glide, the compass and an interruptible
     /// flight: the user took the camera back.
     pub(super) fn stop_motion(&mut self) {
@@ -248,10 +261,11 @@ impl App {
 
     /// Pointer down on the canvas: choose the gesture.
     pub(super) fn drag_begin(&mut self, button: i16, shift: bool, x: f64, y: f64) {
+        self.map.press_inertia = self.map.pan_throw.is_some() || self.map.orbit_throw.is_some();
         self.stop_motion();
         self.map.tracker.clear();
         let rotate = button == 2 || (button == 0 && shift);
-        self.map.gesture = match self.mode {
+        self.map.gesture = match self.gesture_mode() {
             CameraMode::Map if rotate => {
                 let under = self.terrain_under(x, y).map(|p| self.in_extent(p));
                 let pose = pose_of(&self.camera);
@@ -397,7 +411,7 @@ impl App {
     pub(super) fn wheel_event(&mut self, event: &WheelEvent) {
         let page = f64::from(self.canvas.client_height().max(1));
         self.cancel_flight();
-        match self.mode {
+        match self.gesture_mode() {
             CameraMode::Map => {
                 self.map.compass = None;
                 self.map.pan_throw = None;
@@ -433,6 +447,16 @@ impl App {
 
     /// Double-click: fly to the terrain point (Map and Flight).
     pub(super) fn double_click(&mut self, x: f64, y: f64) {
+        // US-37: the choice view keeps the Trail's rule (no flight).
+        if self.mode == CameraMode::Trail && self.dest_choosing() {
+            crate::trail_mode::show_pill(
+                pyren3d_terrain::trail_mode::keys::UNAVAILABLE_MESSAGE,
+                3.0,
+                false,
+                super::now_ms() / 1_000.0,
+            );
+            return;
+        }
         if self.is_placing() || matches!(self.mode, CameraMode::Ground | CameraMode::Trail) {
             return;
         }

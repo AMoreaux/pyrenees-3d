@@ -192,6 +192,11 @@ impl App {
     /// US-29 « Remplir »: only within 15 m of a water point (any
     /// potability: « potabilité non garantie » is said, not refused). Not
     /// in pause.
+    /// US-37: « Remplir » of the action panel (the Sac's function).
+    pub(super) fn sac_refill_now(&mut self) {
+        self.sac_refill();
+    }
+
     fn sac_refill(&mut self) {
         let (_, in_reach) = self.water_near();
         let Some(rt) = self.trail_realiste_mut() else {

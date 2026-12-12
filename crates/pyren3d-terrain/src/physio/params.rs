@@ -325,6 +325,30 @@ pub struct Refuges {
     pub service_fin_h: u32,
 }
 
+/// US-37 « Destination au clic »: click threshold, off-trail approach,
+/// waypoints, ETA refresh and the choice view. Every value is a named
+/// designer hypothesis (`notes.destination_*`), recalibrable; the 50° and
+/// 50 m of the US-22, the 30 m raccrochage, 15 m and 20 s per flask and the
+/// 24 h are read where they are defined, never repeated here.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Destination {
+    pub seuil_clic_px: f64,
+    pub candidats: usize,
+    pub rayon_hors_sentier_m: f64,
+    pub m_tech_hors_sentier: f64,
+    pub etapes_max: usize,
+    pub penalite_deja_parcouru: f64,
+    pub recalcul_eta_s: f64,
+    pub vue_choix_hauteur_m: f64,
+    pub vue_choix_inclinaison_deg: f64,
+}
+
+/// US-37 « Panneau d'actions »: game parameters (`notes.actions_*`).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Actions {
+    pub boire_min_ml: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Params {
     pub name: String,
@@ -357,6 +381,10 @@ pub struct Params {
     pub materiel: Materiel,
     /// US-36: resupply at the refuges (designer hypotheses).
     pub refuges: Refuges,
+    /// US-37: destination by click (designer hypotheses).
+    pub destination: Destination,
+    /// US-37: the action panel (game parameters).
+    pub actions: Actions,
     /// Status and source of each group (published or hypothesis).
     pub notes: BTreeMap<String, String>,
 }

@@ -44,6 +44,9 @@ mod app_account;
 // « Découvrir » (US-27): routes on the trail graph, the left panel.
 #[path = "app_discover.rs"]
 mod app_discover;
+// « Destination au clic et panneau d'actions » (US-37).
+#[path = "app_destination.rs"]
+mod app_destination;
 #[path = "app_lighting.rs"]
 mod app_lighting;
 #[path = "app_map.rs"]
@@ -195,6 +198,10 @@ struct App {
     gear: app_materiel::GearAppState,
     /// « Ravitaillement aux refuges » (US-36).
     ravit: app_ravitaillement::RavitState,
+    /// « Destination au clic et panneau d'actions » (US-37).
+    dest: app_destination::DestState,
+    /// US-37: the largest pointer travel since the press, CSS px.
+    press_max_px: f32,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -358,6 +365,8 @@ async fn boot() -> Result<(), String> {
         gear: app_materiel::GearAppState::default(),
         ravit: app_ravitaillement::RavitState::default(),
         water: WaterState::default(),
+        dest: app_destination::DestState::default(),
+        press_max_px: 0.0,
     };
     start_loop(app);
     app_map::show_help_first_visit();
@@ -766,6 +775,7 @@ fn listen(state: &Rc<RefCell<App>>) {
         // pointer (a lock taken earlier still works until Escape).
         app.dragging = true;
         app.pointer_moved = false;
+        app.press_max_px = 0.0;
         app.press_x = event.client_x() as f32;
         app.press_y = event.client_y() as f32;
         app.last_x = app.press_x;
@@ -788,6 +798,10 @@ fn listen(state: &Rc<RefCell<App>>) {
             return;
         }
         if !app.dragging {
+            // US-37: the cursor of the Trail · Réaliste.
+            if app.mode == CameraMode::Trail {
+                app.dest_cursor(event.client_x() as f32, event.client_y() as f32, false);
+            }
             return;
         }
         let x = event.client_x() as f32;
@@ -796,8 +810,13 @@ fn listen(state: &Rc<RefCell<App>>) {
         let dy = y - app.last_y;
         app.last_x = x;
         app.last_y = y;
-        if (x - app.press_x).hypot(y - app.press_y) > 5.0 {
+        let travel = (x - app.press_x).hypot(y - app.press_y);
+        app.press_max_px = app.press_max_px.max(travel);
+        if travel > 5.0 {
             app.pointer_moved = true;
+            if app.mode == CameraMode::Trail {
+                app.dest_cursor(x, y, true);
+            }
         }
         let time_s = event.time_stamp() / 1000.0;
         app.drag_move(
@@ -822,6 +841,8 @@ fn listen(state: &Rc<RefCell<App>>) {
     let up = Closure::wrap(Box::new(move |event: PointerEvent| {
         let mut app = pointer.borrow_mut();
         let moved = app.pointer_moved;
+        let press_max = app.press_max_px;
+        let stopped_inertia = std::mem::take(&mut app.map.press_inertia);
         let walking = app.mode == CameraMode::Ground;
         let pressed_on_canvas = app.dragging;
         if pressed_on_canvas {
@@ -854,7 +875,37 @@ fn listen(state: &Rc<RefCell<App>>) {
             return;
         }
         // Trail (US-22): a click on the active track jumps the replay there,
-        // elsewhere it recentres the camera.
+        // elsewhere it recentres the camera. US-37: in the Réaliste (and its
+        // choice view) a click poses a provisional pin; a drag never does.
+        if app.mode == CameraMode::Trail && app.trail_realiste_active() {
+            if !overlay::pointer_on_mode_ui(&event)
+                && !app_map::pointer_on_nav_ui(&event)
+                && !overlay::pointer_on_label(&event)
+                && !overlay::pointer_on_card(&event)
+                && !overlay::pointer_on_search(&event)
+                && !tracks::pointer_on_track_ui(&event)
+                && !photos::pointer_on_photo_ui(&event)
+                && !trails::pointer_on_trail_ui(&event)
+                && !refuges::pointer_on_refuge_ui(&event)
+                && !crate::trail_mode::pointer_on_trail_ui(&event)
+                && !crate::sortie::pointer_on_ui(&event)
+                && !app_destination::pointer_on_ui(&event)
+            {
+                let release = pyren3d_terrain::destination::click::Release {
+                    button: event.button(),
+                    moved_px: f64::from(press_max),
+                    ctrl: event.ctrl_key(),
+                    alt: event.alt_key(),
+                    meta: event.meta_key(),
+                    other_buttons: event.buttons() != 0,
+                    stopped_inertia,
+                    hud_hidden: app.trail_realiste_hidden(),
+                };
+                app.dest_click(event.client_x() as f32, event.client_y() as f32, release);
+            }
+            app.dest_cursor(event.client_x() as f32, event.client_y() as f32, false);
+            return;
+        }
         if app.mode == CameraMode::Trail {
             if !moved
                 && !overlay::pointer_on_mode_ui(&event)
@@ -974,7 +1025,7 @@ impl App {
         self.trail_actions();
         self.sortie_actions();
         self.sac_actions();
-        if let Some(id) = overlay::take_fly() {
+        if let Some(id) = overlay::take_fly().filter(|_| !self.trail_realiste_active()) {
             if !self.sortie_guard(app_sortie::Deferred::Fly(id)) {
                 self.start_summit_flight(id);
             }
@@ -990,6 +1041,10 @@ impl App {
                 CameraMode::Map => self.map_frame(dt),
                 CameraMode::Flight => self.fly(dt),
                 CameraMode::Ground => self.walk(dt),
+                // US-37: « Choisir sur la carte » uses the US-16 gestures.
+                CameraMode::Trail if self.dest_choosing() && self.flight.is_none() => {
+                    self.map_frame(dt)
+                }
                 CameraMode::Trail => {}
             }
         }
@@ -1042,6 +1097,7 @@ impl App {
         self.weather_frame();
         self.gear_frame();
         self.sac_frame();
+        self.dest_frame(view_proj);
         self.sortie_paint();
         self.vegetation_frame(&selected, view_proj, frame_ms, dt);
         let meshes: Vec<(TileId, &GpuMesh)> = selected

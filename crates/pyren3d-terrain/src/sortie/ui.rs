@@ -69,6 +69,10 @@ pub struct BarView<'a> {
     pub route_name: Option<&'a str>,
 }
 
+/// US-37: where the viewer puts the destination line (it replaces the key
+/// reminder of line 2; the keys go to the tooltips and the help).
+pub const DEST_SLOT: &str = "<!--dest-->";
+
 /// The bar's badge: « AUTOPLAY ×20 », « MANUEL », « EN PAUSE », « PRÊTE ».
 pub fn badge(v: &BarView<'_>) -> String {
     match v.phase {
@@ -92,7 +96,12 @@ pub fn bar_markup(v: &BarView<'_>) -> String {
         .enumerate()
         .map(|(i, m)| {
             format!(
-                r#"<button type="button" class="so-notch{on}" data-so="mult" data-i="{i}" aria-pressed="{p}" title="Multiplicateur {t}">{t}</button>"#,
+                r#"<button type="button" class="so-notch{on}" data-so="mult" data-i="{i}" aria-pressed="{p}" title="{title}">{t}</button>"#,
+                title = if v.auto {
+                    format!("Multiplicateur {}", multiplier_text(*m))
+                } else {
+                    "Autoplay seulement (6.5)".to_string()
+                },
                 on = if v.auto && i == v.mult_index { " is-on" } else { "" },
                 p = v.auto && i == v.mult_index,
                 t = multiplier_text(*m),
@@ -121,14 +130,6 @@ pub fn bar_markup(v: &BarView<'_>) -> String {
         ),
         None => String::new(),
     };
-    let zones: String = (1..=5u8)
-        .map(|z| {
-            format!(
-                r#"<option value="{z}"{}>Z{z}</option>"#,
-                if z == v.zone { " selected" } else { "" }
-            )
-        })
-        .collect();
     let route = v
         .route_name
         .map(|n| {
@@ -138,13 +139,29 @@ pub fn bar_markup(v: &BarView<'_>) -> String {
             )
         })
         .unwrap_or_default();
-    let keys = if v.auto {
-        "Y : reprendre la main · J / K : multiplicateur · Espace : pause · X : terminer"
+    // US-37: J / K drawn next to « Temps » in the autoplay only.
+    let jk = if v.auto {
+        r#"<span class="ef-keys" id="so-jk" aria-hidden="true"><kbd>J</kbd><kbd>K</kbd></span>"#
     } else {
-        "Y : autoplay · J / K : zone · Espace : pause · X : terminer"
+        ""
     };
+    let jk_title = if v.auto {
+        "J / K : multiplicateur · Y : reprendre la main"
+    } else {
+        "Autoplay seulement (6.5) · Y : autoplay"
+    };
+    let time_k = if v.auto {
+        "TEMPS"
+    } else {
+        "TEMPS · autoplay seulement"
+    };
+    let toggle = crate::destination::ui::toggle_markup(
+        v.auto && v.phase != "prete",
+        &multiplier_text(v.multipliers.get(v.mult_index).copied().unwrap_or(1.0)),
+    );
     format!(
-        r#"<div class="so-bar" role="group" aria-label="Sortie" data-phase="{phase}" data-auto="{auto}"><div class="so-row"><span class="so-badge" id="so-badge">{badge}</span><span class="so-timer"><span class="so-k">Total</span><span class="so-v" id="so-total">{total}</span></span><span class="so-timer"><span class="so-k">En mouvement</span><span class="so-v" id="so-moving">{moving}</span></span><span class="so-notches" role="group" aria-label="Multiplicateur">{notches}</span><button type="button" class="so-btn" data-so="pause" id="so-pause">{pause}</button><button type="button" class="so-btn so-end" data-so="end">Terminer</button></div><div class="so-row so-row2">{route}{progress}<span class="so-scene" id="so-scene">{scene}</span><label class="so-zone">Zone cible <select data-so="zone" aria-label="Zone cible">{zones}</select></label><label class="so-gestion">Gestion en autoplay <select data-so="gestion" aria-label="Gestion en autoplay"><option value="auto"{ga}>Automatique, pause sur alerte</option><option value="demander"{gd}>Me demander</option></select></label></div><p class="so-keys">{keys}</p></div>"#,
+        r#"<div class="so-bar" role="group" aria-label="Sortie" data-phase="{phase}" data-auto="{auto}"><div class="so-row">{toggle}<span class="so-badge so-sr" id="so-badge">{badge}</span><span class="so-timer"><span class="so-k">Total</span><span class="so-v" id="so-total">{total}</span></span><span class="so-timer"><span class="so-k">En mouvement</span><span class="so-v" id="so-moving">{moving}</span></span><button type="button" class="so-btn" data-so="pause" id="so-pause" title="Pause · Espace">{pause}</button><span class="so-time" id="so-time"><span class="so-k">{time_k}</span>{jk}<span class="so-notches{dim}" role="group" aria-label="Multiplicateur" title="{jk_title}">{notches}</span></span><button type="button" class="so-btn so-end" data-so="end" title="Terminer · X">Terminer</button></div><div class="so-row so-row2">{route}{progress}<span class="so-scene" id="so-scene">{scene}</span><label class="so-gestion">Gestion en autoplay <select data-so="gestion" aria-label="Gestion en autoplay"><option value="auto"{ga}>Automatique, pause sur alerte</option><option value="demander"{gd}>Me demander</option></select></label></div>{DEST_SLOT}</div>"#,
+        dim = if v.auto { "" } else { " is-dim" },
         phase = v.phase,
         auto = v.auto,
         badge = badge(v),
@@ -541,6 +558,12 @@ pub fn bilan_markup(
             })
             .collect()
     };
+    // US-37: per destination, estimated at « Aller ici » vs realised.
+    let destination = b
+        .destination
+        .as_ref()
+        .map(destination_section)
+        .unwrap_or_default();
     let credit = if b.weather.is_some() {
         format!(r#"<p class="so-credit">{OPEN_METEO_CREDIT}</p>"#)
     } else {
@@ -551,7 +574,7 @@ pub fn bilan_markup(
         Export::Gone => format!(r#"<button type="button" class="so-btn" data-so="export" disabled aria-disabled="true" title="{EXPORT_GONE}">Exporter le fantôme (GPX)</button>"#),
     };
     format!(
-        r#"<div class="so-bilan" role="dialog" aria-modal="true" aria-labelledby="so-bt">{head}<div class="so-body"><div class="so-figs">{figures}</div>{chart}<div class="so-cols"><section class="so-sec"><h3>Temps par zone de FC</h3>{zones}</section>{nutrition}{water}{thermal}{materiel}{meteo}{souffle}</div><section class="so-sec so-events"><h3>Événements clés</h3><ol>{events}</ol></section><section class="so-sec">{estimate}<div class="rb-compare">{compare}</div></section>{credit}</div><footer class="so-foot">{export_btn}<button type="button" class="so-btn" data-so="delete-bilan">Supprimer ce bilan</button><button type="button" class="so-btn so-primary" data-so="close-bilan">Fermer</button></footer></div>"#,
+        r#"<div class="so-bilan" role="dialog" aria-modal="true" aria-labelledby="so-bt">{head}<div class="so-body"><div class="so-figs">{figures}</div>{chart}<div class="so-cols"><section class="so-sec"><h3>Temps par zone de FC</h3>{zones}</section>{nutrition}{water}{thermal}{materiel}{meteo}{souffle}</div><section class="so-sec so-events"><h3>Événements clés</h3><ol>{events}</ol></section><section class="so-sec">{estimate}{destination}<div class="rb-compare">{compare}</div></section>{credit}</div><footer class="so-foot">{export_btn}<button type="button" class="so-btn" data-so="delete-bilan">Supprimer ce bilan</button><button type="button" class="so-btn so-primary" data-so="close-bilan">Fermer</button></footer></div>"#,
         chart = chart(b, axis),
         materiel = b
             .materiel
@@ -563,6 +586,51 @@ pub fn bilan_markup(
             .as_ref()
             .map(super::meteo::bilan_markup)
             .unwrap_or_default(),
+    )
+}
+
+/// US-37: « Destinations »: each destination's estimate at « Aller ici »
+/// against the total time realised, the gap; waypoints reached,
+/// cancellations, gestures of the action panel (« manuel »).
+fn destination_section(d: &crate::destination::guide::DestBilan) -> String {
+    use crate::destination::guide::gap_text;
+    let rows: String = d
+        .rows
+        .iter()
+        .map(|r| {
+            format!(
+                r#"<li data-status="{st}">{n} · estimé {e}{sim} · {real}</li>"#,
+                st = esc(&r.status),
+                n = esc(&r.name),
+                e = hms(r.estimated_s.round() as u32),
+                sim = if r.simulated { "" } else { " (≈)" },
+                real = match (r.realised_s, r.gap_pct()) {
+                    (Some(t), Some(g)) => format!(
+                        "réalisé {} · écart {}",
+                        hms(t.round() as u32),
+                        esc(&gap_text(g))
+                    ),
+                    _ => esc(&r.status),
+                }
+            )
+        })
+        .collect();
+    let list = |items: &[(u32, String)]| -> String {
+        if items.is_empty() {
+            "—".to_string()
+        } else {
+            items
+                .iter()
+                .map(|(t, s)| format!("{} {}", hms(*t), esc(s)))
+                .collect::<Vec<_>>()
+                .join(" · ")
+        }
+    };
+    format!(
+        r#"<div class="so-est so-dest-b"><p class="so-k">Destinations</p><ul class="so-causes">{rows}</ul><dl><dt>Étapes atteintes</dt><dd>{}</dd><dt>Annulations et remplacements</dt><dd>{}</dd><dt>Actions manuelles</dt><dd>{}</dd></dl></div>"#,
+        list(&d.steps),
+        list(&d.cancels),
+        list(&d.manual)
     )
 }
 
@@ -648,6 +716,7 @@ mod tests {
             materiel: None,
             meteo: None,
             refuges: None,
+            destination: None,
         }
     }
 

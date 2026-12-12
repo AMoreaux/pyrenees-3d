@@ -81,12 +81,21 @@ pub struct RouteProfile {
     pub partial: Option<Partial>,
     /// A loop: ends at the return to the start, after the full loop.
     pub is_loop: bool,
+    /// US-37: the technicity of the metres off trail (`difficulty` `None`)
+    /// of a destination's straight approach (`destination.m_tech_hors_sentier`,
+    /// 1,25); `None` keeps the US-25 `off_trail` value (tracks, US-27).
+    pub off_trail_m_tech: Option<f64>,
 }
 
-/// Technicity spans of a US-27 route: `(end distance, grade, ground per
-/// piece, piece length)`.
+/// `(start, end, grade, ground per piece, piece length)`.
+type Span = (f64, f64, Option<Difficulty>, Vec<Surface>, f64);
+
+/// Technicity spans of a US-27 route: `(start, end distance, grade, ground
+/// per piece, piece length)`; US-37: a grade `None` is a straight approach
+/// off trail.
+#[derive(Clone, Debug, Default)]
 pub struct GraphTech {
-    spans: Vec<(f64, f64, Difficulty, Vec<Surface>, f64)>,
+    spans: Vec<Span>,
 }
 
 impl GraphTech {
@@ -100,10 +109,29 @@ impl GraphTech {
             if !leg.forward {
                 s.reverse();
             }
-            spans.push((d, d + e.length_m, e.difficulty, s, e.step_m.max(1e-6)));
+            spans.push((d, d + e.length_m, Some(e.difficulty), s, e.step_m.max(1e-6)));
             d += e.length_m;
         }
         Self { spans }
+    }
+
+    /// US-37: appends `length_m` of edge pieces `pieces` (in the direction
+    /// of travel) or, with `difficulty` `None`, of a straight approach.
+    pub fn push(
+        &mut self,
+        length_m: f64,
+        difficulty: Option<Difficulty>,
+        pieces: Vec<Surface>,
+        step_m: f64,
+    ) {
+        let d = self.spans.last().map_or(0.0, |s| s.1);
+        self.spans
+            .push((d, d + length_m, difficulty, pieces, step_m.max(1e-6)));
+    }
+
+    /// Total length of the spans, m.
+    pub fn length_m(&self) -> f64 {
+        self.spans.last().map_or(0.0, |s| s.1)
     }
 
     /// Grade and ground at distance `d` along the legs.
@@ -113,7 +141,7 @@ impl GraphTech {
             Some((from, _, diff, surf, step)) => {
                 let k = (((d - from) / step).floor().max(0.0) as usize)
                     .min(surf.len().saturating_sub(1));
-                (Some(*diff), surf.get(k).copied().unwrap_or_default())
+                (*diff, surf.get(k).copied().unwrap_or_default())
             }
             None => (None, Surface::Normal),
         }
@@ -288,6 +316,7 @@ impl RouteProfile {
             links,
             partial,
             is_loop: input.is_loop,
+            off_trail_m_tech: None,
         }
     }
 

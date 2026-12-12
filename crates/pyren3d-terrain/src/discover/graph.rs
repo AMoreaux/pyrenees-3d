@@ -417,6 +417,59 @@ impl Graph {
         })
     }
 
+    /// US-37: the nearest profile point of each edge within `radius` of
+    /// `p`, nearest first (ties by edge id): the candidates of an off-trail
+    /// approach.
+    pub fn nearest_per_edge(&self, p: [f64; 2], radius: f64) -> Vec<Anchor> {
+        let mut best: HashMap<usize, (f64, f64)> = HashMap::new();
+        for cx in cell(p[0] - radius)..=cell(p[0] + radius) {
+            for cy in cell(p[1] - radius)..=cell(p[1] + radius) {
+                let Some(list) = self.cells.get(&(cx, cy)) else {
+                    continue;
+                };
+                for &(e, s) in list {
+                    let line = &self.edges[e as usize].line;
+                    let (a, b) = (line[s as usize], line[s as usize + 1]);
+                    let (t, d) = nearest_on(p, a, b);
+                    if d > radius {
+                        continue;
+                    }
+                    let slot = best.entry(e as usize).or_insert((f64::INFINITY, 0.0));
+                    if d < slot.0 {
+                        let before: f64 = polyline_length(&line[..=s as usize]);
+                        *slot = (d, before + t * dist(a, b));
+                    }
+                }
+            }
+        }
+        let mut out: Vec<Anchor> = best
+            .into_iter()
+            .map(|(e, (_, s))| {
+                let edge = &self.edges[e];
+                let k = ((s / edge.step_m).round() as usize).min(edge.pieces());
+                let q = self.point_at(e, k);
+                Anchor {
+                    edge: e,
+                    k,
+                    distance_m: dist(p, q),
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| {
+            a.distance_m
+                .total_cmp(&b.distance_m)
+                .then(a.edge.cmp(&b.edge))
+        });
+        out
+    }
+
+    /// US-37: the profile point `k` of edge `e` (local metres).
+    pub fn point_at(&self, e: usize, k: usize) -> [f64; 2] {
+        let edge = &self.edges[e];
+        let s = (k as f64 * edge.step_m).min(edge.length_m);
+        points_at(&edge.line, &[s])[0]
+    }
+
     /// Nearest profile point to any of `rings` (a lake shore, densified
     /// every 20 m), within `radius`.
     pub fn nearest_to_outline(&self, rings: &[Vec<[f64; 2]>], radius: f64) -> Option<Anchor> {

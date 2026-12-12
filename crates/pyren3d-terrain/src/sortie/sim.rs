@@ -547,6 +547,9 @@ pub struct StepOut {
     pub storm: Option<u32>,
     /// US-35: the run went past the last hour of its series this step.
     pub beyond: Option<i64>,
+    /// US-37: the locked Relance notch ended this step (Souffle emptied):
+    /// « Souffle vide · retour en Z3 ».
+    pub relance_ended: bool,
 }
 
 /// Fixed inputs of a run.
@@ -607,6 +610,9 @@ struct Watch {
     crampons_use_d: f64,
     piolet_use_d: f64,
     batons_done: bool,
+    /// US-37: a drink by hand restarts the 15 min of the policy: the
+    /// policy drinks when `(clock − offset)` is a multiple of 15 min.
+    drink_offset_s: u32,
 }
 
 /// The run.
@@ -660,6 +666,10 @@ pub struct Sortie {
     /// US-36: the refuges of the area, the Sac's « au refuge » articles,
     /// the proximity and the passages played.
     pub refuges: RefugeRun,
+    /// US-37: the Relance notch of the effort slider, locked until the
+    /// Souffle is empty (by hand and, as the player's explicit choice, in
+    /// the autoplay; the policies never set it).
+    pub relance: bool,
     watch: Watch,
     params: &'static Params,
 }
@@ -702,6 +712,7 @@ impl Sortie {
             meteo: RunMeteo::default(),
             weather_frozen: false,
             refuges: RefugeRun::default(),
+            relance: false,
             watch: Watch::default(),
             params,
         }
@@ -1099,7 +1110,7 @@ impl Sortie {
                     q.slope,
                     q.difficulty,
                     q.surface,
-                    false,
+                    self.relance,
                     q.ground,
                 )
             }
@@ -1108,7 +1119,7 @@ impl Sortie {
                 m.slope,
                 m.difficulty,
                 m.surface,
-                m.boost,
+                m.boost || self.relance,
                 self.manual_ground.unwrap_or_default(),
             ),
         };
@@ -1149,6 +1160,12 @@ impl Sortie {
                 m_tech_with_grip(p, mp, difficulty, surface, grip)
             }
         };
+        // US-37: a destination's approach off trail costs its own m_tech.
+        if let (Motion::Route, None) = (motion, difficulty) {
+            if let Some(v) = self.route.as_ref().and_then(|r| r.off_trail_m_tech) {
+                tech += v - p.technicity.off_trail;
+            }
+        }
         // US-34: the matrix at the runner (none without the gear model).
         let values: Option<WxAt> = match series {
             Some((sample, _)) => {
@@ -1242,6 +1259,10 @@ impl Sortie {
             dt,
         });
         self.clock_s += 1;
+        if self.relance && self.rt.state.souffle_empty {
+            self.relance = false;
+            out.relance_ended = true;
+        }
         let k = if self.auto {
             1 + self.mult_index.min(5)
         } else {
@@ -1703,7 +1724,8 @@ impl Sortie {
         }
         // Drink every 15 min.
         let every = s.boire_toutes_s.max(1.0) as u32;
-        if self.clock_s.is_multiple_of(every) {
+        let since = self.clock_s.wrapping_sub(self.watch.drink_offset_s);
+        if since.is_multiple_of(every) {
             let loss = self
                 .rt
                 .hydration
@@ -1741,6 +1763,154 @@ impl Sortie {
                     out.actions.push(e.kind.clone());
                 }
             }
+        }
+    }
+
+    /// US-37: follows a new route from its start (a destination, a
+    /// waypoint list, a recomputed route after the hand was taken back):
+    /// the cursor, the water points and refuges of the route, the steep
+    /// watch and the arrival start again; the run's clock, samples and
+    /// physiology go on (no teleport: the route starts at the runner).
+    pub fn follow_route(&mut self, route: Option<RouteProfile>) {
+        self.route = route;
+        self.cursor_d = 0.0;
+        self.watch.water_done = 0;
+        self.watch.steep = false;
+        self.arrived = false;
+        self.refuges.done = 0;
+    }
+
+    /// US-37 « Boire » of the action panel: the sweat loss since the last
+    /// drink (the autoplay's rule), at least `min_l`, by whole gorgées, at
+    /// most the water carried; restarts the policy's 15 min. Returns the
+    /// litres drunk.
+    pub fn drink_by_hand(&mut self, min_l: f64) -> Result<f64, &'static str> {
+        if self.phase != Phase::Running {
+            return Err(crate::physio::hydratation::ERR_PAUSED);
+        }
+        let h = self
+            .rt
+            .hydration
+            .as_ref()
+            .ok_or(crate::physio::hydratation::ERR_NO_CONTAINER)?;
+        let target = (h.lost_l - self.watch.drink_mark_l).max(min_l);
+        let mut drunk = 0.0;
+        let mut err = None;
+        while drunk + 1e-9 < target {
+            match self.rt.drink() {
+                Ok(l) if l > 0.0 => drunk += l,
+                Ok(_) => break,
+                Err(e) => {
+                    err = Some(e);
+                    break;
+                }
+            }
+        }
+        if drunk <= 0.0 {
+            return Err(err.unwrap_or(crate::physio::hydratation::ERR_NO_CONTAINER));
+        }
+        self.watch.drink_mark_l = (self.watch.drink_mark_l + drunk).max(0.0);
+        let every = sp(self.params).boire_toutes_s.max(1.0) as u32;
+        self.watch.drink_offset_s = self.clock_s % every;
+        self.push(EventKind::Drink {
+            l: drunk,
+            auto: false,
+        });
+        Ok(drunk)
+    }
+
+    /// US-37: the sweat loss since the last drink, L (the rail's hint).
+    pub fn loss_since_drink_l(&self) -> f64 {
+        self.rt
+            .hydration
+            .as_ref()
+            .map_or(0.0, |h| (h.lost_l - self.watch.drink_mark_l).max(0.0))
+    }
+
+    /// US-37 « Manger » of the action panel: one portion of `item`.
+    pub fn eat_by_hand(&mut self, item: usize) -> Result<f64, &'static str> {
+        if self.phase != Phase::Running {
+            return Err(crate::physio::hydratation::ERR_PAUSED);
+        }
+        let (before, n) = (self.rt.fuel.eaten_g, self.rt.fuel.portions);
+        self.eat(item, false);
+        if self.rt.fuel.portions > n {
+            Ok(self.rt.fuel.eaten_g - before)
+        } else {
+            Err("Plus de portion de cet article.")
+        }
+    }
+
+    /// US-37 « Vêtement » of the action panel: layer `index` on or off
+    /// (30 s standing), restarting the policy's 5 min.
+    pub fn layer_by_hand(&mut self, index: usize) -> Result<f64, &'static str> {
+        if self.phase != Phase::Running {
+            return Err(crate::physio::hydratation::ERR_PAUSED);
+        }
+        let n = self.events.len();
+        self.layer(index, false);
+        if self.events.len() == n {
+            // Not changed: the reason.
+            return Err(self
+                .rt
+                .clone()
+                .toggle_layer(index)
+                .err()
+                .unwrap_or(crate::physio::thermique::ERR_BUSY));
+        }
+        Ok(self.rt.thermal.as_ref().map_or(0.0, |t| t.change_left_s))
+    }
+
+    /// US-37 « Annuler » of the stop in progress (a rail button, by hand or
+    /// over an automatic one): a layer change keeps the layer as it was, a
+    /// gesture leaves the gear as it was, a refill stops standing (the water
+    /// poured is kept), a stop at a refuge ends like an interruption (US-36).
+    /// The time already stood stays counted. Returns what was cancelled.
+    pub fn cancel_stop(&mut self) -> Option<&'static str> {
+        if self.rt.refuge.is_some() {
+            self.refuge_interrupt();
+            return Some("refuge");
+        }
+        if let Some(g) = self.rt.gear.as_mut().filter(|g| g.busy()) {
+            g.current = None;
+            g.queue.clear();
+            return Some("geste");
+        }
+        if let Some(t) = self.rt.thermal.as_mut().filter(|t| t.changing()) {
+            if let Some(i) = t.events.last().map(|e| e.index) {
+                if let Some(l) = t.layers.get_mut(i) {
+                    l.worn = !l.worn;
+                }
+            }
+            t.change_left_s = 0.0;
+            return Some("couche");
+        }
+        if let Some(h) = self.rt.hydration.as_mut().filter(|h| h.refilling()) {
+            h.refill_left_s = 0.0;
+            return Some("remplissage");
+        }
+        None
+    }
+
+    /// US-37: the layer the autoplay's rule suggests now (couche la plus
+    /// isolante si froid, imperméable sous la pluie, retirer la couche
+    /// extérieure si chaud), without its 5 min hold: `(index, worn after)`.
+    pub fn suggested_layer(&self) -> Option<(usize, bool)> {
+        let t = self.rt.thermal.as_ref()?;
+        let raining = self.meteo.conditions.is_some_and(|c| c.precipitating)
+            || t.weather.is_some_and(|w| w.precip_mm_h > 0.0);
+        match t.state() {
+            ThermalState::Froid => {
+                let i = if raining {
+                    t.waterproof_packed().or_else(|| t.most_insulating_packed())
+                } else {
+                    t.most_insulating_packed()
+                }?;
+                Some((i, true))
+            }
+            ThermalState::Chaud => t.outer_worn().map(|i| (i, false)),
+            ThermalState::Confort if raining => t.waterproof_packed().map(|i| (i, true)),
+            ThermalState::Confort => None,
         }
     }
 

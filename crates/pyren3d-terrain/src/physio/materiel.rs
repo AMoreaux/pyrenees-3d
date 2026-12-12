@@ -595,6 +595,13 @@ pub fn need_of(row: Option<MaterielRow>, theta_deg: f64) -> Need {
     }
 }
 
+/// US-37: what a point asks of a runner without gear, without weather
+/// (the router's exclusion: glacier, snow and névés at their θ).
+pub fn need_at(p: &MParams, g: Ground) -> Need {
+    let (c, _) = classify(p, g, None);
+    need_of(c.row(p), g.theta_deg)
+}
+
 /// What the runner has on: crampons on the feet, piolet or bâtons in hand.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Equip {
