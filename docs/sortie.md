@@ -242,3 +242,21 @@ gesture), a freeze under the feet without crampons (« Le sol gèle ·
 chausser les crampons ? »). Events: `geste`, `blocage`, `gel`. Bilan
 grandeur « Matériel (US-34) » (`StoredBilan::materiel`, absent in bilans
 stored before). Details in [`materiel.md`](materiel.md).
+
+## US-36: refuges in the step
+
+The route profile (D32-16) adds the refuges within 30 m of the route, one
+entry per passage, with their type; their state (open, closed, unverified)
+is evaluated in the 1 s step at the simulated date and time
+(`refuges-saisons.v1.json`, 7 h – 21 h). Policies: « Remplir au refuge »
+(open, water < 75 % of the capacity, 2 min + 20 s per container, no detour),
+« Se ravitailler » (articles « au refuge » planned for this refuge or the
+first open one, + 8 min, once per passage), alerts « Refuge : ouverture non
+vérifiée · se ravitailler ? » and « Refuge fermé · achats prévus
+impossibles »; « Me demander » turns each opportunity into an alert. By hand,
+the card (no key, Échap ignores), the stop's progress bar (Space pauses, a
+direction key interrupts: water kept, purchases not made). Stops are
+immobile, counted in the total time. Bilan: Hydratation refills by place,
+« Ravitaillement au refuge », the refuge events, unused refuges
+(`StoredBilan::refuges`, read as `None` from older bilans). See
+[`refuges.md`](refuges.md).

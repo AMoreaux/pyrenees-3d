@@ -27,5 +27,7 @@ mod tests;
 mod tests_materiel;
 #[cfg(test)]
 mod tests_meteo;
+#[cfg(test)]
+mod tests_refuges;
 pub mod text;
 pub mod ui;

@@ -405,8 +405,42 @@ pub fn bilan_markup(
             "non atteintes".into()
         },
     );
-    let water = match &b.water {
-        Some(w) => format!(
+    // US-36: the refills by place (sources and refuges apart), the refuges
+    // passed without a stop, the resupplies at the refuges.
+    let refuges = b.refuges.as_ref();
+    let water = match (&b.water, refuges) {
+        (Some(w), Some(r)) => {
+            let mut refills = crate::ravitaillement::ui::refills_text(&r.refills);
+            let mut unused = Vec::new();
+            if w.unused_points > 0 {
+                unused.push(format!(
+                    "{} point{} d’eau",
+                    w.unused_points,
+                    if w.unused_points > 1 { "s" } else { "" }
+                ));
+            }
+            unused.extend(r.unused.iter().cloned());
+            if !unused.is_empty() {
+                refills.push_str(&format!(
+                    " · à proximité, non utilisés\u{a0}: {}",
+                    unused.join(", ")
+                ));
+            }
+            format!(
+                r#"<section class="so-sec"><h3>Hydratation</h3><dl><dt>Eau bue</dt><dd>{}&#8239;L</dd><dt>Perte sudorale estimée</dt><dd>{}&#8239;L</dd><dt>Bilan au plus bas · à la fin</dt><dd>−{}&#8239;% · −{}&#8239;%</dd><dt>Remplissages</dt><dd id="so-refills">{}</dd><dt>Au-delà de −2&#8239;%</dt><dd>{}</dd></dl></section>"#,
+                comma(w.drunk_l, 2),
+                comma(w.lost_l, 2),
+                comma(w.max_deficit * 100.0, 1),
+                comma(w.end_deficit * 100.0, 1),
+                esc(&refills),
+                if w.beyond_s > 0.0 {
+                    hms(w.beyond_s as u32)
+                } else {
+                    "jamais".into()
+                },
+            )
+        }
+        (Some(w), None) => format!(
             r#"<section class="so-sec"><h3>Hydratation</h3><dl><dt>Eau bue</dt><dd>{}&#8239;L</dd><dt>Perte sudorale estimée</dt><dd>{}&#8239;L</dd><dt>Bilan au plus bas · à la fin</dt><dd>−{}&#8239;% · −{}&#8239;%</dd><dt>Remplissages</dt><dd>{}{}</dd><dt>Au-delà de −2&#8239;%</dt><dd>{}</dd></dl></section>"#,
             comma(w.drunk_l, 2),
             comma(w.lost_l, 2),
@@ -429,7 +463,17 @@ pub fn bilan_markup(
                 "jamais".into()
             },
         ),
-        None => String::new(),
+        (None, _) => String::new(),
+    };
+    let nutrition = match refuges {
+        Some(r) => nutrition.replace(
+            "<dt>Réserves basses</dt>",
+            &format!(
+                r#"<dt>Ravitaillement au refuge</dt><dd id="so-supplies">{}</dd><dt>Réserves basses</dt>"#,
+                esc(&crate::ravitaillement::ui::supplies_text(&r.supplies))
+            ),
+        ),
+        None => nutrition,
     };
     let thermal = match &b.thermal {
         Some(th) => {
@@ -603,6 +647,7 @@ mod tests {
             partial: false,
             materiel: None,
             meteo: None,
+            refuges: None,
         }
     }
 

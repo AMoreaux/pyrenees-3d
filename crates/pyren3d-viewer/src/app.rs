@@ -76,6 +76,9 @@ mod app_band;
 // « Matériel d'alpinisme » (US-34): gear, pills, refusal by hand.
 #[path = "app_materiel.rs"]
 mod app_materiel;
+// « Ravitaillement aux refuges » (US-36): markers, card, stops.
+#[path = "app_ravitaillement.rs"]
+mod app_ravitaillement;
 #[path = "app_trails.rs"]
 mod app_trails;
 // « Hydratation » (US-29): water points in the Réaliste.
@@ -190,6 +193,8 @@ struct App {
     sortie: app_sortie::SortieState,
     /// « Matériel d'alpinisme » (US-34).
     gear: app_materiel::GearAppState,
+    /// « Ravitaillement aux refuges » (US-36).
+    ravit: app_ravitaillement::RavitState,
 }
 
 /// Animated camera move: a summit flight from search, or a mode change.
@@ -351,6 +356,7 @@ async fn boot() -> Result<(), String> {
         sac: SacAppState::default(),
         sortie: app_sortie::SortieState::new(),
         gear: app_materiel::GearAppState::default(),
+        ravit: app_ravitaillement::RavitState::default(),
         water: WaterState::default(),
     };
     start_loop(app);
@@ -1026,6 +1032,7 @@ impl App {
         self.trails_frame(view_proj);
         self.refuges_frame(view_proj);
         self.water_frame(view_proj);
+        self.ravit_frame(view_proj);
         self.multiplayer_frame(view_proj);
         self.discover_frame(view_proj);
         self.place_photo_pins(view_proj);

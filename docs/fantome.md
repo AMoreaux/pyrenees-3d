@@ -296,3 +296,15 @@ gear keeps the US-32 output byte for byte. See [`materiel.md`](materiel.md).
   only the namespace and ignores them; still no profile value.
 - Determinism inputs: the issue instant of the forecast or the scenario id
   and file version (`scenario:<id>:v2`).
+
+## US-36: refuges
+
+The ghost receives the refuges and a copy of the Sac's « au refuge » articles
+(`GhostRun::with_refuges`; the Sac is never consumed). Automatic policies:
+refill at an open refuge under 75 % of the water capacity, resupply where
+planned; default resolutions listed with their time: « 1:10 · Refugio de la
+Renclusa · ouverture non vérifiée · non utilisé », « 2:05 · Refuge de Vénasque
+fermé · achats prévus non faits ». The Déshydratation line mentions the
+refills at a refuge. Stops are immobile timestamped `<trkpt>`; the
+description adds nothing from the profile. The version of
+`refuges-saisons.v1.json` is part of the identical inputs.

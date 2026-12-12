@@ -174,3 +174,16 @@ remplissages : 1 ». A bilan without it (unit tests of US-26) is unchanged.
 
 Nothing of the hydration or the water is ever broadcast by the multiplayer
 (US-24).
+
+## US-36: refuges
+
+The refuges of US-20 are water points by type, season and hours
+([`refuges.md`](refuges.md)): a guarded refuge or gîte open at the simulated
+time fills every container (2 min access + 20 s per container, radius 30 m,
+hysteresis 40 m); a non-guarded refuge or a cabane has no water by itself and
+points to a US-29 source within 100 m. The `drinking_water=yes` rule of the
+extract is still read, but the opening state prevails (D36-9). Counters and
+bilans keep sources and refuges apart: « Points d'eau sur l'itinéraire : 3 ·
+2 sources, 1 refuge », « 2 remplissages · source à 1:12 · Refugio de la
+Renclusa à 2:05 (2 min 40) ». A refuge refill counts in `refills` like a
+source refill (totals = sum of the events).

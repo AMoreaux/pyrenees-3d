@@ -145,6 +145,26 @@ pub fn alert_label(k: AlertKind, t: u32, s: &Sortie) -> String {
                 format!("{at} · {}", storm_text(in_min))
             }
         }
+        // US-36: the ghost's default resolution is « non utilisé ».
+        AlertKind::RefugeUnverified { at: i } => {
+            if s.setup.ghost {
+                format!(
+                    "{at} · {} · ouverture non vérifiée · non utilisé",
+                    s.refuge_name(i)
+                )
+            } else {
+                format!("{at} · {} · ouverture non vérifiée", s.refuge_name(i))
+            }
+        }
+        AlertKind::RefugeClosed { at: i } => {
+            format!(
+                "{at} · {} fermé · achats prévus non faits",
+                s.refuge_name(i)
+            )
+        }
+        AlertKind::AskRefuge { at: i } => {
+            format!("{at} · {} · remplir et se ravitailler ?", s.refuge_name(i))
+        }
     }
 }
 
@@ -200,6 +220,9 @@ pub fn alert_question(k: AlertKind) -> &'static str {
         AlertKind::Storm { .. } => {
             "Orage annoncé dans 30 min · la foudre n’est pas simulée, à vous de décider"
         }
+        AlertKind::RefugeUnverified { .. } => "Refuge : ouverture non vérifiée · se ravitailler ?",
+        AlertKind::RefugeClosed { .. } => "Refuge fermé · achats prévus impossibles",
+        AlertKind::AskRefuge { .. } => "Refuge ouvert · remplir et se ravitailler ?",
     }
 }
 
@@ -227,6 +250,8 @@ pub fn alert_action(k: AlertKind) -> Option<&'static str> {
             Some("Chausser et sortir le piolet · 2 min 15")
         }
         AlertKind::GroundFreezes { in_sac: true } => Some("Chausser (2 min)"),
+        AlertKind::RefugeUnverified { .. } => Some("Se ravitailler"),
+        AlertKind::AskRefuge { .. } => Some("Remplir et se ravitailler"),
         _ => None,
     }
 }
@@ -296,6 +321,34 @@ pub fn event_label(k: &EventKind) -> Option<String> {
         EventKind::Blocked(b) => format!("Bloqué · {}", b.cause()),
         EventKind::Freeze => "Sol gelé sans crampons".to_string(),
         EventKind::Meteo(m) => m.label(),
+        EventKind::RefugeWater {
+            refuge,
+            stand_s,
+            auto,
+            ..
+        } => format!(
+            "Refuge · eau · {} · {}{}",
+            refuge,
+            crate::ravitaillement::arret::duration_text(*stand_s),
+            if *auto { " (auto)" } else { "" }
+        ),
+        EventKind::RefugeSupply {
+            refuge,
+            g,
+            stand_s,
+            auto,
+            ..
+        } => format!(
+            "Refuge · ravitaillement · {} · {}\u{202f}g · {}{}",
+            refuge,
+            comma(*g, 0),
+            crate::ravitaillement::arret::duration_text(*stand_s),
+            if *auto { " (auto)" } else { "" }
+        ),
+        EventKind::RefugeClosed { refuge, pill } => format!("Refuge fermé · {refuge} · {pill}"),
+        EventKind::RefugeUnverified { refuge } => {
+            format!("Ouverture non vérifiée · {refuge}")
+        }
         EventKind::Alert(_) | EventKind::Start { .. } | EventKind::Pause | EventKind::Resume => {
             return None
         }

@@ -134,6 +134,22 @@ pub struct Water {
     pub unused_points: u32,
 }
 
+/// US-36: refills (sources and refuges, apart), resupplies at the
+/// refuges, refuges closed or unverified on the way, refuges passed
+/// without use. Totals equal the sum of the events.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RefugesBilan {
+    /// Every refill in order: `(t s, refuge name, None for a source, stand s)`.
+    pub refills: Vec<(u32, Option<String>, f64)>,
+    /// `(t s, refuge, g of carbohydrates, stand s)`.
+    pub supplies: Vec<(u32, String, f64, f64)>,
+    /// « Refuge fermé » and « Ouverture non vérifiée » `(t s, refuge)`.
+    pub closed: Vec<(u32, String)>,
+    pub unverified: Vec<(u32, String)>,
+    /// Usable refuges passed without a stop.
+    pub unused: Vec<String>,
+}
+
 /// Thermal (US-31).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Thermal {
@@ -191,6 +207,10 @@ pub struct StoredBilan {
     /// bilan stored before reads `None`).
     #[serde(default)]
     pub meteo: Option<super::meteo::MeteoBilan>,
+    /// US-36: refuges (`None` when the run knew no refuge and used none; a
+    /// bilan stored before reads `None`).
+    #[serde(default)]
+    pub refuges: Option<RefugesBilan>,
 }
 
 pub const STORED_VERSION: u32 = 1;
@@ -416,7 +436,45 @@ pub fn build(s: &Sortie, ctx: &BilanContext) -> Option<StoredBilan> {
             || matches!(s.partial_reason(), Some(Partial::OffDem { .. })) && s.arrived,
         materiel: materiel(s),
         meteo: meteo(s),
+        refuges: refuges(s),
     })
+}
+
+/// US-36: the refuges of the bilan, from the events (see
+/// [`RefugesBilan`]); `None` when the run had no refuge site nor event.
+pub fn refuges(s: &Sortie) -> Option<RefugesBilan> {
+    let mut b = RefugesBilan::default();
+    let mut any = false;
+    for e in &s.events {
+        match &e.kind {
+            EventKind::Refill { stand_s, .. } => b.refills.push((e.t_s, None, *stand_s)),
+            EventKind::RefugeWater {
+                refuge, stand_s, ..
+            } => {
+                any = true;
+                b.refills.push((e.t_s, Some(refuge.clone()), *stand_s));
+            }
+            EventKind::RefugeSupply {
+                refuge, g, stand_s, ..
+            } => {
+                any = true;
+                b.supplies.push((e.t_s, refuge.clone(), *g, *stand_s));
+            }
+            EventKind::RefugeClosed { refuge, .. } => {
+                any = true;
+                b.closed.push((e.t_s, refuge.clone()));
+            }
+            EventKind::RefugeUnverified { refuge } => {
+                any = true;
+                b.unverified.push((e.t_s, refuge.clone()));
+            }
+            _ => {}
+        }
+    }
+    b.unused = s.unused_refuges();
+    let known =
+        !s.refuges.sites.is_empty() || s.route.as_ref().is_some_and(|r| !r.refuges.is_empty());
+    (any || known || !b.unused.is_empty()).then_some(b)
 }
 
 /// US-35: « Météo rencontrée » — source (issue time or scenario and source
@@ -490,6 +548,10 @@ pub fn event_key(k: &EventKind) -> &'static str {
         EventKind::Blocked(_) => "blocage",
         EventKind::Freeze => "gel",
         EventKind::Meteo(m) => m.key(),
+        EventKind::RefugeWater { .. } => "refuge-eau",
+        EventKind::RefugeSupply { .. } => "refuge-ravitaillement",
+        EventKind::RefugeClosed { .. } => "refuge-ferme",
+        EventKind::RefugeUnverified { .. } => "refuge-non-verifie",
         EventKind::Start { .. } => "depart",
         EventKind::Pause => "pause",
         EventKind::Resume => "reprise",

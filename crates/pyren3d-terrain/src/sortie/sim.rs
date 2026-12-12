@@ -69,7 +69,10 @@ use crate::weather::{
     conditions_at, conditions_evolving, m_tech_with_grip, m_tech_with_wetness, physio_modifiers,
     Conditions, MeteoParams, Source,
 };
+pub use refuges::{RefugeNear, RefugeRun};
 use std::sync::Arc;
+
+mod refuges;
 
 /// Lifecycle state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,6 +186,21 @@ pub enum AlertKind {
     Storm {
         in_min: u32,
     },
+    /// US-36: a refuge « Ouverture non vérifiée » of the route (passage
+    /// `at` of the profile) with water to fill or purchases planned
+    /// (« Refuge : ouverture non vérifiée · se ravitailler ? »).
+    RefugeUnverified {
+        at: usize,
+    },
+    /// US-36: a closed refuge where the Sac planned purchases.
+    RefugeClosed {
+        at: usize,
+    },
+    /// US-36, « Me demander »: an open refuge (« Remplir et se
+    /// ravitailler ? »).
+    AskRefuge {
+        at: usize,
+    },
 }
 
 impl AlertKind {
@@ -207,6 +225,9 @@ impl AlertKind {
             AlertKind::GearMissing { .. } => "materiel-requis",
             AlertKind::GroundFreezes { .. } => "sol-gele",
             AlertKind::Storm { .. } => "orage",
+            AlertKind::RefugeUnverified { .. } => "alerte-refuge-non-verifie",
+            AlertKind::RefugeClosed { .. } => "alerte-refuge-ferme",
+            AlertKind::AskRefuge { .. } => "alerte-refuge",
         }
     }
 }
@@ -267,6 +288,33 @@ pub enum EventKind {
     /// US-35: rain or snow starts or stops, the frozen state appears, the
     /// horizon of the series is passed.
     Meteo(MeteoEvent),
+    /// US-36 « Refuge · eau »: `units` containers filled at a refuge
+    /// (stamped at the start of the stop).
+    RefugeWater {
+        refuge: String,
+        units: u32,
+        stand_s: f64,
+        auto: bool,
+    },
+    /// US-36 « Refuge · ravitaillement »: the « au refuge » articles taken
+    /// (`g` of carbohydrates, `carried_g` carried away), the 8 min.
+    RefugeSupply {
+        refuge: String,
+        g: f64,
+        carried_g: f64,
+        articles: u32,
+        stand_s: f64,
+        auto: bool,
+    },
+    /// US-36 « Refuge fermé » (season or hours), with its pill.
+    RefugeClosed {
+        refuge: String,
+        pill: String,
+    },
+    /// US-36 « Ouverture non vérifiée ».
+    RefugeUnverified {
+        refuge: String,
+    },
     // Game events (not part of the simulation: they depend on how the run
     // was played, not on its states).
     Start {
@@ -609,6 +657,9 @@ pub struct Sortie {
     /// US-35 (35.1 A): the weather was frozen for this run (by hand, at
     /// its first frame; in the autoplay, at its start): never replaced.
     pub weather_frozen: bool,
+    /// US-36: the refuges of the area, the Sac's « au refuge » articles,
+    /// the proximity and the passages played.
+    pub refuges: RefugeRun,
     watch: Watch,
     params: &'static Params,
 }
@@ -650,6 +701,7 @@ impl Sortie {
             freezes: Vec::new(),
             meteo: RunMeteo::default(),
             weather_frozen: false,
+            refuges: RefugeRun::default(),
             watch: Watch::default(),
             params,
         }
@@ -715,6 +767,8 @@ impl Sortie {
         });
         self.push(EventKind::Start { autoplay });
         self.watch.drink_mark_l = 0.0;
+        // US-36: started inside a refuge's radius: the departure.
+        self.refuge_start_at([pos[0], pos[1]]);
         // US-35: the ground at the start, from the series' past hours.
         if let Some(ws) = self.setup.weather.series() {
             self.meteo = RunMeteo::start(ws, self.setup.start_unix_s, pos);
@@ -820,6 +874,9 @@ impl Sortie {
             }
             AlertKind::GroundFreezes { in_sac: true } => {
                 let _ = self.gear_gesture(&[Gesture::Chausser], false);
+            }
+            AlertKind::RefugeUnverified { at } | AlertKind::AskRefuge { at } => {
+                self.refuge_apply(at)
             }
             _ => {}
         }
@@ -1206,6 +1263,9 @@ impl Sortie {
             auto: self.auto,
         });
         out.frame = Some(frame);
+        // US-36: a stop at a refuge that ended this second; the proximity.
+        self.refuge_after_step(&mut out);
+        self.refuge_proximity([pos[0], pos[1]], matches!(motion, Motion::Route));
         let raining = weather.is_some_and(|c| c.precipitating);
         // US-35: « Météo rencontrée », the weather events, the storm watch.
         if let (Some((sample, c)), Some(ws)) = (series, self.setup.weather.series_arc()) {
@@ -1292,6 +1352,9 @@ impl Sortie {
                     }
                 }
             }
+            // US-36: the refuges passed (before the arrival: the stops due
+            // in this step start first).
+            self.refuge_route(&mut out);
             if end && !self.arrived {
                 self.arrived = true;
                 if partial {

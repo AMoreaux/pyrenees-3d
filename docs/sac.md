@@ -153,3 +153,24 @@ prévus 9 h 40 – 12 h 20 » and the line « Gel prévu au-dessus de … dès �
 a run the band shows the run's frozen series from its start. Refuges on the
 way: US-36 (`BandPlan::stops` takes them). Hooks: `pyren3dSacSet({ bandOpen,
 depart, meteo })`, `pyren3dSacInfo().meteoBand`.
+
+## US-36: « Au refuge » and the refuges in the Eau column
+
+The Alimentation column gets a sub-section « Au refuge » (choice 36.1 C):
+articles to take in a guarded refuge — name, carbohydrates per portion,
+type, mass, quantity, mode « consommé sur place » / « emporté », target (a
+guarded refuge or gîte, or « premier refuge gardé ouvert »). « + Ajouter au
+refuge… »: « Personnalisé » (blank, nothing invented), a copy of one of the
+Sac's articles (values typed by the user), or the catalogue
+(`catalogue-aliments.v1.json`, shipped empty for US-38: the group is hidden).
+Stored under `pyren3d.sac.au_refuge.v1` and the nullable column
+`public.sac.au_refuge` (migration `20261212120000_au_refuge.sql`; without it
+the articles stay on this device, discreet message). Nothing is carried at
+the start: an « emporté » article joins the run's stock (and `carried_kg`)
+when taken.
+
+The Eau column counts the refuges of the route apart (« Points d'eau sur
+l'itinéraire : 3 · 2 sources, 1 refuge », « dont … · 1 refuge à ouverture non
+vérifiée », « Refuge de Vénasque : fermé à 16 h 10 ») and shows « Départ :
+refuge gardé · eau disponible » at « Prête » within 30 m of an open guarded
+refuge (or when the route starts at one). See [`refuges.md`](refuges.md).

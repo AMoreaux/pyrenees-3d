@@ -63,6 +63,11 @@ pub(super) struct DiscoverState {
     /// US-29: water points within 15 m of each route (`water[i]` for
     /// `routes[i]`); the times and badges never depend on them (v1).
     water: Vec<RouteWater>,
+    /// US-36: the refuges of each route at their estimated passage
+    /// (`refuges[i]` for `routes[i]`), and what they were computed from
+    /// (routes, sites, start minute).
+    refuges: Vec<pyren3d_terrain::ravitaillement::proximite::RouteRefuges>,
+    refuges_sig: (usize, usize, i64),
     /// US-34: the gear each route asks (`gear[i]` for `routes[i]`), the
     /// sampled ground of each graph edge (computed once), the Sac version
     /// the badges were painted with.
@@ -110,6 +115,8 @@ impl DiscoverState {
             routes: Vec::new(),
             routes_key: None,
             water: Vec::new(),
+            refuges: Vec::new(),
+            refuges_sig: (0, 0, 0),
             gear: Vec::new(),
             gear_edges: std::collections::HashMap::new(),
             gear_sac: 0,
@@ -687,11 +694,78 @@ impl App {
         })
     }
 
+    /// US-36: the refuges of each route at its estimated passage (start
+    /// = the scene time now, the US-27 estimate spread along the route).
+    fn discover_refuges_update(&mut self) {
+        let start = self
+            .refuge_start_override()
+            .unwrap_or(self.scene_unix_ms() / 1_000.0);
+        let sig = (
+            self.discover.routes.len(),
+            self.ravit.sites.len(),
+            (start / 60.0).floor() as i64,
+        );
+        if sig == self.discover.refuges_sig && self.discover.refuges.len() == sig.0 {
+            return;
+        }
+        let sites = &self.ravit.sites;
+        let d = &mut self.discover;
+        d.refuges_sig = sig;
+        let Some(net) = d.net.as_ref() else {
+            d.refuges.clear();
+            return;
+        };
+        let p = &Params::v1().refuges;
+        d.refuges = d
+            .routes
+            .iter()
+            .map(|r| {
+                let line = net.graph.legs_line(&r.legs);
+                pyren3d_terrain::ravitaillement::proximite::route_refuges_of_line(
+                    p,
+                    &line,
+                    sites,
+                    start,
+                    r.time.seconds,
+                )
+            })
+            .collect();
+    }
+
+    /// US-36: the refuges of route `rank` (shown list).
+    pub(super) fn discover_rank_refuges(
+        &self,
+        rank: usize,
+    ) -> Option<pyren3d_terrain::ravitaillement::proximite::RouteRefuges> {
+        let d = &self.discover;
+        d.refuges.get(*d.shown.get(rank)?).cloned()
+    }
+
+    /// US-36: the refuges of the route in focus in the open panel.
+    pub(super) fn discover_focus_refuges(
+        &self,
+    ) -> Option<pyren3d_terrain::ravitaillement::proximite::RouteRefuges> {
+        let rank = self.discover.selected.filter(|_| self.discover.open)?;
+        self.discover_rank_refuges(rank)
+    }
+
     fn discover_results(&mut self) {
+        self.discover_refuges_update();
         let d = &mut self.discover;
         let needs: Vec<_> = d.gear.iter().map(|n| n.max()).collect();
+        // US-36: « Point d'eau sur le parcours » also counts the refuges
+        // open at the estimated passage.
+        let water: Vec<RouteWater> = d
+            .water
+            .iter()
+            .enumerate()
+            .map(|(i, w)| RouteWater {
+                points: w.points + d.refuges.get(i).map_or(0, |r| r.open.len() as u32),
+                ..*w
+            })
+            .collect();
         d.shown = pyren3d_terrain::discover::routes::select_with_gear(
-            &d.routes, &d.water, &needs, &d.filters, d.sort,
+            &d.routes, &water, &needs, &d.filters, d.sort,
         );
         page::sync_gear(d.filters.materiel.key());
         let state = if d.net.is_none() {
@@ -728,6 +802,16 @@ impl App {
                 })
             })
             .collect();
+        // US-36: « Ravitaillement possible : Refuge de la Renclusa ».
+        let mut badges = badges;
+        for (rank, &i) in d.shown.iter().take(dui::MAX_ROWS).enumerate() {
+            if let Some(r) = d.refuges.get(i) {
+                let b = pyren3d_terrain::ravitaillement::ui::discover_badge(r);
+                if !b.is_empty() {
+                    badges.push((rank, b));
+                }
+            }
+        }
         let html = pyren3d_terrain::physio::materiel_ui::add_discover_badges(&html, &badges);
         page::paint_results(&html);
         // The drawn routes follow the list.
@@ -921,6 +1005,7 @@ impl App {
         self.discover.dirty = true;
         let seconds = self.discover_route(rank).map(|r| r.time.seconds);
         let water = self.discover_rank_water(rank);
+        let refuges = self.discover_rank_refuges(rank);
         // US-32: the route the autoplay follows (it wins over a track).
         let profile = self.discover_route_profile(rank);
         self.trail_start_realiste_at(x, y, heading);
@@ -941,6 +1026,8 @@ impl App {
         if self.trail_realiste_active() {
             self.sac.route_s = seconds;
             self.sac.route_water = water;
+            // US-36: its refuges at the estimated passage.
+            self.sac.route_refuges = refuges;
         }
     }
 
@@ -1113,6 +1200,10 @@ impl App {
                     "source": r.time.source.key(),
                     "refuel": r.time.refuel_needed,
                     "waterPoints": d.water.get(i).map_or(0, |w| w.points),
+                    "refugesOpen": d.refuges.get(i).map(|r| r.open.clone()),
+                    "refugesUnverified": d.refuges.get(i).map(|r| r.unverified.clone()),
+                    "refugesClosed": d.refuges.get(i).map(|r| r.closed.iter().map(|c| c.0.clone()).collect::<Vec<_>>()),
+                    "refugeBadge": d.refuges.get(i).and_then(|r| r.open.first().map(|n| format!("Ravitaillement possible : {n}"))),
                     "gearNeed": d.gear.get(i).map(|n| n.max().key()),
                     "gearBadge": d.gear.get(i).and_then(|n| n.badge()),
                     "gearMissing": d.gear.get(i).map(|n| n.missing_items(&crate::sac::materiel()).iter().map(|x| x.key()).collect::<Vec<_>>()),

@@ -975,3 +975,265 @@ body[data-mode="trail"] #viewport {
     display: none;
   }
 }
+
+/* US-36: the refuges of the Réaliste (within 500 m: pictogram of the US-20
+   type, cyan « eau » dot when open), the proposal card top centre under
+   the pill (glass, cyan border), the information pill, the stop's
+   progress bar. No key but Échap; Tab and Entrée reach the buttons. */
+#rv-markers {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.rvm {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 0;
+  height: 0;
+}
+
+.rvm[hidden] {
+  display: none;
+}
+
+.rvm .rf-svg {
+  position: absolute;
+  left: -11px;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+}
+
+.rvm-cabane .rf-svg {
+  left: -6px;
+  width: 12px;
+  height: 10px;
+}
+
+.rvm-dot {
+  display: none;
+  position: absolute;
+  left: 6px;
+  bottom: 14px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #0b1018;
+  border-radius: 50%;
+  background: #5fd4e6;
+}
+
+.rvm.is-open .rvm-dot {
+  display: block;
+}
+
+.rvm-dot svg {
+  display: block;
+  width: 10px;
+  height: 12px;
+  margin: 0 auto;
+}
+
+.rvm-dot path {
+  fill: #0b1018;
+}
+
+.rv-host {
+  position: fixed;
+  left: 50%;
+  top: 52px;
+  z-index: 9;
+  transform: translateX(-50%);
+  width: min(520px, calc(100vw - 32px));
+}
+
+.rv-host[hidden] {
+  display: none;
+}
+
+.rv-card {
+  box-sizing: border-box;
+  padding: 14px 18px 14px 18px;
+  border: 1px solid rgba(95, 212, 230, 0.6);
+  border-radius: 14px;
+  background: rgba(12, 16, 22, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #b7c0cc;
+  font: 11px/16px Inter, "Segoe UI", sans-serif;
+}
+
+.rv-card.rv-pill,
+.rv-card.rv-progress {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.rv-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rv-ico .rf-svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.rv-name {
+  margin: 0;
+  color: #f3f5f7;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.rv-state {
+  padding: 1px 9px;
+  border-radius: 9px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.rv-state.is-open {
+  background: rgba(95, 194, 138, 0.18);
+  color: #5fc28a;
+}
+
+.rv-state.is-unsure {
+  background: rgba(240, 180, 76, 0.18);
+  color: #f0b44c;
+}
+
+.rv-state.is-closed,
+.rv-state.is-off {
+  background: rgba(255, 255, 255, 0.08);
+  color: #b7c0cc;
+}
+
+.rv-x {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: #b7c0cc;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.rv-sub,
+.rv-foot,
+.rv-l {
+  margin: 6px 0 0;
+  color: #8592a3;
+  font-size: 10.5px;
+}
+
+.rv-l {
+  color: #b7c0cc;
+}
+
+.rv-warn {
+  margin: 6px 0 0;
+  color: #f0b44c;
+  font-size: 10.5px;
+}
+
+.rv-sep {
+  margin: 10px -18px 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.rv-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.rv-k {
+  flex: 0 0 56px;
+}
+
+.rv-v {
+  color: #f3f5f7;
+}
+
+.rv-dim {
+  color: #8592a3;
+}
+
+.rv-arts {
+  display: flex;
+  flex-direction: column;
+}
+
+.rv-bar {
+  position: relative;
+  flex: 0 0 120px;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.rv-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: #5fd4e6;
+}
+
+.rv-bar.rv-big {
+  display: block;
+  margin-top: 8px;
+}
+
+.rv-btns {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.rv-btn {
+  padding: 6px 12px;
+  border: 1px solid #5fd4e6;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f5f7;
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rv-btn.rv-primary {
+  border-color: #ff7a3d;
+  background: #ff7a3d;
+  color: #1a1206;
+  font-weight: 600;
+}
+
+.rv-btn.rv-ghost {
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #b7c0cc;
+}
+
+.rv-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.rv-btn:focus-visible,
+.rv-x:focus-visible {
+  outline: 2px solid #5fd4e6;
+  outline-offset: 2px;
+}
+
+@media (max-width: 759px) {
+  .rv-host {
+    top: 60px;
+  }
+}

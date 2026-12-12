@@ -30,6 +30,7 @@ mod placement;
 mod projection;
 mod quadtree;
 mod raster;
+pub mod ravitaillement;
 mod redrape;
 mod refuges;
 mod relief;
