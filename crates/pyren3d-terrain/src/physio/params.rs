@@ -307,6 +307,24 @@ pub struct MaterielHysteresis {
     pub sans_exigence_m: f64,
 }
 
+/// US-36 « Ravitaillement aux refuges »: radius and hysteresis, markers,
+/// stops, the autoplay's water threshold, the source pointer and the
+/// service hours. Every value is a named designer hypothesis
+/// (`notes.refuges_*`); the 20 s per container is the US-32 value
+/// (`hydratation.remplissage_s_par_contenant`), not repeated here.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct Refuges {
+    pub rayon_m: f64,
+    pub hysteresis_m: f64,
+    pub visible_m: f64,
+    pub acces_eau_s: f64,
+    pub ravitaillement_s: f64,
+    pub seuil_eau_autoplay: f64,
+    pub source_proche_m: f64,
+    pub service_debut_h: u32,
+    pub service_fin_h: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Params {
     pub name: String,
@@ -337,6 +355,8 @@ pub struct Params {
     pub fantome: Fantome,
     /// US-34: technical gear (crampons, piolet, bâtons).
     pub materiel: Materiel,
+    /// US-36: resupply at the refuges (designer hypotheses).
+    pub refuges: Refuges,
     /// Status and source of each group (published or hypothesis).
     pub notes: BTreeMap<String, String>,
 }

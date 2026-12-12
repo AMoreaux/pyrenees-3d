@@ -158,7 +158,23 @@
     "neve_seuil_probabilite": 0.5,
     "gel_t_max_c": 0.0
   },
+  "refuges": {
+    "rayon_m": 30.0,
+    "hysteresis_m": 40.0,
+    "visible_m": 500.0,
+    "acces_eau_s": 120.0,
+    "ravitaillement_s": 480.0,
+    "seuil_eau_autoplay": 0.75,
+    "source_proche_m": 100.0,
+    "service_debut_h": 7,
+    "service_fin_h": 21
+  },
   "notes": {
+    "refuges_rayon": "Hypothèse designer (US-36, D36-4) : la proposition apparaît à 30 m ou moins du point OSM du refuge (nœud, ou centre du bâtiment s'il est cartographié en surface) et disparaît au-delà de 40 m (hystérésis) ; marqueurs en Trail Réaliste à moins de 500 m, comme les points d'eau de l'US-29. Les 15 m des sources (US-29) ne changent pas.",
+    "refuges_arrets": "Hypothèse designer (US-36, D36-5) : accès à l'eau 120 s plus 20 s par flasque à remplir (valeur `hydratation.remplissage_s_par_contenant` de l'US-32, non recopiée ici), ravitaillement 480 s de plus ; immobiles, comptés dans le temps total, pas dans le temps en mouvement.",
+    "refuges_autoplay": "Hypothèse designer (US-36, D36-7) : l'autoplay et le fantôme s'arrêtent remplir à un refuge ouvert à 30 m ou moins de l'itinéraire seulement si l'eau restante est inférieure à 75 % de la capacité (`seuil_eau_autoplay`) ; ravitaillement seulement s'il est prévu dans le Sac ; aucun détour.",
+    "refuges_source": "Hypothèse designer (US-36, D36-1) : un refuge non gardé ou une cabane n'a ni eau ni nourriture par lui-même ; la proposition renvoie vers un point d'eau US-29 à 100 m ou moins (`source_proche_m`).",
+    "refuges_horaires": "Hypothèse designer (US-36, D36-3) : horaires de service 7 h – 21 h (`service_debut_h`, `service_fin_h`), communs à tous les refuges gardés et gîtes tant que `refuges-saisons.v1.json` ne précise rien ; le fichier des saisons porte la même valeur (test). Aucune constante physiologique nouvelle : l'eau suit l'US-29, les glucides suivent l'US-28.",
     "materiel_seuils": "Hypothèse designer (US-34, D34-5), recalibrable : seuils sur la plus grande pente du terrain θ (gradient du MNT lissé sur 25 m) ; neige 20 / 30 / 40°, gelé 0 / 15 / 30°, glacier 0 / 10 / 30° (ralenti / crampons requis / crampons et piolet requis), malus « sans matériel » +0,30 / +0,40 / +0,40 ajouté à m_tech. Aucune constante publiée.",
     "materiel_vitesses": "Hypothèse designer (US-34, D34-5) : 0,6 m/s au plus sans le matériel (et en progression précaire, malus +0,40), 1,2 m/s au plus en crampons (allure « marche » imposée, remplace le plafond de descente de l'US-25), +0,15 en crampons hors neige et glace.",
     "materiel_gestes": "Hypothèse designer (US-34, D34-6) : chausser 120 s, déchausser 60 s, piolet et bâtons 15 s, immobiles ; hystérésis de déchaussage 150 m sans besoin et aucune exigence dans les 300 m suivants (autoplay et fantôme) ; pastille d'approche 150 m avant.",

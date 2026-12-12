@@ -184,3 +184,13 @@ Sac lacks the gear. The estimated time is unchanged (required gear assumed,
 no gesture). Hooks: `pyren3dDecouvrirSet({ filters: { materiel } })`,
 `pyren3dDecouvrirInfo().results[].gearBadge`, `pyren3dMaterielInfo().discover`.
 See [`materiel.md`](materiel.md).
+
+## US-36: refuges
+
+The filter « Point d'eau sur le parcours » also counts the guarded refuges
+and gîtes within 30 m of the route that are open at the estimated passage
+(scene time + the US-27 estimate spread along the route, seasons of
+`refuges-saisons.v1.json`, 7 h – 21 h). A route with such a refuge gets the
+badge « Ravitaillement possible : Refugio de la Renclusa ».
+`pyren3dDecouvrirInfo().results[i]` adds `refugesOpen`, `refugesUnverified`,
+`refugesClosed`, `refugeBadge`.

@@ -576,3 +576,17 @@
   font-size: 9px;
   line-height: 14px;
 }
+
+/* US-36: « Ravitaillement possible : Refuge de la Renclusa ». */
+.dc-rv {
+  display: inline-block;
+  height: 14px;
+  margin-right: 6px;
+  padding: 0 8px;
+  border: 1px solid #5fd4e6;
+  border-radius: 7px;
+  background: rgba(95, 212, 230, 0.14);
+  color: #f3f5f7;
+  font-size: 9px;
+  line-height: 13px;
+}

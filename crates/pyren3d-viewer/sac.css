@@ -868,3 +868,25 @@
 .sb-credit a:hover {
   text-decoration: underline;
 }
+
+/* US-36: the « Au refuge » sub-section of the Alimentation column and the
+   Eau column's refuge lines. */
+.rv-sac {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.rv-pick {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.sac-wroute.rv-dim {
+  margin-top: 2px;
+  color: #8592a3;
+}
+
+.rv-depart {
+  color: #5fd4e6;
+}

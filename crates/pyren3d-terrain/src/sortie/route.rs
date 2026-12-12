@@ -12,8 +12,9 @@
 use crate::discover::graph::{Graph, Leg};
 use crate::physio::materiel::Ground;
 use crate::physio::model::Surface;
-use crate::physio::params::Sortie as SParams;
+use crate::physio::params::{Refuges as RefugesParams, Sortie as SParams};
 use crate::physio::points_eau::polyline_distance;
+use crate::ravitaillement::proximite::{route_passages, RefugeSite, RoutePassage};
 use crate::trails::Difficulty;
 
 /// One metre of the route.
@@ -72,6 +73,10 @@ pub struct RouteProfile {
     pub name: Option<String>,
     pub pts: Vec<ProfilePoint>,
     pub water: Vec<RouteWaterPoint>,
+    /// US-36: the refuges within 30 m of the route, one entry per passage
+    /// in their radius, with their type ([`RouteProfile::enrich_refuges`]);
+    /// their state is computed in the step at the simulated date and time.
+    pub refuges: Vec<RoutePassage>,
     pub links: Vec<Link>,
     pub partial: Option<Partial>,
     /// A loop: ends at the return to the start, after the full loop.
@@ -279,6 +284,7 @@ impl RouteProfile {
             name: input.name.clone(),
             pts,
             water,
+            refuges: Vec::new(),
             links,
             partial,
             is_loop: input.is_loop,
@@ -294,6 +300,15 @@ impl RouteProfile {
         for q in &mut self.pts {
             q.ground = sample(q.x, q.y, q.surface);
         }
+    }
+
+    /// US-36 (D32-16): the passages of the route in the refuges' radius
+    /// (30 m in, 40 m out), computed once before the start; the autoplay
+    /// and the ghost read only these (no detour: the stop is at the
+    /// nearest metre).
+    pub fn enrich_refuges(&mut self, p: &RefugesParams, sites: &[RefugeSite]) {
+        let pts: Vec<[f64; 3]> = self.pts.iter().map(|q| [q.x, q.y, q.d]).collect();
+        self.refuges = route_passages(p, &pts, sites);
     }
 
     /// Length of the profile, m.

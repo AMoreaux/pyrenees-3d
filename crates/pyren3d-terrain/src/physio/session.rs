@@ -411,6 +411,9 @@ pub struct Realiste {
     pub thermal: Option<Thermal>,
     /// US-34: the run's gear (`None`: no gear model, the US-31 behaviour).
     pub gear: Option<GearRun>,
+    /// US-36: the stop at a refuge in progress (water, resupply); the
+    /// runner stands. Started and ended by the run (`sortie::sim`).
+    pub refuge: Option<crate::ravitaillement::arret::RefugeStop>,
 }
 
 impl Realiste {
@@ -427,6 +430,7 @@ impl Realiste {
             hydration: None,
             thermal: None,
             gear: None,
+            refuge: None,
         }
     }
 
@@ -482,9 +486,15 @@ impl Realiste {
         self.gear.as_ref().is_some_and(GearRun::busy)
     }
 
-    /// The runner stands for « Remplir », a layer change or a gesture.
+    /// US-36: a stop at a refuge under way (the runner stands).
+    pub fn at_refuge(&self) -> bool {
+        self.refuge.is_some()
+    }
+
+    /// The runner stands for « Remplir », a layer change, a gesture or a
+    /// stop at a refuge.
     pub fn standing_still(&self) -> bool {
-        self.refilling() || self.changing_layer() || self.gesturing()
+        self.refilling() || self.changing_layer() || self.gesturing() || self.at_refuge()
     }
 
     /// US-34 « Chausser », « Sortir le piolet »… (a Sac or pill button, or
@@ -498,7 +508,7 @@ impl Realiste {
         if self.paused {
             return Err(super::materiel::ERR_PAUSED);
         }
-        if self.refilling() || self.changing_layer() {
+        if self.refilling() || self.changing_layer() || self.at_refuge() {
             return Err(super::materiel::ERR_BUSY);
         }
         self.gear
@@ -537,6 +547,9 @@ impl Realiste {
         if self.paused {
             return Err(super::hydratation::ERR_PAUSED);
         }
+        if self.at_refuge() {
+            return Err(crate::ravitaillement::ERR_BUSY);
+        }
         let h = &self.engine.params.hydratation;
         self.hydration
             .as_mut()
@@ -551,7 +564,7 @@ impl Realiste {
         if self.paused {
             return Err(super::hydratation::ERR_PAUSED);
         }
-        if self.refilling() || self.gesturing() {
+        if self.refilling() || self.gesturing() || self.at_refuge() {
             return Err(super::thermique::ERR_BUSY);
         }
         let v = &self.engine.params.vetements;
@@ -605,6 +618,10 @@ impl Realiste {
         // US-34: the gesture in progress, the time in crampons.
         if let Some(g) = self.gear.as_mut() {
             g.tick(input.dt);
+        }
+        // US-36: the stop at a refuge (containers filled one by one).
+        if let Some(stop) = self.refuge.as_mut() {
+            stop.tick(self.hydration.as_mut(), input.dt);
         }
         self.session.record(
             input.dt,

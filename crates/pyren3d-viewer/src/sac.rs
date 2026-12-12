@@ -62,6 +62,11 @@ use pyren3d_terrain::physio::thermique::{
 use pyren3d_terrain::physio::thermique_ui::{
     clothing_dynamic_texts, BarView, ClothingPanel, ClothingRunView, CoucheFormView,
 };
+use pyren3d_terrain::ravitaillement::au_refuge::{
+    self as rv, catalogue::Catalogue, AuRefugeDraft, AuRefugeSac, Mode,
+};
+use pyren3d_terrain::ravitaillement::proximite::RouteRefuges;
+use pyren3d_terrain::ravitaillement::ui as rvui;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{
@@ -202,6 +207,12 @@ pub struct Ctx {
     /// US-35: the hourly band's markup and what the hook reads of it.
     pub meteo_band: Option<String>,
     pub meteo_band_info: serde_json::Value,
+    /// US-36: the guarded refuges and gîtes `(osm id, name)` (targets of
+    /// « Au refuge »), the refuges of the route at their estimated
+    /// passage, the departure line.
+    pub refuge_targets: Vec<(String, String)>,
+    pub route_refuges: Option<RouteRefuges>,
+    pub refuge_depart: Option<String>,
 }
 
 impl Default for Ctx {
@@ -230,6 +241,9 @@ impl Default for Ctx {
             gear_route: None,
             meteo_band: None,
             meteo_band_info: serde_json::Value::Null,
+            refuge_targets: Vec::new(),
+            route_refuges: None,
+            refuge_depart: None,
         }
     }
 }
@@ -279,6 +293,12 @@ struct State {
     mat_error: Option<&'static str>,
     /// US-35: the hourly band unfolded.
     band_open: bool,
+    /// US-36: the « Au refuge » articles (own local key and column), the
+    /// form `(editing, draft)` and its errors.
+    au_refuge: AuRefugeSac,
+    au_refuge_column_missing: bool,
+    rform: Option<(Option<usize>, AuRefugeDraft)>,
+    rerrors: Vec<(ArticleField, &'static str)>,
 }
 
 impl Default for State {
@@ -312,6 +332,10 @@ impl Default for State {
             materiel_column_missing: false,
             mat_error: None,
             band_open: true,
+            au_refuge: AuRefugeSac::default(),
+            au_refuge_column_missing: false,
+            rform: None,
+            rerrors: Vec::new(),
         }
     }
 }
@@ -376,6 +400,22 @@ fn write_local_materiel(m: &MaterielSac) {
 /// US-34: the Sac's « Matériel technique » (the preparation).
 pub fn materiel() -> MaterielSac {
     st(|s| s.materiel)
+}
+
+fn read_local_au_refuge() -> Option<AuRefugeSac> {
+    let text = storage()?.get_item(rv::LOCAL_KEY).ok().flatten()?;
+    AuRefugeSac::from_local_json(&text)
+}
+
+fn write_local_au_refuge(a: &AuRefugeSac) {
+    if let Some(s) = storage() {
+        let _ = s.set_item(rv::LOCAL_KEY, &a.to_local_json());
+    }
+}
+
+/// US-36: the Sac's « Au refuge » articles (the preparation).
+pub fn au_refuge() -> AuRefugeSac {
+    st(|s| s.au_refuge.clone())
 }
 
 fn alimentation() -> &'static pyren3d_terrain::physio::params::Alimentation {
@@ -464,6 +504,7 @@ pub fn frame(ctx: Ctx) {
             s.water_column_missing = false;
             s.clothing_column_missing = false;
             s.materiel_column_missing = false;
+            s.au_refuge_column_missing = false;
             s.last_error = None;
             s.message = None;
         }
@@ -498,10 +539,12 @@ fn start() {
     }
     let local = read_local().unwrap_or_default();
     let gear = read_local_materiel().unwrap_or_default();
+    let au = read_local_au_refuge().unwrap_or_default();
     st(|s| {
         s.dev = dev;
         s.sac = local;
         s.materiel = gear;
+        s.au_refuge = au;
         s.version += 1;
     });
 }
@@ -555,6 +598,11 @@ async fn load_server(uid: String) {
                 st(|s| s.materiel_column_missing = true);
             }
             let server_gear = MaterielSac::from_row(&value);
+            // US-36: a table without `au_refuge` yet: the local articles stay.
+            if !value.is_null() && value.get(rv::COLUMN).is_none() {
+                st(|s| s.au_refuge_column_missing = true);
+            }
+            let server_au = AuRefugeSac::from_row(&value);
             st(|s| s.server = Server::Loaded);
             match core::on_sign_in(row.is_some(), &local) {
                 SignIn::UseServer => {
@@ -562,9 +610,12 @@ async fn load_server(uid: String) {
                         write_local(&sac);
                         let gear = server_gear.unwrap_or_else(|| st(|s| s.materiel));
                         write_local_materiel(&gear);
+                        let au = server_au.unwrap_or_else(|| st(|s| s.au_refuge.clone()));
+                        write_local_au_refuge(&au);
                         st(|s| {
                             s.sac = sac;
                             s.materiel = gear;
+                            s.au_refuge = au;
                             s.version += 1;
                             s.painted.clear();
                         });
@@ -593,13 +644,14 @@ async fn load_server(uid: String) {
 /// read. One request at a time; a change during it sends once more after
 /// (no retry loop on failure: the next change tries again).
 fn persist() {
-    let (sac, gear) = st(|s| {
+    let (sac, gear, au) = st(|s| {
         s.version += 1;
         s.painted.clear();
-        (s.sac.clone(), s.materiel)
+        (s.sac.clone(), s.materiel, s.au_refuge.clone())
     });
     write_local(&sac);
     write_local_materiel(&gear);
+    write_local_au_refuge(&au);
     save_server();
 }
 
@@ -628,6 +680,11 @@ fn save_server() {
         if with_gear {
             mat::add_to_row(&mut json, &gear);
         }
+        // US-36: the « Au refuge » articles in their own column too.
+        let with_au = with_gear && !st(|s| s.au_refuge_column_missing);
+        if with_au {
+            st(|s| s.au_refuge.add_to_row(&mut json));
+        }
         let text = json.to_string();
         let reply = parsed(js_save(&text).await);
         let again = st(|s| {
@@ -641,6 +698,8 @@ fn save_server() {
                         Some(CLOTHING_COLUMN_MESSAGE.to_string())
                     } else if s.materiel_column_missing {
                         Some(GEAR_COLUMN_MESSAGE.to_string())
+                    } else if s.au_refuge_column_missing {
+                        Some(AU_REFUGE_COLUMN_MESSAGE.to_string())
                     } else {
                         None
                     };
@@ -682,6 +741,15 @@ fn save_server() {
                     s.resave = true;
                     s.message = Some(GEAR_COLUMN_MESSAGE.to_string());
                 }
+                // US-36: same for the « au refuge » column.
+                Err(f)
+                    if with_au
+                        && core::missing_column(f.code.as_deref(), &f.message, rv::COLUMN) =>
+                {
+                    s.au_refuge_column_missing = true;
+                    s.resave = true;
+                    s.message = Some(AU_REFUGE_COLUMN_MESSAGE.to_string());
+                }
                 Err(f) => {
                     let t = failure_text(f);
                     s.message = Some(format!(
@@ -694,7 +762,8 @@ fn save_server() {
             let missing_retry = reply.is_err()
                 && ((with_water && s.water_column_missing)
                     || (with_clothing && s.clothing_column_missing)
-                    || (with_gear && s.materiel_column_missing));
+                    || (with_gear && s.materiel_column_missing)
+                    || (with_au && s.au_refuge_column_missing));
             std::mem::take(&mut s.resave) && (reply.is_ok() || missing_retry)
         });
         if again {
@@ -702,6 +771,10 @@ fn save_server() {
         }
     });
 }
+
+/// US-36: the account's table predates the « au refuge » column.
+const AU_REFUGE_COLUMN_MESSAGE: &str =
+    "Compte : les articles « au refuge » sont gardés sur cet appareil (base du compte à mettre à jour).";
 
 /// US-34: the account's table predates the gear column.
 const GEAR_COLUMN_MESSAGE: &str =
@@ -833,7 +906,37 @@ fn with_gear(s: &State, html: String) -> String {
         route,
         error: s.mat_error,
     });
-    add_to_panel(&html, &section)
+    with_refuges(s, add_to_panel(&html, &section))
+}
+
+/// US-36: the « Au refuge » sub-section of the Alimentation column, the
+/// Eau column's counters with the refuges, the departure line.
+fn with_refuges(s: &State, html: String) -> String {
+    let catalogue = Catalogue::v1();
+    let section = rvui::au_refuge_section(&rvui::AuRefugeView {
+        sac: &s.au_refuge,
+        presets: &s.sac.articles,
+        catalogue: catalogue.offered(),
+        targets: &s.ctx.refuge_targets,
+        form: s
+            .rform
+            .as_ref()
+            .map(|(editing, draft)| rvui::AuRefugeFormView {
+                editing: *editing,
+                draft,
+                errors: &s.rerrors,
+            }),
+    });
+    let html = rvui::add_to_food_column(&html, &section);
+    let lines = match (&s.ctx.route_refuges, s.ctx.route_water) {
+        (Some(r), Some(w)) => rvui::route_water_lines(w, r),
+        (Some(r), None) => rvui::route_water_lines(RouteWater::default(), r),
+        _ => Vec::new(),
+    };
+    if lines.is_empty() && s.ctx.refuge_depart.is_none() {
+        return html;
+    }
+    rvui::replace_route_water(&html, &lines, s.ctx.refuge_depart.as_deref())
 }
 
 /// « 3,9 kg dont matériel 1,8 kg ».
@@ -1227,6 +1330,64 @@ fn action(name: &str, index: Option<usize>, value: Option<String>) {
                 st(|s| s.actions.push(SacAction::Gear(vec![g])));
             }
         }
+        // US-36: the « Au refuge » sub-section.
+        "r-edit" => {
+            if let Some(i) = index {
+                st(|s| {
+                    if let Some(a) = s.au_refuge.articles.get(i) {
+                        s.rform = Some((Some(i), AuRefugeDraft::from_article(a)));
+                        s.rerrors.clear();
+                    }
+                });
+                paint();
+                focus(rvui::field_id(ArticleField::Nom));
+            }
+        }
+        "r-del" => {
+            let removed = st(
+                |s| match index.filter(|i| *i < s.au_refuge.articles.len()) {
+                    Some(i) => {
+                        s.au_refuge.articles.remove(i);
+                        s.rform = None;
+                        true
+                    }
+                    None => false,
+                },
+            );
+            if removed {
+                persist();
+                paint();
+            }
+        }
+        "r-cancel" => {
+            st(|s| {
+                s.rform = None;
+                s.rerrors.clear();
+            });
+            paint();
+        }
+        "r-kind" => {
+            read_rform();
+            if let Some(k) = value.as_deref().and_then(CarbKind::parse) {
+                st(|s| {
+                    if let Some((_, d)) = s.rform.as_mut() {
+                        d.article.kind = k;
+                    }
+                });
+            }
+            paint();
+        }
+        "r-mode" => {
+            read_rform();
+            if let Some(m) = value.as_deref().and_then(Mode::parse) {
+                st(|s| {
+                    if let Some((_, d)) = s.rform.as_mut() {
+                        d.mode = m;
+                    }
+                });
+            }
+            paint();
+        }
         // US-29: the Eau column.
         "drink" => st(|s| s.actions.push(SacAction::Drink)),
         "refill" => st(|s| s.actions.push(SacAction::Refill)),
@@ -1397,7 +1558,7 @@ pub fn wire(document: &web_sys::Document) {
                 return;
             };
             let name = button.get_attribute("data-sac").unwrap_or_default();
-            if name == "save" || name == "wsave" || name == "vsave" {
+            if name == "save" || name == "wsave" || name == "vsave" || name == "r-save" {
                 // The form's submit event does it.
                 return;
             }
@@ -1420,6 +1581,7 @@ pub fn wire(document: &web_sys::Document) {
             match id.as_str() {
                 "sac-wform" => save_wform(),
                 "sac-vform" => save_vform(),
+                "sac-rform" => save_rform(),
                 _ => save_form(),
             }
         });
@@ -1447,6 +1609,16 @@ pub fn wire(document: &web_sys::Document) {
             }
         });
         listen(&host, "change", |event: Event| {
+            // US-36: « + Ajouter au refuge… » (Personnalisé, an article of
+            // the Sac, a catalogue entry).
+            if let Some(sel) = event
+                .target()
+                .and_then(|t| t.dyn_into::<HtmlSelectElement>().ok())
+                .filter(|e| e.id() == rvui::PRESET_SELECT_ID)
+            {
+                preset_chosen(&sel.value());
+                return;
+            }
             // US-31: the type select changes the clo placeholder.
             if event
                 .target()
@@ -1487,7 +1659,9 @@ pub fn wire(document: &web_sys::Document) {
             }
             event.stop_immediate_propagation();
             event.prevent_default();
-            if st(|s| s.form.is_some()) {
+            if st(|s| s.rform.is_some()) {
+                action("r-cancel", None, None);
+            } else if st(|s| s.form.is_some()) {
                 action("cancel", None, None);
             } else if st(|s| s.wform.is_some()) {
                 action("wcancel", None, None);
@@ -1505,6 +1679,98 @@ pub fn wire(document: &web_sys::Document) {
         handler.forget();
         expose_hooks(&window);
     }
+}
+
+/// US-36: the « Au refuge » form's inputs into its draft.
+fn read_rform() {
+    for f in ArticleField::ALL {
+        if let Some(input) =
+            element(rvui::field_id(f)).and_then(|e| e.dyn_into::<HtmlInputElement>().ok())
+        {
+            let value = input.value();
+            st(|s| {
+                if let Some((_, d)) = s.rform.as_mut() {
+                    d.article.set(f, &value);
+                }
+            });
+        }
+    }
+    if let Some(sel) =
+        element(rvui::TARGET_SELECT_ID).and_then(|e| e.dyn_into::<HtmlSelectElement>().ok())
+    {
+        let value = sel.value();
+        st(|s| {
+            if let Some((_, d)) = s.rform.as_mut() {
+                d.cible = value;
+            }
+        });
+    }
+}
+
+/// US-36: the add picker: `perso`, `sac:<i>` (the article's typed values
+/// copied) or `cat:<id>` (a verified catalogue entry).
+fn preset_chosen(value: &str) {
+    let draft = st(|s| {
+        if value == "perso" {
+            Some(AuRefugeDraft::personnalise())
+        } else if let Some(i) = value
+            .strip_prefix("sac:")
+            .and_then(|i| i.parse::<usize>().ok())
+        {
+            s.sac.articles.get(i).map(AuRefugeDraft::from_sac_article)
+        } else if let Some(id) = value.strip_prefix("cat:") {
+            Catalogue::v1()
+                .offered()
+                .into_iter()
+                .find(|e| e.id == id)
+                .map(AuRefugeDraft::from_catalogue)
+        } else {
+            None
+        }
+    });
+    if let Some(d) = draft {
+        st(|s| {
+            s.rform = Some((None, d));
+            s.rerrors.clear();
+            s.message = None;
+        });
+        paint();
+        focus(rvui::field_id(ArticleField::Nom));
+    }
+}
+
+fn save_rform() {
+    read_rform();
+    let result = st(|s| -> Option<bool> {
+        let (editing, draft) = s.rform.clone()?;
+        Some(match draft.validate() {
+            Ok(a) => {
+                match editing {
+                    Some(i) if i < s.au_refuge.articles.len() => s.au_refuge.articles[i] = a,
+                    Some(_) => {}
+                    None => {
+                        if let Err(e) = s.au_refuge.add(a) {
+                            s.message = Some(e.to_string());
+                            return Some(false);
+                        }
+                    }
+                }
+                s.rform = None;
+                s.rerrors.clear();
+                true
+            }
+            Err(errors) => {
+                s.rerrors = errors;
+                false
+            }
+        })
+    });
+    match result {
+        Some(true) => persist(),
+        Some(false) => st(|s| s.painted.clear()),
+        None => {}
+    }
+    paint();
 }
 
 /// US-34: a typed mass (decimal comma, kg); refused outside 0,01 … 3 kg.
@@ -1634,6 +1900,25 @@ fn info_json() -> String {
             "materielError": s.mat_error,
             "gear": gear,
             "gearRoute": s.ctx.gear_route.as_ref().map(|(n, b, l)| serde_json::json!({"name": n, "badge": b, "lines": l})),
+            "auRefuge": s.au_refuge.articles,
+            "auRefugeColumnMissing": s.au_refuge_column_missing,
+            "rform": s.rform.as_ref().map(|(e, d)| serde_json::json!({
+                "editing": e, "nom": d.article.nom, "glucides": d.article.glucides,
+                "masse": d.article.masse, "kind": d.article.kind.key(), "mode": d.mode.key(), "cible": d.cible,
+            })),
+            "rerrors": s.rerrors.iter().map(|(f, e)| serde_json::json!({"field": rvui::field_id(*f), "message": e})).collect::<Vec<_>>(),
+            "catalogueEntries": Catalogue::v1().offered().len(),
+            "refugeTargets": s.ctx.refuge_targets,
+            "routeRefuges": s.ctx.route_refuges.as_ref().map(|r| serde_json::json!({
+                "open": r.open, "unverified": r.unverified,
+                "closed": r.closed.iter().map(|(n, t)| serde_json::json!({"name": n, "at": rvui::clock_fr(*t)})).collect::<Vec<_>>(),
+                "depart": r.depart.as_ref().map(|(n, e)| serde_json::json!({"name": n, "state": e.key()})),
+            })),
+            "routeWaterLines": match (&s.ctx.route_refuges, s.ctx.route_water) {
+                (Some(r), w) => rvui::route_water_lines(w.unwrap_or_default(), r),
+                _ => Vec::new(),
+            },
+            "refugeDepart": s.ctx.refuge_depart,
         });
         let mut out = serde_json::json!({
             "open": s.open,
@@ -1719,6 +2004,7 @@ fn debug_set(options: JsValue) -> String {
     let mut refused = Vec::new();
     let mut refused_water = Vec::new();
     let mut refused_clothing = Vec::new();
+    let mut refused_au = Vec::new();
     st(|s| {
         if v["clear"].as_bool() == Some(true) {
             s.sac.articles.clear();
@@ -1792,6 +2078,23 @@ fn debug_set(options: JsValue) -> String {
                 }
             }
         }
+        // US-36: `auRefuge` replaces the « Au refuge » articles (invalid
+        // ones refused, listed as `refusedAuRefuge`); `auRefugePreset:
+        // "perso" | "sac:0" | "cat:<id>"` opens the form like the picker.
+        if let Some(items) = v["auRefuge"].as_array() {
+            s.au_refuge.articles.clear();
+            for (k, item) in items.iter().enumerate() {
+                match serde_json::from_value::<rv::AuRefuge>(item.clone()) {
+                    Ok(a) if a.is_valid() => {
+                        if s.au_refuge.add(a).is_err() {
+                            refused_au.push(k);
+                        }
+                    }
+                    _ => refused_au.push(k),
+                }
+            }
+            s.rform = None;
+        }
         if v.get("duree_h").is_some() {
             s.sac.duree_prevue_h = v["duree_h"]
                 .as_f64()
@@ -1815,10 +2118,14 @@ fn debug_set(options: JsValue) -> String {
         }
     });
     persist();
+    if let Some(p) = v["auRefugePreset"].as_str() {
+        preset_chosen(p);
+    }
     if is_open() {
         paint();
     }
     serde_json::json!({
+        "refusedAuRefuge": refused_au,
         "refused": refused,
         "refusedContenants": refused_water,
         "refusedVetements": refused_clothing,

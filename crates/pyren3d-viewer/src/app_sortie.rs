@@ -46,6 +46,8 @@ use crate::trail_mode::{self as ui, TrailAction};
 
 /// The automatic-action pills (3 s), grouped at ×20 and beyond.
 const ACTION_PILL_S: f64 = 3.0;
+/// US-36: a direction key ended the stop at a refuge.
+const REFUGE_INTERRUPTED: &str = "Arrêt au refuge interrompu · eau versée gardée, achats non faits";
 const READY_PILL_S: f64 = 6.0;
 /// The ghost's time slice per frame, ms.
 const SLICE_MS: f64 = 8.0;
@@ -614,6 +616,7 @@ impl App {
             }
         };
         let (water, potable) = self.water_points_local();
+        let sites = self.ravit.sites.clone();
         let mut profile = RouteProfile::build(
             sp(),
             &RouteInput {
@@ -641,6 +644,8 @@ impl App {
             )
         });
         super::app_materiel::note_profile_ms(super::now_ms() - t0, profile.pts.len());
+        // US-36 (D32-16): the refuges within 30 m, one entry per passage.
+        profile.enrich_refuges(&Params::v1().refuges, &sites);
         Some(profile)
     }
 
@@ -740,7 +745,10 @@ impl App {
 
     /// `(sunset, scene time now)`, Unix s.
     fn sortie_sun(&self) -> (Option<f64>, f64) {
-        let start = self.scene_unix_ms() / 1_000.0;
+        // US-36, test hook: `pyren3dRefugeSet({ time })` forces the start.
+        let start = self
+            .refuge_start_override()
+            .unwrap_or(self.scene_unix_ms() / 1_000.0);
         let lat = self.layout.projection.center_lat_deg;
         let lon = self.layout.projection.center_lon_deg;
         (
@@ -1041,7 +1049,18 @@ impl App {
         };
         let held = self.sortie.guard.is_some() || self.sortie.bilan_open;
         self.sortie_auto_pause(dt);
-        let scene_s = self.scene_unix_ms() / 1_000.0;
+        let scene_s = self
+            .refuge_start_override()
+            .unwrap_or(self.scene_unix_ms() / 1_000.0);
+        // US-36: a direction key interrupts the stop at a refuge (the
+        // water poured is kept, the purchases are not made).
+        if moving_keys {
+            if let Some(physio) = self.trail.physio.as_mut() {
+                if physio.run.phase == Phase::Running && physio.run.refuge_interrupt() {
+                    ui::show_pill(REFUGE_INTERRUPTED, 3.0, false, now);
+                }
+            }
+        }
         let Some(physio) = self.trail.physio.as_mut() else {
             return;
         };
@@ -1685,6 +1704,9 @@ impl App {
         let plan = self.sac_plan_g_h(&sac);
         let lat = self.layout.projection.center_lat_deg;
         let lon = self.layout.projection.center_lon_deg;
+        // US-36: the refuges and a copy of the Sac's « au refuge » articles.
+        let sites = self.refuge_sites();
+        let au_refuge = crate::sac::au_refuge().articles;
         let Some(g) = self.sortie.ghost.as_mut() else {
             return;
         };
@@ -1705,7 +1727,7 @@ impl App {
             zone: g.zone,
             ghost: true,
         };
-        g.run = Some(GhostRun::new(rt, route, setup));
+        g.run = Some(GhostRun::with_refuges(rt, route, setup, sites, au_refuge));
         g.started_ms = super::now_ms();
         g.summary = None;
         g.points.clear();
@@ -2096,6 +2118,11 @@ impl App {
                 "stepMs": g.step_ms,
                 "partial": g.run.as_ref().is_some_and(|r| r.sortie.partial),
                 "alerts": g.summary.as_ref().map(|s| s.alerts.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>()),
+                "vigilance": g.summary.as_ref().map(|s| s.vigilance.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>()),
+                "refugeEvents": g.run.as_ref().map(|r| r.sortie.events.iter().filter_map(|e| {
+                    let k = pyren3d_terrain::sortie::bilan::event_key(&e.kind);
+                    k.starts_with("refuge").then(|| serde_json::json!({"tS": e.t_s, "key": k}))
+                }).collect::<Vec<_>>()),
                 "totals": g.summary.as_ref().map(|s| serde_json::json!({
                     "totalS": s.totals.total_s, "movingS": s.totals.moving_s,
                     "distanceM": s.totals.distance_m, "ascentM": s.totals.ascent_m,
@@ -2146,6 +2173,7 @@ impl App {
                 "events": b.events.len(),
                 "estimate": b.estimate.as_ref().map(|e| e.gap_pct),
                 "stored": page::load_bilan().is_some(),
+                "refuges": b.refuges,
             })),
             "ghost": ghost,
         });

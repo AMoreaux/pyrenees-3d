@@ -26,11 +26,24 @@ pub struct GhostRun {
 impl GhostRun {
     /// From the start of `route`, with a copy of the Réaliste (its Sac
     /// loaded). The setup's gestion is forced to « Automatique ».
-    pub fn new(rt: Realiste, route: RouteProfile, mut setup: Setup) -> Self {
+    pub fn new(rt: Realiste, route: RouteProfile, setup: Setup) -> Self {
+        Self::with_refuges(rt, route, setup, Vec::new(), Vec::new())
+    }
+
+    /// US-36: with the refuges of the area and a copy of the Sac's « au
+    /// refuge » articles (the ghost never consumes the Sac).
+    pub fn with_refuges(
+        rt: Realiste,
+        route: RouteProfile,
+        mut setup: Setup,
+        sites: Vec<crate::ravitaillement::proximite::RefugeSite>,
+        articles: Vec<crate::ravitaillement::au_refuge::AuRefuge>,
+    ) -> Self {
         setup.ghost = true;
         setup.gestion = Gestion::Auto;
         let start = route.pts.first().map(|q| [q.x, q.y, q.h]);
         let mut sortie = Sortie::new(rt, Some(route), setup);
+        sortie.set_refuges(sites, articles);
         sortie.mult_index = 0;
         let done = match start {
             Some(pos) => {
@@ -139,6 +152,8 @@ fn short_alert(k: AlertKind) -> &'static str {
         AlertKind::GearMissing { .. } => "matériel requis absent du Sac",
         AlertKind::GroundFreezes { .. } => "sol gelé sans crampons, progression précaire",
         AlertKind::Storm { .. } => "orage annoncé, continué",
+        AlertKind::RefugeUnverified { .. } => "refuge à ouverture non vérifiée, non utilisé",
+        AlertKind::RefugeClosed { .. } => "refuge fermé, achats prévus non faits",
         _ => "alerte",
     }
 }
@@ -279,6 +294,18 @@ pub fn summary(run: &GhostRun) -> Summary {
     if let Some(at) = flasks {
         water_text.push_str(&format!(" · flasques vides à {}", hm(at)));
     }
+    // US-36: the refills at a refuge.
+    let refuge_refills: Vec<(u32, String)> = s
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EventKind::RefugeWater { refuge, .. } => Some((e.t_s, refuge.clone())),
+            _ => None,
+        })
+        .collect();
+    water_text.push_str(&crate::ravitaillement::ui::ghost_water_suffix(
+        &refuge_refills,
+    ));
     let water = (
         if dehyd.is_some() || flasks.is_some() {
             Status::Alert

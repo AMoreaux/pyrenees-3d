@@ -96,6 +96,22 @@ impl App {
                         )
                     })
                     .collect();
+                // US-36: the guarded refuges and gîtes of the route.
+                let mut stops = stops;
+                stops.extend(
+                    p.refuges
+                        .iter()
+                        .filter(|r| {
+                            !r.departure
+                                && matches!(
+                                    r.kind,
+                                    pyren3d_terrain::RefugeKind::Garde
+                                        | pyren3d_terrain::RefugeKind::Gite
+                                )
+                        })
+                        .map(|r| (r.d / total * e, format!("Refuge · {}", r.name))),
+                );
+                stops.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let top = p.pts.iter().map(|q| q.h).fold(f64::MIN, f64::max);
                 (Some(*e), top, stops)
             }

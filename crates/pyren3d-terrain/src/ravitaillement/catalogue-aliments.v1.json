@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "Catalogue d'aliments (US-36, choix 36.1 C ; rempli par l'US-38). Livré vide : aucune valeur inventée. Chaque entrée porte id, nom, marque, glucides_g_par_portion, kind (glucose | glucose_fructose), masse_g_par_portion, statut_verification (« verifie » seulement est proposé, décision 38.2) et source.",
+  "entrees": []
+}

@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "consulte_le": "2026-12-12",
+  "note": "Saisons de gardiennage US-36 (D36-2). Aucune date inventée : chaque ligne cite sa source officielle et la date de consultation. Sans ligne : « Ouverture non vérifiée ». Dates de période inclusives (journée entière), heure locale Europe/Paris. Horaires de service 7 h – 21 h = hypothèse designer D36-3 (aucune source ne précise d'horaire).",
+  "horaires_service": {
+    "debut": "07:00",
+    "fin": "21:00",
+    "source": "hypothèse designer D36-3"
+  },
+  "refuges": [
+    {
+      "osm_id": "way/220270171",
+      "nom": "Refugio de la Renclusa",
+      "regle": "toute_annee",
+      "libelle": "gardé toute l'année",
+      "sources": [
+        {
+          "url": "https://renclusa.com/el-refugio/",
+          "gestionnaire": "Refugio de la Renclusa (site officiel)",
+          "citation": "Está abierto y guardado durante todo el año"
+        },
+        {
+          "url": "https://www.fam.es/refugios/listado-de-refugios/renclusa",
+          "gestionnaire": "Federación Aragonesa de Montañismo",
+          "citation": "GUARDADO Guardado todo el año."
+        }
+      ],
+      "consulte_le": "2026-12-12"
+    },
+    {
+      "osm_id": "way/390374444",
+      "nom": "Refugio Cap de Llauset",
+      "regle": "toute_annee",
+      "libelle": "gardé toute l'année",
+      "sources": [
+        {
+          "url": "https://www.fam.es/refugios/listado-de-refugios/llauset",
+          "gestionnaire": "Federación Aragonesa de Montañismo",
+          "citation": "GUARDADO Guardado todo el año."
+        },
+        {
+          "url": "https://refugiodellauset.es/el-refugio-de-lauset/",
+          "gestionnaire": "Refugio Cap de Llauset (site officiel)",
+          "citation": "es el refugio de montaña guardado todo el año más elevado del Pirineo (2425m)"
+        }
+      ],
+      "consulte_le": "2026-12-12"
+    },
+    {
+      "osm_id": "way/326817179",
+      "nom": "Refuge du Portillon",
+      "regle": "periodes",
+      "annees_couvertes": [
+        2026
+      ],
+      "periodes": [
+        {
+          "debut": "2026-05-14",
+          "fin": "2026-10-18"
+        }
+      ],
+      "libelle": "du 14 mai au 18 octobre 2026",
+      "sources": [
+        {
+          "url": "https://refugeduportillon.ffcam.fr/FR_home.html",
+          "gestionnaire": "FFCAM (site officiel du refuge)",
+          "citation": "Période de gardiennage Du 14 mai au 18 octobre 2026"
+        }
+      ],
+      "consulte_le": "2026-12-12",
+      "remarque": "Hors des années couvertes (ex. 2027) : Ouverture non vérifiée."
+    },
+    {
+      "osm_id": "way/1190012180",
+      "nom": "Refuge de Vénasque",
+      "regle": "enveloppe_approx",
+      "recurrent": true,
+      "enveloppe": {
+        "debut_mm_jj": "06-01",
+        "fin_mm_jj": "10-15"
+      },
+      "libelle": "de début juin à fin septembre/début octobre (selon conditions)",
+      "sources": [
+        {
+          "url": "https://refugedevenasque.ffcam.fr/FR_home.html",
+          "gestionnaire": "FFCAM (site officiel du refuge)",
+          "citation": "Période de gardiennage De début juin à fin septembre/début octobre (selon conditions)"
+        },
+        {
+          "url": "https://refugedevenasque.ffcam.fr/FR_home.html",
+          "gestionnaire": "FFCAM (site officiel du refuge)",
+          "citation": "ATTENTION, LE REFUGE N'EST PAS GARDÉ ACTUELLEMENT (consulté le 12 déc. 2026)"
+        }
+      ],
+      "consulte_le": "2026-12-12",
+      "remarque": "Dates imprécises (« début juin », « fin septembre/début octobre », « selon conditions ») : à l'intérieur de l'enveloppe large 1er juin – 15 oct. → « Ouverture non vérifiée » (jamais « ouvert ») ; hors enveloppe → « Fermé · gardé de début juin à fin septembre/début octobre (selon conditions) ». L'enveloppe 06-01 / 10-15 est la lecture la plus large du texte source, à confirmer par le PO."
+    }
+  ],
+  "non_verifies": [
+    {
+      "osm_id": "way/188469292",
+      "nom": "Refugi dera Artiga de Lin",
+      "raison": "Aucune période de gardiennage publiée sur le site officiel artigadelin.com (consulté le 12 déc. 2026) ; pyrenees-refuges.com indique seulement « gardé l'été », sans dates. → « Ouverture non vérifiée »."
+    }
+  ]
+}

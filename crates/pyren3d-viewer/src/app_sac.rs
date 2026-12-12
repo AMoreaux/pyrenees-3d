@@ -55,6 +55,8 @@ pub(super) struct SacAppState {
     low_shown: bool,
     /// US-29: the water points of the route of « Partir en Réaliste ».
     pub route_water: Option<RouteWater>,
+    /// US-36: the refuges of that route at their estimated passage.
+    pub route_refuges: Option<pyren3d_terrain::ravitaillement::proximite::RouteRefuges>,
     /// The water pill on screen (ours).
     water_pill: Option<String>,
     /// US-31: the isolation bar (rebuilt with the banner).
@@ -514,6 +516,30 @@ impl App {
             self.discover_focus_water()
         };
         let band = self.sac_band();
+        // US-36: the refuges of the route (counted apart in the Eau
+        // column), the departure from a refuge, the Sac's targets.
+        let route_refuges = if run.is_some() {
+            self.sac.route_refuges.clone().or_else(|| {
+                let r = self.trail_run()?;
+                let route = r.route.as_ref()?;
+                let start = if r.started() {
+                    r.setup.start_unix_s
+                } else {
+                    self.refuge_start_override()
+                        .unwrap_or(self.scene_unix_ms() / 1_000.0)
+                };
+                Some(pyren3d_terrain::ravitaillement::proximite::route_refuges(
+                    &route.refuges,
+                    &self.ravit.sites,
+                    start,
+                    self.sac.route_s.unwrap_or(0.0),
+                    route.total_m(),
+                ))
+            })
+        } else {
+            self.discover_focus_refuges()
+        };
+        let refuge_depart = self.sac_refuge_depart(route_refuges.as_ref());
         Ctx {
             banner,
             banner_altitude_m: alt,
@@ -537,7 +563,41 @@ impl App {
             gear_route: self.gear_route_hint(),
             meteo_band: band.as_ref().map(|b| b.0.clone()),
             meteo_band_info: band.map(|b| b.1).unwrap_or_default(),
+            refuge_targets: self.refuge_targets(),
+            route_refuges,
+            refuge_depart,
         }
+    }
+
+    /// US-36 « Départ : refuge gardé · eau disponible »: the Réaliste at
+    /// « Prête » within 30 m of a guarded refuge or gîte, else the route
+    /// starting at one.
+    fn sac_refuge_depart(
+        &self,
+        route: Option<&pyren3d_terrain::ravitaillement::proximite::RouteRefuges>,
+    ) -> Option<String> {
+        use pyren3d_terrain::ravitaillement::ui::depart_line;
+        let ready = self
+            .trail_run()
+            .is_some_and(|r| r.phase == pyren3d_terrain::sortie::sim::Phase::Ready);
+        if ready && self.trail_realiste_active() {
+            let feet = self.trail_feet();
+            let p = &Params::v1().refuges;
+            let now = self
+                .refuge_start_override()
+                .unwrap_or(self.scene_unix_ms() / 1_000.0);
+            if let Some(s) = self
+                .ravit
+                .sites
+                .iter()
+                .find(|s| s.guarded() && s.dist([feet[0], feet[2]]) <= p.rayon_m)
+            {
+                return depart_line(s, &s.etat(now));
+            }
+        }
+        let (name, etat) = route?.depart.clone()?;
+        let site = self.ravit.sites.iter().find(|s| s.name == name)?;
+        depart_line(site, &etat)
     }
 
     /// The Réaliste is running (its engine exists).
