@@ -328,6 +328,24 @@ Présenter chaque lieu inconnu en silhouette. À la première visite, révéler 
 
 Vérifier que les effectifs du massif permettent chaque seuil. Sinon, ajuster la liste avant publication. Les zones sont celles du personnage fictif.
 
+## Records et classements mondiaux
+
+**Participation facultative.** Chaque aventurier conserve ses records personnels dans le carnet, y compris hors connexion. Un joueur connecté peut choisir de publier ses performances vérifiées. Désactiver la publication par défaut et permettre de retirer ses résultats publics. Ne jamais conditionner une récompense, une ascension ou la progression à cette participation.
+
+**Livre d’or de chaque sommet.** Afficher le nombre d’ascensions publiques vérifiées, le nombre d’aventuriers distincts, le record mondial du jeu, le record personnel et le rang du joueur si son résultat est classé. Distinguer visuellement un record personnel hors ligne d’un résultat public. Une revisite valide compte comme ascension supplémentaire, mais seul le meilleur chrono de chaque concurrent apparaît dans le classement correspondant.
+
+| Classement | Règle de comparaison |
+| --- | --- |
+| Ascension d’un sommet | Même point de départ et même sommet. Distinguer les départs de La Besurta et de La Rencluse pour l’Aneto. |
+| Segment | Même tronçon identifié, même sens, mêmes points de contrôle franchis dans l’ordre. |
+| Cordée | Tableau distinct du solo. Chronométrer du départ du premier à l’arrivée du dernier membre de la cordée validée. Publier le résultat collectif avec l’accord de tous. |
+| Endurance | Distance maximale et D+ maximal en une expédition sans secours, dans deux tableaux distincts. |
+| Exploration | Nombre d’ascensions par sommet, nombre de sommets distincts et pourcentage du passeport complété sur une même version du catalogue. |
+
+**Chronométrage.** Utiliser le temps simulé écoulé entre les points de contrôle, arrêts en jeu compris. Conserver le contexte de la tentative, notamment la voie, les conditions du terrain et la météo. Les règles de comparaison entre conditions différentes restent à préciser. Les secours et déplacements instantanés ne peuvent établir un record.
+
+**Validation côté serveur.** Vérifier l’état de départ du personnage, les temps de passage, les déplacements, les conditions et le respect des règles d’équipement et de cordée avant publication. Une sauvegarde synchronisée ou un temps déclaré par le client ne suffisent pas. Une tentative hors connexion ou invérifiable reste personnelle. Dédupliquer les résultats par tentative et calculer les statistiques publiques uniquement à partir des réussites vérifiées et publiées. Afficher le pseudonyme et la performance sans exposer la trace détaillée, le profil physiologique ou le contenu du sac.
+
 ## Monde partagé
 
 **Objectif V1.** Accueillir 100 joueurs actifs simultanément dans le même massif, capables de se déplacer, de se croiser et d’interagir. Le [plafond actuel de huit émetteurs](../crates/pyren3d-terrain/src/multiplayer/spec.rs) doit être levé pour Aventure. Une session qui ne peut que recevoir les positions des autres joueurs ne compte pas comme un joueur actif dans le test.
@@ -423,7 +441,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 ### Écriture et reprise
 
 1. Isoler les règles dans un module Rust Aventure à créer. Le navigateur transmet les actions et affiche les résultats. Conserver la version du format et des règles, l’identifiant de sortie, le dernier pas traité et la révision distante de départ.
-2. Enregistrer ensemble identifiant de l’aventure, nom du personnage, apparence, accessoires débloqués et portés, position, horodatage réel du dernier pas, durée simulée, état physiologique complet, graine et état des imprévus, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac et emplacements, état de la frontale, puissance, charge et rechanges, configurations nommées, réserve, solde, fractions, gains bruts de la sortie, statut et motif du secours, dernier point de repli accessible en solo, statistiques d’autonomie, fiches du passeport, découvertes, exploits, objectif épinglé, progression et primes d’expédition déjà attribuées. Exclure les invitations et positions des autres joueurs.
+2. Enregistrer ensemble identifiant de l’aventure, nom du personnage, apparence, accessoires débloqués et portés, position, horodatage réel du dernier pas, durée simulée, état physiologique complet, graine et état des imprévus, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac et emplacements, état de la frontale, puissance, charge et rechanges, configurations nommées, réserve, solde, fractions, gains bruts de la sortie, statut et motif du secours, dernier point de repli accessible en solo, statistiques d’autonomie, fiches du passeport, découvertes, exploits, records personnels, objectif épinglé, progression et primes d’expédition déjà attribuées. Exclure les invitations et positions des autres joueurs.
 3. Écrire localement en une transaction après achat, observation, exploit, apparition ou résolution d’un imprévu ou secours, au début et à la fin de chaque sieste ou sommeil, et toutes les 15 secondes en mouvement ou pendant un repos chronométré. Tenter aussi une écriture lors du passage en arrière-plan. Prévenir les écritures concurrentes entre onglets. Confirmer l’achat après enregistrement local du débit et de l’objet. Si cette écriture échoue, conserver l’état précédent et avertir le joueur.
 4. Regrouper les changements pour espacer les envois au serveur. Demander une synchronisation après les étapes importantes, à la sortie du mode et sur action « Synchroniser maintenant » avant de changer d’appareil. N’afficher « Synchronisé » qu’après confirmation de la dernière version. Réessayer un envoi interrompu sans rejouer les transactions.
 5. Contrôler la révision côté serveur à chaque écriture. Si deux appareils ont progressé depuis la même révision, préserver les deux copies et proposer un choix explicite avec date, position, durée de sortie et solde. Une différence d’heure entre appareils ne doit jamais provoquer un écrasement automatique.
@@ -458,6 +476,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 | 5 ter. Cordées | À 2, 3 et 4 joueurs, tester l’encordement, la limite de distance, le changement de premier, le portage et les dons. Refuser un cinquième membre, un baudrier manquant et un groupe sans corde. Tester le sommet réservé en guidage et hors sentier. Vérifier le tampon commun et l’absence de doublons après reprise. |
 | 5 quater. Déconnexion | Tester une reconnexion à 179 secondes puis une expiration à 180 secondes réelles. Couper la liaison du premier et du seul porteur de corde. Vérifier la poursuite à deux en Alpinisme si le matériel le permet, le refus à deux en Expédition, le remplacement sur place, le repli sans accès au sommet et le secours à zéro goutte si le repli est impossible. Vérifier qu’une reprise tardive ne téléporte personne et ne duplique aucun objet. |
 | 5 quinquies. Conditions | À contour fixe, comparer neige et glace découverte sur les trois voies de l’Aneto. À météo identique, varier le contour pour tester une traversée supprimée et une autre qui reste obligatoire. Contrôler séparément matériel et corde, le maintien d’un obstacle rocheux, la cohérence entre deux appareils, le repli et le maintien des règles en cas de donnée manquante. |
+| 6. Classements | Vérifier qu’un meilleur temps hors ligne reste personnel. Comparer deux départs différents vers le même sommet, un segment en sens inverse, un passage manquant et une cordée dont un membre refuse la publication. Rejouer un envoi sans doubler une ascension. Retirer un résultat et recalculer rangs et totaux publics. |
 
 **Mesure de charge.** Pour chaque scénario, relever le délai de réception des positions au 95e percentile, le débit par joueur, les déconnexions, la fluidité sur ordinateur et téléphone et le coût par heure. Rejouer le test au-delà de 100 joueurs pour identifier le premier facteur limitant.
 
