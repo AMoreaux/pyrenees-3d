@@ -62,7 +62,7 @@ Les [neuf aptitudes](../crates/pyren3d-terrain/src/physio/aptitudes.rs) utilisen
 | Endurance | Minutes actives au-delà des 15 premières de chaque sortie | 15 / 60 / 240 / 960 |
 | Récupération | Cycles de souffle de moins de 50 % à plus de 90 % en mouvement | 3 / 15 / 60 / 240 |
 
-Afficher immédiatement le rang acquis et appliquer le nouveau profil au prochain départ après repos. Conserver les compteurs excédentaires. Pour la VO₂ max, tester un gain de 1 après 1, 3, 6, 10 heures actives puis aux seuils triangulaires suivants, plafond de 55. Comparer au profil de référence sur le même trajet avant de figer ces valeurs. Si le cumul des neuf scores faibles rend le départ impraticable, relever le score initial commun.
+Afficher immédiatement le rang acquis et appliquer le nouveau profil au réveil après un sommeil complet au refuge. Conserver les compteurs excédentaires. Pour la VO₂ max, tester un gain de 1 après 1, 3, 6, 10 heures actives puis aux seuils triangulaires suivants, plafond de 55. Comparer au profil de référence sur le même trajet avant de figer ces valeurs. Si le cumul des neuf scores faibles rend le départ impraticable, relever le score initial commun.
 
 ## Gouttes de sueur
 
@@ -100,7 +100,23 @@ Associer chaque article à une référence compatible du catalogue avant publica
 
 Débiter et livrer en une seule opération. Refuser un solde insuffisant, un doublon de matériel durable ou une référence indisponible. Un consommable disparaît à l’utilisation. Boire, manger et remplir suivent les règles du simulateur.
 
-**Repos et échec** • Au refuge gardé, le repos gratuit clôt la sortie, affiche le bilan et initialise une nouvelle sortie avec le profil actualisé. Conserver l’inventaire et ses quantités. En cas de blocage ou d’abandon, proposer un retour confirmé au dernier refuge gardé visité, sinon au départ. Conserver gains acquis et consommations, sans créditer le trajet de retour. Aucun joueur ne doit rester bloqué faute de gouttes.
+### Se reposer et se ravitailler
+
+Les trois formes de repos sont gratuites. La sieste et le sommeil sont disponibles à toute heure dans les refuges gardés. Leurs durées sont propres à Aventure et laissent les [règles de sommeil de Course](sommeil-ultra.md) inchangées.
+
+| Action | Durée réelle | Effet sur le personnage et la sortie |
+| --- | --- | --- |
+| S’arrêter en chemin ou au refuge | Libre | Le personnage reste immobile et récupère naturellement selon le simulateur. La sortie continue. La mise en pause du jeu, elle, fige les compteurs du personnage. |
+| Faire une sieste | 30 secondes | Réduire la fatigue mentale et la somnolence. Poursuivre la même sortie avec les aptitudes actuelles. |
+| Dormir au refuge | 2 minutes | Au réveil, effacer les six fatigues et la somnolence, sécher les vêtements, clôturer la sortie et afficher le bilan. Appliquer les progrès acquis et commencer une nouvelle sortie au même refuge. |
+
+Le repos ne procure ni eau ni calories. Les apports déjà consommés continuent à être assimilés. Manger restaure progressivement les réserves selon le repas et boire réhydrate selon la quantité absorbée. Au changement de sortie, conserver les réserves énergétiques, le bilan hydrique, la digestion en cours, les quantités du sac et le niveau des contenants. Le remplissage reste une action distincte.
+
+Afficher le temps restant sans appliquer le multiplicateur ×3,25 aux deux comptes à rebours. La météo, le soleil et les horaires du refuge suivent l’heure réelle. Une mise en pause ou une fermeture du jeu suspend le décompte. À la reprise, continuer à partir du temps restant enregistré. Appliquer les effets de fin une seule fois, sans attribuer de gouttes ni d’expérience pour le temps de repos.
+
+### Retour en cas d’échec
+
+En cas de blocage ou d’abandon, proposer un retour confirmé au dernier refuge gardé visité, sinon au départ. Conserver gains acquis et consommations, sans créditer le trajet de retour. Aucun joueur ne doit rester bloqué faute de gouttes.
 
 ## Apparence 3D de chaque référence
 
@@ -147,8 +163,8 @@ Les cordées physiques, le matériel collectif et les voies exigeant plusieurs j
 ### Écriture et reprise
 
 1. Isoler les règles dans un module Rust Aventure à créer. Le navigateur transmet les actions et affiche les résultats. Conserver la version du format et des règles, l’identifiant de sortie, le dernier pas traité et la révision distante de départ.
-2. Enregistrer ensemble position, horodatage réel du dernier pas, durée simulée, état physiologique complet, actions en cours, dernier refuge gardé visité, compteurs, profil actif, sac, réserve, solde, fractions, découvertes et exploits. Exclure les invitations et positions des autres joueurs.
-3. Écrire localement en une transaction après achat, observation, exploit, repos et toutes les 15 secondes en mouvement. Tenter aussi une écriture lors du passage en arrière-plan. Prévenir les écritures concurrentes entre onglets. Confirmer l’achat après enregistrement local du débit et de l’objet. Si cette écriture échoue, conserver l’état précédent et avertir le joueur.
+2. Enregistrer ensemble position, horodatage réel du dernier pas, durée simulée, état physiologique complet, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac, réserve, solde, fractions, découvertes et exploits. Exclure les invitations et positions des autres joueurs.
+3. Écrire localement en une transaction après achat, observation, exploit, au début et à la fin de chaque sieste ou sommeil, et toutes les 15 secondes en mouvement ou pendant un repos chronométré. Tenter aussi une écriture lors du passage en arrière-plan. Prévenir les écritures concurrentes entre onglets. Confirmer l’achat après enregistrement local du débit et de l’objet. Si cette écriture échoue, conserver l’état précédent et avertir le joueur.
 4. Regrouper les changements pour espacer les envois au serveur. Demander une synchronisation après les étapes importantes, à la sortie du mode et sur action « Synchroniser maintenant » avant de changer d’appareil. N’afficher « Synchronisé » qu’après confirmation de la dernière version. Réessayer un envoi interrompu sans rejouer les transactions.
 5. Contrôler la révision côté serveur à chaque écriture. Si deux appareils ont progressé depuis la même révision, préserver les deux copies et proposer un choix explicite avec date, position, durée de sortie et solde. Une différence d’heure entre appareils ne doit jamais provoquer un écrasement automatique.
 6. À la reprise, restaurer le personnage au dernier pas enregistré, puis actualiser le soleil et la météo à l’heure réelle sans créditer l’absence. Si une version est illisible, préserver la copie et proposer une récupération explicite. La copie locale reste modifiable par le joueur. Aucun classement économique en V1.
@@ -162,6 +178,7 @@ Les cordées physiques, le matériel collectif et les voies exigeant plusieurs j
 | 2. Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
 | 2 bis. Apparence | Vérifier qu’un visuel 3D existe pour chaque identifiant du catalogue. Sur ordinateur et téléphone, comparer deux variantes, essayer sans acheter, équiper puis ranger un article. Vérifier le rendu en mouvement, après reprise et depuis un second joueur. |
 | 3. Progression | Tester chaque seuil juste avant et à égalité, la récupération après repos, les fractions de gouttes, le calcul des 400 gouttes et la répétition du trajet. Vérifier que les pas refusés ne rapportent rien. |
+| 3 bis. Repos | À zéro goutte, comparer arrêt, sieste de 30 secondes et sommeil de 2 minutes réelles. Reprendre à mi-sommeil sur un autre appareil après synchronisation. Vérifier un seul bilan, l’application unique des aptitudes, le séchage et l’absence de remplissage automatique ou de gains pendant le repos. |
 | 4. Persistance | Rattacher une partie visiteur, couper le réseau en montée, acheter hors connexion et rouvrir le jeu. Reconnecter, synchroniser puis reprendre sur téléphone. Comparer position, fatigue, solde et quantités au dernier pas synchronisé. Vérifier qu’aucun gain ne provient de l’absence. |
 | 4 bis. Conflits et confidentialité | Interrompre un achat, rejouer un envoi, ouvrir deux onglets puis faire progresser deux appareils séparément. Vérifier la résolution explicite sans perte silencieuse ni doublon. Changer de compte et vérifier que le second ne peut ni consulter ni remplacer la partie du premier, y compris via une synchronisation en attente. |
 | 5. Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. En saison, tester le passage de 20 h 59 à 21 h puis la réouverture à 7 h. Seuls les repas chauds changent de disponibilité. Hors saison, vérifier le maintien des quatre services permanents. En 4 minutes réelles de marche continue, vérifier 13 minutes d’effort simulé et 4 minutes d’évolution solaire et météo. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier que les passages restent accessibles. |
