@@ -140,6 +140,19 @@ Pour les repas chauds, consulter le [calendrier du refuge](refuges.md) à l’he
 
 Dans chacun des six refuges gardés, le gardien aide le joueur à choisir et à préparer sa prochaine sortie. Dès la première arrivée, proposer « Demander conseil ». Le joueur peut aussi consulter le tableau des expéditions, suivre son propre itinéraire ou repartir immédiatement. Aucune mission obligatoire, échéance quotidienne ou série de connexions.
 
+**Dialogues sans IA en V1.** Proposer des questions prédéfinies et des réponses rédigées à l’avance, avec des variantes propres à chaque gardien et à sa spécialité. Le jeu sélectionne les répliques localement selon la situation et insère les valeurs calculées par le simulateur. Aucun modèle génératif, aucune saisie libre ni service de conversation à financer. Les visites et exploits du carnet suffisent à personnaliser les retrouvailles.
+
+| Question proposée | Réponse et action possible |
+| --- | --- |
+| Que me conseilles-tu aujourd’hui ? | Proposer une sortie adaptée et ouvrir sa fiche. |
+| Suis-je prêt pour ce sommet ? | Comparer les exigences de la voie au groupe, au sac et au temps de jour restant. Proposer une autre voie si nécessaire. |
+| Que manque-t-il dans mon sac ? | Signaler les objets manquants et distinguer ceux déjà possédés dans la réserve des articles à acheter. |
+| Comment progresser ? | Relier la dernière sortie à une aptitude et suggérer un objectif. |
+| Qui cherche un partenaire ? | Consulter les annonces actives du tableau. Si le réseau est indisponible, le signaler. |
+| Quels animaux puis-je observer ici ? | Présenter les espèces possibles dans le secteur sans promettre de rencontre. |
+
+Avec les données déjà disponibles sur l’appareil, le dialogue reste utilisable hors connexion. Si une donnée manque, utiliser une réplique prévue pour ce cas sans inventer de durée, de condition météo ni de partenaire.
+
 **Conseil personnalisé.** Partir du refuge actuel, des lieux déjà visités et des envies du joueur. Réutiliser la [recherche de parcours](preparation-course.md) et le simulateur avec le profil fictif, la fatigue, le sac, la lumière restante et les conditions du massif. Le gardien explique pourquoi il propose un objectif, ce qui pourrait poser problème et comment adapter le projet. Si une voie exige une cordée ou du matériel manquant, proposer également un itinéraire réalisable maintenant. Si aucune voie ne convient, le dire et suggérer du repos ou une nouvelle préparation. Ces conseils concernent uniquement les conditions simulées dans le jeu.
 
 > « Tu as encore les jambes lourdes et tu es seul. Pour le sommet, il te manque un partenaire. Tu veux voir le lac que tu n’as pas encore découvert ou chercher quelqu’un pour demain ? »
@@ -392,7 +405,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 | 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir et boire sans sac, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier que le profil et le sac de Course restent intacts. |
 | 1.1. Nuit | Rejoindre le premier refuge sans lampe par nuit couverte. Comparer le même passage sous la pleine lune et sous les nuages, avec et sans neige. Vérifier depuis un second joueur le faisceau puis son extinction. Tester le seuil de 20 %, une panne avant un passage technique, le changement de batterie et la reprise sans recharge. |
 | 1 bis. Guidage | Sur ordinateur et téléphone, définir puis remplacer une destination depuis les deux vues. Suspendre, reprendre et repasser en manuel. Sur un même tracé à effort identique, comparer les gains et la fatigue des deux pilotages. Vérifier le même refus de passage sans équipement, même en trajet direct. |
-| 1 quater. Gardiens | Au même refuge, comparer les conseils donnés à un débutant seul et à une cordée équipée. Changer la météo et vérifier la mise à jour. Consulter le tableau de nuit, ignorer une proposition sans pénalité, publier puis retirer une annonce. Vérifier qu’une première visite guidée ne double pas la prime après reprise. |
+| 1 quater. Gardiens | Au même refuge, comparer les conseils donnés à un débutant seul et à une cordée équipée. Changer la météo et vérifier la mise à jour. Couper le réseau et vérifier les réponses locales, les données manquantes et l’absence d’appel à un service d’IA. Consulter le tableau de nuit, ignorer une proposition sans pénalité, publier puis retirer une annonce. Vérifier qu’une première visite guidée ne double pas la prime après reprise. |
 | 2. Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
 | 1 ter. Boutiques | Vérifier les mêmes essentiels et prix dans les six boutiques. Visiter un refuge et contrôler que lui seul révèle ses exclusivités. Après reprise, consulter sa fiche à distance, refuser l’achat hors site, puis acheter sur place et récupérer l’objet depuis la réserve d’un autre refuge. Vérifier qu’un achat ne réduit pas le stock des autres joueurs. |
 | 2.0. Achats définitifs | Annuler avant confirmation et vérifier le solde intact. Acheter, déposer puis reprendre un article dans un autre refuge sans débit ni crédit supplémentaire. Vérifier l’absence de revente et de transfert de propriété, y compris après un changement de porteur en cordée. |
