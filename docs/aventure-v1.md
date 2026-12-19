@@ -8,6 +8,8 @@ Depuis La Besurta, le joueur fait face à l’Aneto. Il part en sous-vêtements,
 
 **Critère de réussite de la V1** • Sur le même versant, le joueur peut expliquer pourquoi sa deuxième tentative se passe différemment. Le bilan distingue l’effet de son allure, de son sac et de ses aptitudes. Un joueur qui ignore les détails du modèle doit pouvoir atteindre le premier refuge et y acheter un objet utile.
 
+**Premier achat en 5 à 10 minutes réelles.** Sur le trajet suggéré, un débutant qui suit le GPS doit pouvoir acheter une flasque avec les gouttes gagnées en chemin et à l’arrivée. Le joueur reste libre d’économiser ou de partir ailleurs. Aucun délai minimal ne bloque la boutique.
+
 ## Entrée et monde ouvert
 
 **Rythme commun ×3,25.** Les déplacements et l’effort physiologique avancent à ×3,25 pour tous, même en solitaire. Conserver les pas de simulation d’une seconde et cumuler les fractions de pas. Les gains liés à l’effort utilisent les pas validés une seule fois. Aucun joueur ne peut modifier la vitesse commune.
@@ -145,4 +147,6 @@ Proposition V1 • Une sauvegarde locale versionnée par visiteur ou compte sur 
 | 4. Persistance | Interrompre un achat, rejouer un événement, ouvrir deux onglets puis changer de compte. Vérifier solde, quantités, état de fatigue et absence de doublons. |
 | 5. Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. En saison, tester le passage de 20 h 59 à 21 h puis la réouverture à 7 h. Seuls les repas chauds changent de disponibilité. Hors saison, vérifier le maintien des quatre services permanents. En 4 minutes réelles de marche continue, vérifier 13 minutes d’effort simulé et 4 minutes d’évolution solaire et météo. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier que les passages restent accessibles. |
 
-Avant de figer les prix, mesurer le temps jusqu’au premier achat, le nombre de sorties pour obtenir crampons et piolet et le gain par minute de plusieurs stratégies, dont une tenue trop chaude. Le premier refuge doit permettre au minimum l’achat de la flasque. Si une stratégie domine tous les terrains, ajuster les règles d’Aventure et conserver les résultats de référence du simulateur Course.
+**Mesure du premier achat.** Sur ordinateur et téléphone, tester le trajet de référence avec le personnage initial, le GPS et l’intensité de départ à ×3,25. Chronométrer en temps réel depuis la prise de contrôle à La Besurta jusqu’à la confirmation de l’achat de la flasque, en incluant la navigation et la boutique. Relever séparément l’heure d’arrivée et le solde pour distinguer un trajet trop long, un prix trop élevé ou une difficulté à trouver l’article. Viser 5 à 10 minutes sur chaque appareil. Vérifier séparément le départ nocturne.
+
+Avant de figer les prix, mesurer le nombre de sorties pour obtenir crampons et piolet et le gain par minute de plusieurs stratégies, dont une tenue trop chaude. Le premier refuge doit permettre au minimum l’achat de la flasque. Si une stratégie domine tous les terrains, ajuster les règles d’Aventure et conserver les résultats de référence du simulateur Course.
