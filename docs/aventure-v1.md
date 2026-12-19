@@ -10,6 +10,19 @@ Depuis La Besurta, le joueur fait face à l’Aneto. Il part en sous-vêtements,
 
 **Premier achat en 5 à 10 minutes réelles.** Sur le trajet suggéré, un débutant qui suit le GPS doit pouvoir acheter une flasque avec les gouttes gagnées en chemin et à l’arrivée. Le joueur reste libre d’économiser ou de partir ailleurs. Aucun délai minimal ne bloque la boutique.
 
+## Deux modes d’exploration indépendants
+
+Sur ordinateur et téléphone, proposer **Contemplatif** et **Aventure** comme deux entrées distinctes du menu. Renommer l’activité libre Découverte en Contemplatif dans les menus, les aides et les libellés accessibles. Conserver sa clé interne `libre`, les liens existants et les préférences. Préserver le [panneau de recherche d’itinéraires](decouverte.md), Course, Rejeu et les compétitions.
+
+| Choix du joueur | Contemplatif | Aventure |
+| --- | --- | --- |
+| Départ et déplacement | Accès immédiat sans profil, téléportation libre, pilotage manuel et GPS | Départ ou reprise à la position sauvegardée, pilotage manuel et GPS, sans téléportation libre |
+| Temps et conditions | Vitesse réglable jusqu’à ×50, heure et météo personnalisables | Déplacements et effort à ×3,25, soleil et météo à l’heure réelle du massif |
+| Accès au terrain | Exploration sans contrainte de fatigue, de matériel ou de cordée | Physiologie, matériel et cordées selon les passages |
+| Progression | Aucune progression de personnage | Gouttes, aptitudes, inventaire, passeport et exploits persistants |
+
+**Changer de mode.** En quittant Aventure, enregistrer la sortie et appliquer les règles de déconnexion si le personnage était encordé. En Contemplatif, les déplacements, observations et rencontres ne modifient jamais la partie Aventure. Au retour, restaurer le personnage, son sac et sa position enregistrée, puis actualiser les conditions du massif. Conserver séparément les réglages de Contemplatif.
+
 ## Entrée et monde ouvert
 
 **Rythme commun ×3,25.** Les déplacements et l’effort physiologique avancent à ×3,25 pour tous, même en solitaire. Conserver les pas de simulation d’une seconde et cumuler les fractions de pas. Les gains liés à l’effort utilisent les pas validés une seule fois. Aucun joueur ne peut modifier la vitesse commune.
@@ -18,14 +31,13 @@ Depuis La Besurta, le joueur fait face à l’Aneto. Il part en sous-vêtements,
 
 **Services des refuges gardés.** La boutique, la réserve personnelle, le remplissage d’eau et le repos fonctionnent en libre-service 24 h/24, toute l’année. Seuls les repas chauds dépendent des horaires et de la saison de gardiennage. Deux joueurs au même refuge au même instant voient les mêmes services.
 
-- Ajouter **Aventure** sur ordinateur et téléphone. Le devenir de **Découverte** reste à décider entre le maintien d’un mode libre sous le nom **Contemplatif** et son remplacement par Aventure. D’ici là, conserver l’activité existante. Conserver les identifiants internes, liens et préférences. Le [panneau de recherche d’itinéraires](decouverte.md) garde sa fonction. Préserver Course, Rejeu et les compétitions.
 - Proposer « Commencer » puis « Reprendre ». Utiliser La Besurta comme départ et tester La Rencluse comme première destination. Pour la recette uniquement, utiliser un scénario estival déterministe où le chemin est praticable sans matériel. Vérifier ce trajet sur les données du jeu avant de le retenir. Si le site est indisponible, sélectionner un autre refuge gardé accessible à pied et l’indiquer avant le départ.
 - Montrer le nom, la direction et la distance du refuge. L’objectif est facultatif. La carte et la caméra restent libres. Seul le personnage au sol progresse. Les déplacements manuels et guidés suivent le même rythme ×3,25 et les mêmes règles de progression. Aucun gain par déplacement de caméra, saut de position, pause, rejeu, accélération individuelle ou simple écoulement du temps en l’absence du joueur. Sur terrain accessible en solo, les pas joués sans connexion rapportent les mêmes gains individuels qu’en ligne.
 - Le terrain décide du passage. En cas de refus, conserver la dernière position valide, indiquer le matériel requis et permettre de rebrousser chemin. Aucun sommet ne demande un niveau arbitraire.
 
 ### Déplacement manuel et navigation GPS
 
-Reprendre les [commandes de Découverte](trail.md) et son [guidage sur les sentiers](../crates/pyren3d-viewer/src/app_destination.rs).
+Reprendre les [commandes de Contemplatif, anciennement Découverte](trail.md) et son [guidage sur les sentiers](../crates/pyren3d-viewer/src/app_destination.rs).
 
 - Diriger le personnage au clavier ou au joystick tactile. Pour lancer le guidage ou changer de destination, cliquer ou toucher le terrain sur la carte ou dans la vue 3D. Afficher la distance, le D+ restant et le temps réel estimé à ×3,25.
 - Suivre automatiquement le trajet. Laisser le joueur gérer l’intensité, l’eau, l’alimentation et le matériel. Regarder autour de soi ou consulter le carnet ne change pas la destination.
@@ -269,6 +281,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 
 | Lot | Démonstration attendue |
 | --- | --- |
+| 0. Modes indépendants | Ouvrir un ancien lien vers l’activité libre et vérifier l’arrivée en Contemplatif. Quitter une montée Aventure, se téléporter au sommet en Contemplatif, régler ×50 et changer l’heure et la météo. Reprendre Aventure au même endroit sur la montée, à ×3,25, avec les conditions réelles, sans gain, tampon ni modification du sac. Vérifier les préférences au retour en Contemplatif. |
 | 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier que le profil et le sac de Course restent intacts. |
 | 1 bis. Guidage | Sur ordinateur et téléphone, définir puis remplacer une destination depuis les deux vues. Suspendre, reprendre et repasser en manuel. Sur un même tracé à effort identique, comparer les gains et la fatigue des deux pilotages. Vérifier le même refus de passage sans équipement, même en trajet direct. |
 | 2. Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
