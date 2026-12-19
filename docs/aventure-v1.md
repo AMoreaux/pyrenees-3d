@@ -4,15 +4,21 @@
 
 ## Le premier choix du joueur
 
-Depuis La Besurta, le joueur aperçoit l’Aneto. Il part en sous-vêtements, sans équipement et sans argent. Il marche vers un refuge, gagne ses premières gouttes de sueur et découvre ce que lui coûte une montée. Au refuge, il peut acheter une flasque pour aller plus loin ou économiser pour des bâtons. Plus tard, il revient avec des crampons pour franchir un passage qui lui résistait.
+Depuis La Besurta, le joueur fait face à l’Aneto. Il part en sous-vêtements, sans équipement et sans argent. Il marche vers un refuge, gagne ses premières gouttes de sueur et découvre ce que lui coûte une montée. Au refuge, il peut acheter une flasque pour aller plus loin ou économiser pour des bâtons. Plus tard, il revient avec des crampons pour franchir un passage qui lui résistait.
 
 **Critère de réussite de la V1** • Sur le même versant, le joueur peut expliquer pourquoi sa deuxième tentative se passe différemment. Le bilan distingue l’effet de son allure, de son sac et de ses aptitudes. Un joueur qui ignore les détails du modèle doit pouvoir atteindre le premier refuge et y acheter un objet utile.
 
 ## Entrée et monde ouvert
 
+**Rythme commun ×3,25.** Les déplacements et l’effort physiologique avancent à ×3,25 pour tous, même en solitaire. Conserver les pas de simulation d’une seconde et cumuler les fractions de pas. Les gains liés à l’effort utilisent les pas validés une seule fois. Aucun joueur ne peut modifier la vitesse commune.
+
+**Soleil et météo en temps réel.** La date et l’heure réelles du massif déterminent la position du soleil, le cycle jour/nuit et la [météo](meteo.md) au point où se trouve le personnage. Le rendu et la physiologie utilisent les mêmes conditions actuelles. Échantillonner la météo à l’heure réelle, y compris à la reprise, sans avancer dans les prévisions au rythme de l’effort. Une pause ou un repos individuel ne décale ni le soleil ni la météo.
+
+**Services des refuges gardés.** La boutique, la réserve personnelle, le remplissage d’eau et le repos fonctionnent en libre-service 24 h/24, toute l’année. Seuls les repas chauds dépendent des horaires et de la saison de gardiennage. Deux joueurs au même refuge au même instant voient les mêmes services.
+
 - Ajouter **Aventure** sur ordinateur et téléphone. Renommer l’activité libre **Découverte** en **Contemplatif** dans les menus, aides et libellés accessibles. Conserver les identifiants internes, liens et préférences. Le [panneau de recherche d’itinéraires](decouverte.md) garde sa fonction. Préserver Course, Rejeu et les compétitions.
-- Proposer « Commencer » puis « Reprendre ». Utiliser La Besurta comme départ et tester La Rencluse comme première destination. Choisir un scénario initial estival déterministe où le refuge est ouvert et le chemin praticable sans matériel. Vérifier ce trajet sur les données du jeu avant de le retenir. Si le site est indisponible, sélectionner un autre refuge ouvert accessible à pied et l’indiquer avant le départ.
-- Montrer le nom, la direction et la distance du refuge. L’objectif est facultatif. La carte et la caméra restent libres. Seul le personnage au sol progresse. Déplacement manuel à vitesse de simulation normale, avec les commandes d’intensité de Course. Aucun gain par déplacement de caméra, saut de position, pause, rejeu, accélération ou temps hors ligne.
+- Proposer « Commencer » puis « Reprendre ». Utiliser La Besurta comme départ et tester La Rencluse comme première destination. Pour la recette uniquement, utiliser un scénario estival déterministe où le chemin est praticable sans matériel. Vérifier ce trajet sur les données du jeu avant de le retenir. Si le site est indisponible, sélectionner un autre refuge gardé accessible à pied et l’indiquer avant le départ.
+- Montrer le nom, la direction et la distance du refuge. L’objectif est facultatif. La carte et la caméra restent libres. Seul le personnage au sol progresse. Déplacement manuel au rythme commun ×3,25, avec les commandes d’intensité de Course. Aucun gain par déplacement de caméra, saut de position, pause, rejeu, accélération individuelle ou temps hors ligne.
 - Le terrain décide du passage. En cas de refus, conserver la dernière position valide, indiquer le matériel requis et permettre de rebrousser chemin. Aucun sommet ne demande un niveau arbitraire.
 
 ## Une seule simulation de performance
@@ -63,25 +69,27 @@ La prime de 500 remplace celle de 150. Une découverte est unique par personnage
 
 ## Refuge, boutique et sac
 
-Reprendre la [détection existante](../crates/pyren3d-terrain/src/sortie/sim/refuges.rs) à 30 m avec sortie au-delà de 40 m. Un refuge fermé ou d’ouverture inconnue donne son tampon, mais ne propose aucun achat. Distinguer sa fiche de la boutique. Au chargement d’une sauvegarde dans un refuge ouvert, autoriser la réouverture manuelle de la boutique sans simuler une nouvelle arrivée.
+Reprendre la [détection existante](../crates/pyren3d-terrain/src/sortie/sim/refuges.rs) à 30 m avec sortie au-delà de 40 m. Attribuer le tampon indépendamment du gardiennage. Dans un refuge gardé, autoriser la réouverture manuelle de la boutique après une reprise sans simuler une nouvelle arrivée. Les cabanes et refuges non gardés conservent leurs services existants.
+
+Pour les repas chauds, consulter le [calendrier du refuge](refuges.md) à l’heure locale réelle du massif au moment de la commande. Hors horaires, hors saison ou si l’ouverture est incertaine, indiquer le motif et ne rien débiter. Laisser les barres et gels en vente. Présenter le libre-service comme une règle propre au jeu, distincte des informations pratiques du refuge réel.
 
 | Offre de départ | Prix en gouttes |
 | --- | ---: |
-| Remplissage quand l’eau est disponible | 0 |
-| Barre / gel / repas sur place | 10 / 15 / 30 |
+| Remplissage d’eau au refuge gardé | 0 |
+| Barre / gel / repas chaud sur place | 10 / 15 / 30 |
 | Flasque de 500 ml / haut technique / chaussures de trail | 50 / 75 / 100 |
 | Veste / bâtons / couche chaude | 200 / 300 / 400 |
 | Crampons / piolet | 600 / 800 |
 
 Associer chaque article à une référence compatible du catalogue avant publication du jeu. Masquer les références manquantes. Vérifier que la flasque et le matériel requis pour le trajet de test restent disponibles. Les variantes plus légères peuvent coûter davantage. Présenter masse, usage, effet simulé et différence de poids du sac avant achat. Ne jamais compter deux fois une masse ou un bénéfice.
 
-- **Possédé** • Disponible dans la réserve commune aux refuges ouverts, sans poids transporté.
+- **Possédé** • Disponible dans la réserve commune aux refuges gardés, sans poids transporté.
 - **Emporté** • Dans le sac ou sur le personnage, avec sa masse. Les transferts avec la réserve se font au refuge.
 - **Équipé** • Emporté et en usage suivant les règles du moteur. Porter une veste et la ranger ont des effets thermiques différents. Conserver les temps de manipulation.
 
 Débiter et livrer en une seule opération. Refuser un solde insuffisant, un doublon de matériel durable ou une référence indisponible. Un consommable disparaît à l’utilisation. Boire, manger et remplir suivent les règles du simulateur.
 
-**Repos et échec** • Au refuge ouvert, le repos gratuit clôt la sortie, affiche le bilan et initialise une nouvelle sortie avec le profil actualisé. Conserver l’inventaire et ses quantités. En cas de blocage ou d’abandon, proposer un retour confirmé au dernier refuge ouvert visité, sinon au départ. Conserver gains acquis et consommations, sans créditer le trajet de retour. Aucun joueur ne doit rester bloqué faute de gouttes.
+**Repos et échec** • Au refuge gardé, le repos gratuit clôt la sortie, affiche le bilan et initialise une nouvelle sortie avec le profil actualisé. Conserver l’inventaire et ses quantités. En cas de blocage ou d’abandon, proposer un retour confirmé au dernier refuge gardé visité, sinon au départ. Conserver gains acquis et consommations, sans créditer le trajet de retour. Aucun joueur ne doit rester bloqué faute de gouttes.
 
 ## Carnet, exploits et rencontres
 
@@ -113,18 +121,18 @@ Les cordées physiques, le matériel collectif et les voies exigeant plusieurs j
 Proposition V1 • Une sauvegarde locale versionnée par visiteur ou compte sur cet appareil. Afficher cette limite avant de commencer. Séparer les espaces lors d’une connexion ou déconnexion. Pas de transfert automatique entre identités, de classement économique ni de synchronisation entre appareils.
 
 1. Isoler les règles dans un module Rust Aventure à créer. Le navigateur transmet les actions et affiche les résultats. Conserver une version des règles et un identifiant de sortie avec le dernier pas traité.
-2. Enregistrer ensemble position, scénario et horloge, état physiologique de reprise, dernier refuge, compteurs, profil actif, sac, réserve, solde, fractions, découvertes et exploits. Exclure les invitations et positions des autres joueurs.
+2. Enregistrer ensemble position, horodatage réel du dernier pas et durée simulée de la sortie, état physiologique de reprise, dernier refuge gardé visité, compteurs, profil actif, sac, réserve, solde, fractions, découvertes et exploits. Exclure les invitations et positions des autres joueurs.
 3. Écrire après achat, observation, exploit, repos et toutes les 15 secondes en mouvement. Prévenir les écritures concurrentes entre onglets. En cas d’échec, garder la dernière sauvegarde valide et signaler la progression non enregistrée. Ne jamais confirmer un achat non enregistré.
-4. À la reprise, restaurer le dernier état complet sans recalculer les gains. Si une version est illisible, préserver la copie et proposer une récupération explicite. La sauvegarde locale reste modifiable par le joueur.
+4. À la reprise, restaurer le personnage au dernier état enregistré et actualiser le soleil et la météo à l’heure réelle sans créditer le temps écoulé. Si une version est illisible, préserver la copie et proposer une récupération explicite. La sauvegarde locale reste modifiable par le joueur.
 
 ## Découpage et recette
 
 | Lot | Démonstration attendue |
 | --- | --- |
-| 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge ouvert sans profil personnel, acheter une flasque avec les gains du trajet et reprendre après fermeture. Vérifier la séparation avec Contemplatif et Course. |
+| 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier la séparation avec Contemplatif et Course. |
 | 2. Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
 | 3. Progression | Tester chaque seuil juste avant et à égalité, la récupération après repos, les fractions de gouttes, le calcul des 400 gouttes et la répétition du trajet. Vérifier que les pas refusés ne rapportent rien. |
 | 4. Persistance | Interrompre un achat, rejouer un événement, ouvrir deux onglets puis changer de compte. Vérifier solde, quantités, état de fatigue et absence de doublons. |
-| 5. Monde partagé | Avec deux sessions de test, vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier que les passages restent accessibles. |
+| 5. Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. En saison, tester le passage de 20 h 59 à 21 h puis la réouverture à 7 h. Seuls les repas chauds changent de disponibilité. Hors saison, vérifier le maintien des quatre services permanents. En 4 minutes réelles de marche continue, vérifier 13 minutes d’effort simulé et 4 minutes d’évolution solaire et météo. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier que les passages restent accessibles. |
 
 Avant de figer les prix, mesurer le temps jusqu’au premier achat, le nombre de sorties pour obtenir crampons et piolet et le gain par minute de plusieurs stratégies, dont une tenue trop chaude. Le premier refuge doit permettre au minimum l’achat de la flasque. Si une stratégie domine tous les terrains, ajuster les règles d’Aventure et conserver les résultats de référence du simulateur Course.
