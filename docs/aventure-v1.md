@@ -174,7 +174,7 @@ Chaque fiche indique l’objectif, la difficulté, la distance, le D+, la durée
 
 **Équilibrage proposé.** Distinguer les gains d’effort et les primes. Quand le même objectif correspond à une découverte déjà récompensée, afficher une seule prime, la plus élevée des deux. Définir un identifiant stable par objectif et cible pour empêcher un nouveau versement après changement de refuge, reprise ou synchronisation. Suivre une suggestion reste facultatif pour obtenir les primes de découverte ordinaires. Calibrer séparément le bonus de cordée.
 
-**Recrutement.** Un joueur peut publier volontairement son projet sur le tableau pour rechercher des partenaires. Montrer la destination, le lieu de rendez-vous, le départ envisagé et les places disponibles. Ne publier ni diagnostic de fatigue, ni inventaire, ni position en direct. Permettre de retirer l’annonce. Les participants se rejoignent sur place et suivent les règles de formation de la cordée. Une annonce ne réserve aucun équipement et ne crée aucune prime supplémentaire.
+**Recrutement.** Un joueur peut publier volontairement son projet sur le tableau pour rechercher des partenaires. Composer l’annonce avec des champs prédéfinis pour la destination, le lieu de rendez-vous, le départ envisagé et les places disponibles. Ne publier ni diagnostic de fatigue, ni inventaire, ni position en direct. Permettre de retirer l’annonce. Les participants se rejoignent sur place et suivent les règles de formation de la cordée. Une annonce ne réserve aucun équipement et ne crée aucune prime supplémentaire.
 
 ### Catalogue commun et spécialités locales
 
@@ -325,6 +325,20 @@ Vérifier que les effectifs du massif permettent chaque seuil. Sinon, ajuster la
 
 Une rencontre demande deux aventuriers visibles à moins de 30 m pendant 10 secondes. Ne diffuser ni profil physiologique ni inventaire. Proposer le rang de montée et le nombre de sommets sur la fiche publique uniquement si le joueur active ce partage.
 
+### Gestes et messages prédéfinis
+
+En V1, ouvrir une roue d’interactions au clavier ou au toucher. Afficher le destinataire avant l’envoi. Choisir entre les aventuriers visibles à proximité (rayon proposé de 30 m) et les seuls membres de la cordée active. Permettre d’annuler sans envoyer. Aucun texte libre ni canal vocal.
+
+| Famille | Exemples de messages |
+| --- | --- |
+| Rencontres | « Salut ! », « Bien joué ! », « Merci ! », « On prend une photo ? », « On s’encorde ? » |
+| Coordination | « Attends-moi », « Suis-moi », « Ralentis », « Faisons une pause », « Je prends la tête ? », « Faisons demi-tour », « Attention, danger ! » |
+| Besoins | « J’ai besoin d’eau », « Je n’ai plus de nourriture », « Je suis épuisé », « J’ai besoin d’aide » |
+
+Afficher brièvement le geste ou le pictogramme accompagné du texte. Transmettre un identifiant de message autorisé et afficher la traduction fournie dans la langue du destinataire, sans service externe. Limiter les répétitions et permettre de masquer les messages d’un joueur. Ne pas rejouer les messages après une reconnexion.
+
+Une demande exprime une intention. Elle ne déclenche jamais à elle seule une invitation acceptée, un transfert, une prise de tête de cordée, une photo ou un appel aux secours. Les besoins sont déclarés volontairement par le joueur et ne révèlent aucune mesure du simulateur.
+
 ### Cordées de 2 à 4 joueurs dès la V1
 
 **Formation.** Étendre les invitations en duo aux groupes de deux à quatre aventuriers. Les partenaires se rejoignent sur place sans téléportation. Chacun accepte l’invitation et équipe un baudrier. Le groupe doit emporter au moins une corde. Vérifier la proximité, les équipements et la longueur disponible avant de confirmer l’encordement. Une simple invitation acceptée ne donne aucun droit de passage.
@@ -420,6 +434,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 | 4 bis. Conflits et confidentialité | Interrompre un achat, rejouer un envoi, ouvrir deux onglets puis faire progresser deux appareils séparément. Vérifier la résolution explicite sans perte silencieuse ni doublon. Changer de compte et vérifier que le second ne peut ni consulter ni remplacer la partie du premier, y compris via une synchronisation en attente. |
 | 5. Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. En saison, tester le passage de 20 h 59 à 21 h puis la réouverture à 7 h. Les repas chauds et le dialogue avec le gardien changent de disponibilité. Hors saison, vérifier le maintien du tableau et des quatre services permanents. En 4 minutes réelles de marche continue, vérifier 13 minutes d’effort simulé et 4 minutes d’évolution solaire et météo. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier le refus sur toutes les approches d’un sommet réservé et l’accès par une voie libre lorsqu’une seule voie est réservée. |
 | 5 bis. Capacité | Faire circuler 100 joueurs actifs dans plusieurs secteurs puis les réunir au même refuge. Vérifier la diffusion des 100 positions pendant les déplacements, les rencontres entre secteurs, les invitations et les reconnexions. Contrôler qu’aucun joueur visible ne reste bloqué en réception seule et qu’aucun exploit ne se déclenche deux fois. |
+| 5.1. Communication | Tester la roue au clavier et au toucher avec deux langues. Vérifier les destinataires à proximité et en cordée, le filtrage des identifiants inconnus et le masquage d’un joueur. Envoyer « J’ai besoin d’aide » sans déclencher de secours ni débiter de gouttes. |
 | 5 ter. Cordées | À 2, 3 et 4 joueurs, tester l’encordement, la limite de distance, le changement de premier, le portage et les dons. Refuser un cinquième membre, un baudrier manquant et un groupe sans corde. Tester le sommet réservé en guidage et hors sentier. Vérifier le tampon commun et l’absence de doublons après reprise. |
 | 5 quater. Déconnexion | Tester une reconnexion à 179 secondes puis une expiration à 180 secondes réelles. Couper la liaison du premier et du seul porteur de corde. Vérifier la poursuite à deux en Alpinisme si le matériel le permet, le refus à deux en Expédition, le remplacement sur place, le repli sans accès au sommet et le secours à zéro goutte si le repli est impossible. Vérifier qu’une reprise tardive ne téléporte personne et ne duplique aucun objet. |
 | 5 quinquies. Conditions | À contour fixe, comparer neige et glace découverte sur les trois voies de l’Aneto. À météo identique, varier le contour pour tester une traversée supprimée et une autre qui reste obligatoire. Contrôler séparément matériel et corde, le maintien d’un obstacle rocheux, la cohérence entre deux appareils, le repli et le maintien des règles en cas de donnée manquante. |
