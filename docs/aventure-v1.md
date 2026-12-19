@@ -119,7 +119,24 @@ Reprendre la [détection existante](../crates/pyren3d-terrain/src/sortie/sim/ref
 
 Pour les repas chauds, consulter le [calendrier du refuge](refuges.md) à l’heure locale réelle du massif au moment de la commande. Hors horaires, hors saison ou si l’ouverture est incertaine, indiquer le motif et ne rien débiter. Laisser les barres et gels en vente. Présenter le libre-service comme une règle propre au jeu, distincte des informations pratiques du refuge réel.
 
-| Offre de départ | Prix en gouttes |
+### Catalogue commun et spécialités locales
+
+Les six [refuges gardés](../crates/pyren3d-viewer/assets/refuges.geojson) proposent les mêmes articles essentiels à prix identiques, avec des stocks illimités. Prévoir une référence de base pour chaque besoin obligatoire, y compris le portage et l’encordement. Une variante exclusive peut améliorer la préparation sans devenir indispensable pour atteindre le refuge qui la vend. Les horaires des repas chauds restent inchangés.
+
+Chaque boutique propose aussi des références vendues uniquement sur place. Rattacher chaque exclusivité à un seul identifiant de refuge. Répartition proposée pour le jeu, à distinguer de l’offre réelle des établissements.
+
+| Refuge | Spécialité des exclusivités |
+| --- | --- |
+| La Rencluse | Équipement de départ et trail |
+| Portillon | Alpinisme et matériel technique |
+| Cap de Llauset | Ultra-trail et nutrition |
+| Vénasque | Randonnée et autonomie |
+| Maupas | Équipement ultraléger |
+| Hospice de France | Protection thermique |
+
+Avant la première visite, masquer la spécialité et les références exclusives dans le carnet et les résultats de recherche. Au premier tampon, révéler la liste complète et les prix dans la fiche du refuge. La consultation à distance permet de préparer une sortie. L’achat exige la présence au refuge vendeur. Une fois acquis, l’article rejoint l’inventaire personnel et peut être déposé ou repris dans tout refuge gardé.
+
+| Offre commune de départ | Prix en gouttes |
 | --- | ---: |
 | Remplissage d’eau au refuge gardé | 0 |
 | Barre / gel / repas chaud sur place | 10 / 15 / 30 |
@@ -329,6 +346,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 | 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir et boire sans sac, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier que le profil et le sac de Course restent intacts. |
 | 1 bis. Guidage | Sur ordinateur et téléphone, définir puis remplacer une destination depuis les deux vues. Suspendre, reprendre et repasser en manuel. Sur un même tracé à effort identique, comparer les gains et la fatigue des deux pilotages. Vérifier le même refus de passage sans équipement, même en trajet direct. |
 | 2. Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
+| 1 ter. Boutiques | Vérifier les mêmes essentiels et prix dans les six boutiques. Visiter un refuge et contrôler que lui seul révèle ses exclusivités. Après reprise, consulter sa fiche à distance, refuser l’achat hors site, puis acheter sur place et récupérer l’objet depuis la réserve d’un autre refuge. Vérifier qu’un achat ne réduit pas le stock des autres joueurs. |
 | 2.0. Achats définitifs | Annuler avant confirmation et vérifier le solde intact. Acheter, déposer puis reprendre un article dans un autre refuge sans débit ni crédit supplémentaire. Vérifier l’absence de revente et de transfert de propriété, y compris après un changement de porteur en cordée. |
 | 2.1. Portage | Sur un gilet de 5 L, tester 4 L, 4,1 L, 5 L puis 5,1 L. Vérifier le seuil de ballottement et le refus du dernier rangement. Tester la flasque en main face aux deux bâtons, une fixation incompatible, le retrait d’une veste à sac plein et le rappel d’une configuration après consommation. Vérifier les masses et l’absence de perte ou de duplication. |
 | 2 bis. Apparence | Vérifier qu’un visuel 3D existe pour chaque identifiant du catalogue. Sur ordinateur et téléphone, comparer deux variantes, essayer sans acheter, équiper puis ranger un article. Vérifier le rendu en mouvement, après reprise et depuis un second joueur. |
