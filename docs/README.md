@@ -1,4 +1,4 @@
-# Documentation de Crêtes
+# Documentation de Hérisson
 
 Pour une première intervention, lire le [guide de reprise](../AGENTS.md). Les [principes du jeu](../PRODUCT.md), la [carte du code](../ARCHITECTURE.md) et les [questions ouvertes](../ROADMAP.md) donnent le contexte. Le [README principal](../README.md) détaille les outils et le format du terrain.
 
@@ -13,7 +13,8 @@ Pour une première intervention, lire le [guide de reprise](../AGENTS.md). Les [
 - [Préparer une course](preparation-course.md)
 - [Découverte](decouverte.md)
 - [Mode Trail](trail.md)
-- [Aventure V1, spécification proposée](aventure-v1.md)
+- [Aventure V1, règles du jeu et scénarios de recette](aventure-v1.md)
+- [Aventure V1, lots jouables, faisabilité et coûts](aventure-livraison.md)
 - [Destination au clic et panneau d'actions de sortie](destination.md)
 - [Météo](meteo.md)
 - [Sortie enregistrée, autoplay accéléré, bilan de fin de sortie](sortie.md)

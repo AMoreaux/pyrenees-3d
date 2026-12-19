@@ -1,6 +1,8 @@
-# Crêtes · Aventure V1
+# Hérisson · Aventure V1
 
-**Statut proposé pour discussion.** Cette spécification décrit une évolution du [jeu actuel](../PRODUCT.md) dans la Maladeta. Les seuils, prix et profils proposés servent au premier test jouable. Ce sont des réglages de jeu, sans valeur de conseil sportif ou d’alpinisme.
+**Spécification produit consolidée.** Les 29 décisions définissent la cible pour la Maladeta. Le [jeu actuel](../PRODUCT.md) en fournit une partie des mécanismes. Les prix, profils, seuils d’équilibrage et exemples de voies restent à tester. Les mentions « Proposition » signalent les arbitrages suggérés lors de la consolidation. La photographie est hors V1. Les règles du jeu ne constituent pas des conseils sportifs ou d’alpinisme.
+
+Pour démarrer le développement, voir les [lots jouables, risques et coûts](aventure-livraison.md). Pour tester une règle, voir les [scénarios de recette](#découpage-et-recette).
 
 ## Le premier choix du joueur
 
@@ -32,6 +34,7 @@ Sur ordinateur et téléphone, proposer **Contemplatif** et **Aventure** comme d
 **Services des refuges gardés.** La boutique, la réserve personnelle, le remplissage d’eau et le repos fonctionnent en libre-service 24 h/24, toute l’année. Les repas chauds et la présence du gardien suivent les périodes de gardiennage. Le tableau des expéditions reste consultable à toute heure. Deux joueurs au même refuge au même instant voient les mêmes services.
 
 - Proposer « Commencer » puis « Reprendre ». Utiliser La Besurta comme départ et tester La Rencluse comme première destination. Pour la recette uniquement, utiliser un scénario estival déterministe où le chemin est praticable sans matériel. Vérifier ce trajet sur les données du jeu avant de le retenir. Si le site est indisponible, sélectionner un autre refuge gardé accessible à pied et l’indiquer avant le départ.
+- **Proposition pour le premier départ.** Utiliser le parking de La Besurta, distinct de la cabane voisine. Ne rien attribuer à l’apparition. Vérifier la faisabilité avec le profil initial, sans matériel, dans les conditions du moment. Si aucune approche depuis le parking ne convient, proposer avant la création un départ testé plus proche d’un refuge gardé, hors de sa zone de sortie de 40 m. Ce choix initial ne permet aucun déplacement à la reprise. Tester le froid et la nuit sans changer la météo commune.
 - Montrer le nom, la direction et la distance du refuge. L’objectif est facultatif. La carte et la caméra restent libres. Seul le personnage au sol progresse. Les déplacements manuels et guidés suivent le même rythme ×3,25 et les mêmes règles de progression. Aucun gain par déplacement de caméra, saut de position, pause, rejeu, accélération individuelle ou simple écoulement du temps en l’absence du joueur. Sur terrain accessible en solo, les pas joués sans connexion rapportent les mêmes gains individuels qu’en ligne.
 - Le terrain décide du passage. En cas de refus, conserver la dernière position valide, indiquer le matériel requis et permettre de rebrousser chemin. Aucun sommet ne demande un niveau arbitraire.
 
@@ -63,7 +66,9 @@ La première charge est comprise. Chaque seconde simulée allumée consomme de l
 
 ## Une seule simulation de performance
 
-Chaque pas validé de [Sortie](sortie.md) fournit le déplacement, le temps, l’effort et les changements physiologiques. Aventure consomme ces résultats une fois. Les calculs de prévision, les tentatives bloquées et les rafraîchissements de l’interface ne créent aucun gain.
+Chaque pas validé de [Sortie](sortie.md) fournit le déplacement, le temps, l’effort et les changements physiologiques. Aventure consomme ces résultats une fois. Les calculs de prévision, les tentatives bloquées et les rafraîchissements de l’interface ne créent aucun gain. En manuel comme au GPS, le pilotage donne une direction. Le moteur détermine la distance réellement parcourue selon l’effort, la pente et le sac. Ne jamais ajouter au résultat une seconde avance issue du déplacement libre.
+
+**Trois mesures du temps.** Le calendrier local du massif pilote les conditions et les services. Le temps réel de jeu actif pilote la sieste et le sommeil. Les délais collectifs de 180 et 60 secondes utilisent l’heure du serveur. Fermer le jeu déclenche les règles de déconnexion. Le temps simulé à ×3,25 pilote la physiologie, les batteries, les chronos et les compteurs d’effort. Une minute active d’aptitude ou de sueur correspond à 60 secondes simulées en mouvement. Une pause individuelle arrête le jeu personnel, sans suspendre un délai collectif.
 
 | Existant à reprendre | Travail propre à Aventure |
 | --- | --- |
@@ -144,7 +149,7 @@ Sur les pas en mouvement, cumuler 10 gouttes par kilomètre, 20 par 100 m de D+ 
 | Épique | Sommet à partir de 3 000 m hors sélection emblématique | 500 |
 | Légendaire | Sommet emblématique du catalogue | 1 000 |
 
-Attribuer une seule prime par personnage et identifiant de lieu, avec le tampon dans la même transaction. La sélection emblématique est prioritaire sur l’altitude. L’Aneto rapporte donc 1 000 gouttes et compte aussi pour l’exploit du premier 3 000. Une nouvelle visite, un changement de rareté ou une synchronisation ne redonne aucune prime. Conserver séparément les 50 gouttes par première observation d’une espèce. Les exploits ne doublent aucune prime.
+Attribuer une seule prime par personnage et identifiant de lieu, avec le tampon dans la même transaction. La sélection emblématique est prioritaire sur l’altitude. L’Aneto rapporte donc 1 000 gouttes et compte aussi pour l’exploit du premier 3 000. Une nouvelle visite, un changement de rareté ou une synchronisation ne redonne aucune prime de découverte. Conserver séparément les 50 gouttes par première observation d’une espèce. Les exploits ne doublent aucune prime.
 
 **Exemple de recette** • 5 km, 500 m de D+, 500 ml sous le plafond, un refuge et un sommet inédit sous 3 000 m donnent 50 + 100 + 50 + 50 + 150 = **400 gouttes**. La même sortie répétée donne 200. Un aller-retour sur la limite du refuge ne recrédite rien.
 
@@ -156,7 +161,7 @@ Pour les repas chauds, consulter le [calendrier du refuge](refuges.md) à l’he
 
 ### Les gardiens conseillent les aventuriers
 
-Dans chacun des six refuges gardés, le gardien aide le joueur à choisir et à préparer sa prochaine sortie. Dès la première arrivée, proposer « Demander conseil ». Le joueur peut aussi consulter le tableau des expéditions, suivre son propre itinéraire ou repartir immédiatement. Aucune mission obligatoire, échéance quotidienne ou série de connexions.
+Dans chacun des six refuges gardés, le gardien aide le joueur à choisir et à préparer sa prochaine sortie. Dès la première arrivée, proposer « Demander conseil » si le gardien est présent et orienter vers ses recommandations écrites sinon. Le joueur peut aussi consulter le tableau des expéditions, suivre son propre itinéraire ou repartir immédiatement. Aucune mission obligatoire, échéance quotidienne ou série de connexions.
 
 **Dialogues sans IA en V1.** Proposer des questions prédéfinies et des réponses rédigées à l’avance, avec des variantes propres à chaque gardien et à sa spécialité. Le jeu sélectionne les répliques localement selon la situation et insère les valeurs calculées par le simulateur. Aucun modèle génératif, aucune saisie libre ni service de conversation à financer. Les visites et exploits du carnet suffisent à personnaliser les retrouvailles.
 
@@ -175,7 +180,7 @@ Avec les données déjà disponibles sur l’appareil, le dialogue reste utilisa
 
 > « Tu as encore les jambes lourdes et tu es seul. Pour le sommet, il te manque un partenaire. Tu veux voir le lac que tu n’as pas encore découvert ou chercher quelqu’un pour demain ? »
 
-**Disponibilité proposée.** Le gardien reçoit les joueurs pendant les périodes de gardiennage confirmées. La nuit, hors saison ou si sa présence est incertaine, le tableau reste accessible 24 h/24 avec les recommandations écrites du refuge. Recalculer les conditions à la consultation et au départ. Distinguer une estimation ancienne d’une information à jour.
+**Proposition de disponibilité.** Le gardien reçoit les joueurs aux horaires des repas du jeu, de 7 h inclus à 21 h exclu, pendant les périodes de gardiennage confirmées. En dehors de ces horaires, hors saison ou si sa présence est incertaine, le tableau reste accessible 24 h/24 avec les recommandations écrites du refuge. Recalculer les conditions à la consultation et au départ. Distinguer une estimation ancienne d’une information à jour.
 
 ### Tableau des expéditions
 
@@ -190,7 +195,11 @@ Chaque fiche indique l’objectif, la difficulté, la distance, le D+, la durée
 | Cumuler 1 500 m de D+ en une sortie | 400 |
 | Gravir l’Aneto en cordée | 1 000 |
 
-**Équilibrage proposé.** Distinguer les gains d’effort et les primes. Quand le même objectif correspond à une découverte déjà récompensée, afficher une seule prime, la plus élevée des deux. Définir un identifiant stable par objectif et cible pour empêcher un nouveau versement après changement de refuge, reprise ou synchronisation. Suivre une suggestion reste facultatif pour obtenir les primes de découverte ordinaires. Calibrer séparément le bonus de cordée.
+**Proposition de règlement des primes.** Afficher le montant total encore accessible avant d’épingler un objectif. Traiter en une seule écriture la découverte, les objectifs satisfaits et le versement, avec des identifiants stables par personnage, objectif et cible.
+
+- Si une expédition épinglée avant le passage récompense la même découverte, verser le maximum des primes applicables. Pour un premier isard, verser 75 gouttes avec l’objectif ou 50 sans lui. Pour une première arrivée à l’Aneto en cordée avec l’objectif correspondant, verser 1 000 gouttes au total pour cette découverte.
+- Marquer la découverte réglée dans les deux cas. Épingler ensuite l’objectif, changer de tableau, revisiter ou synchroniser ne donne aucun complément. Une expédition autonome telle que 1 500 m de D+ garde son propre identifiant et sa prime unique.
+- Ajouter séparément les gains d’effort et le [bonus de première ascension encordée](#récompenses-communes). Ce bonus reste à calibrer. Un exploit seul ne verse rien.
 
 **Recrutement.** Un joueur peut publier volontairement son projet sur le tableau pour rechercher des partenaires. Composer l’annonce avec des champs prédéfinis pour la destination, le lieu de rendez-vous, le départ envisagé et les places disponibles. Ne publier ni diagnostic de fatigue, ni inventaire, ni position en direct. Permettre de retirer l’annonce. Les participants se rejoignent sur place et suivent les règles de formation de la cordée. Une annonce ne réserve aucun équipement et ne crée aucune prime supplémentaire.
 
@@ -275,7 +284,7 @@ Un passage refusé laisse le choix de rebrousser chemin ou de changer de matéri
 
 - Ramener le personnage au dernier refuge gardé visité ou, avant le premier refuge, au point de départ. Le transport ne valide aucun lieu, exploit, gain ou distance.
 - Conserver le matériel, les achats, les aptitudes, l’expérience, les découvertes et les exploits. Les consommables utilisés restent consommés. Le bilan détaille la cause, le débit et les besoins de récupération.
-- Clôturer la sortie sans effacer la fatigue ni appliquer les progrès réservés au sommeil. Exiger une récupération avant le prochain départ. Prévoir au point de départ une assistance gratuite suffisante pour repartir même sans refuge, provisions ni gouttes.
+- Clôturer la sortie sans effacer la fatigue ni appliquer les progrès réservés au sommeil. Exiger une récupération avant le prochain départ. **Proposition contre les blocages.** À chaque destination de secours, y compris au refuge, garantir après récupération de quoi repartir à zéro goutte et sans provisions. Limiter cette aide au personnage secouru, sans objet transférable, crédit de gouttes ou remplissage automatique du sac.
 - Enregistrer ensemble le retour, le débit, le bilan et le statut de sortie secourue. Une reprise ou une nouvelle tentative de synchronisation ne doit jamais facturer deux fois le même secours. Le départ suivant remet à zéro le compteur des gains de sortie.
 
 Dans le carnet, afficher le nombre de secours, les sorties terminées sans assistance et la plus longue distance parcourue en une sortie achevée sans secours.
@@ -388,6 +397,8 @@ Vérifier que les effectifs du massif permettent chaque seuil. Sinon, ajuster la
 
 **Chronométrage brut.** Classer les tentatives par temps simulé écoulé entre les points de contrôle, arrêts en jeu compris. Aucun coefficient de correction lié à la météo, à la saison ou à l’équipement. Les secours et déplacements instantanés ne peuvent établir un record.
 
+**Proposition pour le chrono collectif.** Pour un classement de cordée, mesurer côté serveur le temps réel écoulé entre le départ du premier et l’arrivée du dernier, multiplié par 3,25, arrêts compris. Exiger un effectif inchangé et vérifiable sur ce tronçon. Une cordée recomposée peut valider l’ascension selon les règles de passage sans obtenir de chrono public sur le tronçon déjà commencé.
+
 **Classement général et filtres.** Afficher par défaut toutes les conditions pour le sommet ou le segment choisi, en conservant la séparation entre solo et cordée. Combiner les filtres ci-dessous. Sélectionner d’abord les tentatives admissibles, puis retenir le meilleur temps de chaque concurrent et recalculer les rangs. Distinguer « Meilleur temps de la sélection » du record général.
 
 | Filtre | Règle proposée |
@@ -437,13 +448,13 @@ En V1, ouvrir une roue d’interactions au clavier ou au toucher. Afficher le de
 
 | Famille | Exemples de messages |
 | --- | --- |
-| Rencontres | « Salut ! », « Bien joué ! », « Merci ! », « On prend une photo ? », « On s’encorde ? » |
+| Rencontres | « Salut ! », « Bien joué ! », « Merci ! », « On s’encorde ? » |
 | Coordination | « Attends-moi », « Suis-moi », « Ralentis », « Faisons une pause », « Je prends la tête ? », « Faisons demi-tour », « Attention, danger ! » |
 | Besoins | « J’ai besoin d’eau », « Je n’ai plus de nourriture », « Je suis épuisé », « J’ai besoin d’aide » |
 
 Afficher brièvement le geste ou le pictogramme accompagné du texte. Transmettre un identifiant de message autorisé et afficher la traduction fournie dans la langue du destinataire, sans service externe. Limiter les répétitions et permettre de masquer les messages d’un joueur. Ne pas rejouer les messages après une reconnexion.
 
-Une demande exprime une intention. Elle ne déclenche jamais à elle seule une invitation acceptée, un transfert, une prise de tête de cordée, une photo ou un appel aux secours. Les besoins sont déclarés volontairement par le joueur et ne révèlent aucune mesure du simulateur.
+Une demande exprime une intention. Elle ne déclenche jamais à elle seule une invitation acceptée, un transfert, un changement de premier de cordée ou un appel aux secours. Les besoins sont déclarés volontairement par le joueur et ne révèlent aucune mesure du simulateur.
 
 ### Cordées de 2 à 4 joueurs dès la V1
 
@@ -475,7 +486,7 @@ Une demande exprime une intention. Elle ne déclenche jamais à elle seule une i
 
 ### Accès au sommet et contrôles
 
-- **Sommet réservé.** Dès la V1, plusieurs sommets exigent une cordée. Si toutes les approches praticables nécessitent un encordement, afficher « Cordée obligatoire » avec l’effectif minimal et le motif sur la carte, dans le GPS et dans le passeport, même sur une silhouette. Une difficulté permanente commune à toutes les voies peut maintenir cette obligation toute l’année. Si les conditions seules l’imposent, réévaluer l’accès à leur évolution. La liste des voies et leurs zones de contrôle restent à valider sur le terrain 3D.
+- **Sommet réservé.** Dès la V1, plusieurs sommets exigent une cordée. Si au moins une approche est praticable et que toutes les approches praticables nécessitent un encordement, afficher « Cordée obligatoire » avec l’effectif minimal et le motif sur la carte, dans le GPS et dans le passeport, même sur une silhouette. Une difficulté permanente commune à toutes les voies peut maintenir cette obligation toute l’année. Si les conditions seules l’imposent, réévaluer l’accès à leur évolution. La liste des voies et leurs zones de contrôle restent à valider sur le terrain 3D.
 - **Passage réservé.** Si une seule voie praticable permet encore l’accès en solitaire, laisser cette voie ouverte au joueur correctement équipé. Indiquer où se trouve l’obstacle sur les autres voies. Un sommet sans voie praticable est signalé inaccessible dans les conditions simulées, même en cordée.
 - **Contrôle continu.** Montrer les exigences avant le départ et avertir le joueur de tout changement en chemin. Partager la même version du terrain et des conditions entre joueurs. Vérifier chaque segment parcouru, y compris au GPS et hors sentier. Une cordée ne remplace ni les crampons ni le piolet requis. Si les exigences augmentent, arrêter la progression avant le passage concerné et permettre le repli sans retirer les visites acquises. Vérifier le franchissement des passages requis avant d’attribuer le sommet, même si la zone du tampon chevauche leur entrée.
 
@@ -484,6 +495,8 @@ Une demande exprime une intention. Elle ne déclenche jamais à elle seule une i
 **Pendant 3 minutes réelles.** Dès la perte de liaison constatée, maintenir le personnage à sa dernière position confirmée et arrêter la cordée, y compris le GPS. Afficher à tous le même compte à rebours de 180 secondes, indépendant du rythme ×3,25. Les partenaires peuvent boire, manger et gérer leur équipement. Aucun remplaçant automatique ne pilote le personnage absent. S’il revient avant l’échéance, il retrouve sa place et sa position. Reprendre la marche après vérification des membres et du matériel.
 
 **À l’expiration du délai.** Libérer la place du joueur absent. Recalculer l’ordre, la longueur disponible et le matériel effectivement présent. Si le premier manque, désigner un nouveau premier. Le matériel porté par l’absent reste avec lui.
+
+**Proposition pour le matériel collectif.** Pendant l’absence, conserver séparément propriétaire et porteur. L’article reste indisponible pour les autres tant que le serveur ne confirme pas la fin du portage. À la fin du portage, restituer une seule fois l’article à la réserve de son propriétaire, sans le faire apparaître sur le terrain. Retirer simultanément sa masse chez le porteur. Régler les prêts avant de remplacer un personnage.
 
 1. Continuer si les partenaires encore encordés respectent le minimum du passage, deux ou trois selon la voie, et disposent du matériel requis.
 2. Permettre à un aventurier déjà sur place de rejoindre le groupe par invitation, avec les mêmes contrôles de proximité et d’équipement. Ne lui attribuer aucun franchissement antérieur.
@@ -495,7 +508,9 @@ Une demande exprime une intention. Elle ne déclenche jamais à elle seule une i
 
 ### Récompenses communes
 
-Confirmer l’ascension quand les membres de la même cordée active atteignent chacun la zone du sommet dans une fenêtre de 60 secondes réelles, après les passages requis. Conserver pour chaque participant la date et les partenaires dans l’historique, apposer le tampon collectif et attribuer les exploits concernés.
+Confirmer l’ascension quand les membres de la même cordée active atteignent chacun la zone du sommet après les passages requis, avec au plus 60 secondes réelles entre le premier et le dernier. Conserver pour chaque participant la date et les partenaires dans l’historique, apposer le tampon collectif et attribuer les exploits concernés.
+
+**Proposition en cas d’interruption.** Interrompre la validation dès la perte de liaison ou un changement d’effectif. Ouvrir une nouvelle fenêtre lors de la première présence confirmée au sommet après revalidation du groupe. Vérifier de nouveau les passages de chacun. Aucun temps déconnecté ne valide l’ascension.
 
 Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prévoir un bonus de gouttes distinct pour la première ascension encordée de chaque sommet par personnage, à calibrer. Une revisite peut ainsi donner le tampon collectif sans répéter la prime de découverte. En l’absence de confirmation collective, une visite individuelle reste valable uniquement pour un sommet accessible en solo.
 
@@ -503,54 +518,125 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 
 ### Sauvegarde locale et synchronisation Supabase
 
-- **Visiteur.** Jouer sans compte et reprendre sur le même navigateur. Signaler que la suppression des données locales entraîne la perte de cette partie.
+- **Visiteur.** Jouer en solo sans compte et reprendre sur le même navigateur. Utiliser un compte connecté pour rejoindre le monde partagé. Signaler que la suppression des données locales entraîne la perte de cette partie.
 - **Compte connecté.** Conserver une copie locale et synchroniser le personnage via le [compte Supabase](supabase-auth.md). Seul son propriétaire peut lire ou modifier la sauvegarde distante. Séparer les données par compte et isoler la partie visiteur. À la déconnexion, masquer la copie du compte et suspendre ses envois.
 - **Première connexion.** Si le compte est vide, proposer de rattacher le personnage visiteur avec confirmation. Sinon, présenter les deux personnages et proposer par défaut de reprendre celui du compte. Conserver alors la partie visiteur dans son espace local. Pour remplacer le personnage du compte par celui du visiteur, appliquer la même double confirmation que pour un nouveau départ. Ne jamais fusionner les deux progressions.
-- **Perte de réseau.** En cordée, appliquer la procédure de déconnexion avant toute reprise en solo. Hors cordée, poursuivre la partie sur le terrain disponible accessible en solo, enregistrer les actions localement et reprendre les envois au retour du réseau sous la même identité. Afficher « Enregistré sur cet appareil », « Synchronisé » ou « Conflit à résoudre ». Un second appareil ne peut reprendre que la dernière version reçue par le serveur.
+- **Perte de réseau.** En cordée, appliquer la procédure de déconnexion avant toute reprise en solo. Hors cordée, poursuivre la partie sur le terrain disponible accessible en solo, enregistrer les actions localement et reprendre les envois au retour du réseau sous la même identité. Afficher « Enregistré sur cet appareil », « Synchronisé » ou « Conflit à résoudre ». Un second appareil ne peut reprendre que la dernière version reçue par le serveur. Hors ligne, indiquer l’âge des dernières conditions disponibles et conserver les restrictions connues sur les passages.
+
+**Proposition pour la réouverture hors ligne.** Après un premier chargement réussi, conserver ensemble une version compatible de l’application, du moteur et du terrain local nécessaire à la reprise. Afficher la disponibilité de cette zone. Si des ressources manquent, préserver la sauvegarde et indiquer ce qui exige une reconnexion. Ne jamais créer une partie vide à la place. Distinguer ce cas d’une simple coupure en cours de jeu.
 
 ### Écriture et reprise
 
-1. Isoler les règles dans un module Rust Aventure à créer. Le navigateur transmet les actions et affiche les résultats. Conserver la version du format et des règles, l’identifiant de sortie, le dernier pas traité et la révision distante de départ.
+1. Isoler les règles dans un module Rust Aventure à créer. Le navigateur transmet les actions et affiche les résultats. Conserver la version du format et des règles, l’identifiant de sortie, le dernier pas traité, la fraction de pas restante et la révision distante de départ.
 2. Enregistrer ensemble identifiant de l’aventure, nom du personnage, apparence, accessoires débloqués et portés, position, horodatage réel du dernier pas, durée simulée, état physiologique complet, graine et état des imprévus, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac et emplacements, état de la frontale, puissance, charge et rechanges, configurations nommées, réserve, solde, fractions, gains bruts de la sortie, statut et motif du secours, dernier point de repli accessible en solo, statistiques d’autonomie, fiches du passeport, repères révélés, historique des traces par expédition, progression territoriale, découvertes, exploits, records personnels, référence du fantôme actif, objectif épinglé, progression et primes d’expédition déjà attribuées. Exclure les invitations et positions des autres joueurs.
-3. Écrire localement en une transaction après achat, identification, observation, exploit, apparition ou résolution d’un imprévu ou secours, au début et à la fin de chaque sieste ou sommeil, et toutes les 15 secondes en mouvement ou pendant un repos chronométré. Tenter aussi une écriture lors du passage en arrière-plan. Prévenir les écritures concurrentes entre onglets. Confirmer l’achat après enregistrement local du débit et de l’objet. Si cette écriture échoue, conserver l’état précédent et avertir le joueur.
+3. Écrire localement en une transaction après achat, identification, observation, exploit, apparition ou résolution d’un imprévu ou secours, au début et à la fin de chaque sieste ou sommeil, et toutes les 15 secondes en mouvement ou pendant un repos chronométré. Tenter aussi une écriture lors du passage en arrière-plan. Prévenir les écritures concurrentes entre onglets. Confirmer l’achat après enregistrement local durable du débit et de l’objet. Une copie en mémoire seule ne suffit pas. Si cette écriture échoue, conserver l’état précédent et avertir le joueur.
 4. Regrouper les changements pour espacer les envois au serveur. Demander une synchronisation après les étapes importantes, à la sortie du mode et sur action « Synchroniser maintenant » avant de changer d’appareil. N’afficher « Synchronisé » qu’après confirmation de la dernière version. Réessayer un envoi interrompu sans rejouer les transactions.
 5. Contrôler la révision côté serveur à chaque écriture. Si deux appareils ont progressé depuis la même révision, préserver les deux copies et proposer un choix explicite avec date, position, durée de sortie et solde. Une différence d’heure entre appareils ne doit jamais provoquer un écrasement automatique.
 6. À la reprise, restaurer le personnage au dernier pas enregistré, puis actualiser le soleil et la météo à l’heure réelle sans créditer l’absence. Si une version est illisible, préserver la copie et proposer une récupération explicite. La copie locale reste modifiable par le joueur. Aucun classement économique en V1.
 
+### Actions partagées et conflits
+
+**Proposition de synchronisation.** Distinguer trois niveaux de validation.
+
+| Action | Preuve nécessaire | En cas de coupure ou de conflit |
+| --- | --- | --- |
+| Achat, découverte et progression personnelle en solo | Écriture locale durable et identifiant d’action | Continuer sur le terrain disponible. Garder les deux versions si leurs révisions divergent. |
+| Don, changement de porteur, passage et récompense de cordée | Comptes en ligne, révisions réconciliées et confirmation du serveur | Suspendre la confirmation. Redemander le résultat de la même action sans la recréer. |
+| Résultat public ou fantôme partagé | Départ et déroulement vérifiables côté serveur, consentements requis | Conserver la performance personnelle. Une synchronisation tardive ne la rend pas publiable. |
+
+Pour les opérations communes, le serveur vérifie les quantités disponibles, la place et les participants. Il enregistre dans une transaction un identifiant unique, les mouvements des deux inventaires ou le résultat commun et les révisions concernées. Après une réponse perdue, restituer le résultat enregistré. Le choix d’une ancienne copie personnelle ne peut annuler une opération commune confirmée, recréer un don ou rétablir un partage retiré. Si la réconciliation automatique est impossible, isoler la copie divergente et présenter les conséquences du choix avant confirmation.
+
 ## Découpage et recette
 
-| Lot | Démonstration attendue |
+Le [plan de livraison](aventure-livraison.md) précise les dépendances, les hypothèses à valider et les conditions de passage. Chaque scénario décrit un résultat attendu. Les tests qui impliquent un autre lot utilisent d’abord un état de test reproductible, puis sont rejoués avec les composants réels avant livraison.
+
+### A. Marcher et reprendre
+
+| Scénario | Démonstration attendue |
 | --- | --- |
-| 0. Modes indépendants | Ouvrir un ancien lien vers l’activité libre et vérifier l’arrivée en Contemplatif. Quitter une montée Aventure, se téléporter au sommet en Contemplatif, régler ×50 et changer l’heure et la météo. Reprendre Aventure au même endroit sur la montée, à ×3,25, avec les conditions réelles, sans gain, tampon ni modification du sac. Vérifier les préférences au retour en Contemplatif. |
-| 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir et boire sans sac, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier que le profil et le sac de Course restent intacts. |
-| 1.1. Nuit | Rejoindre le premier refuge sans lampe par nuit couverte. Comparer le même passage sous la pleine lune et sous les nuages, avec et sans neige. Vérifier depuis un second joueur le faisceau puis son extinction. Tester le seuil de 20 %, une panne avant un passage technique, le changement de batterie et la reprise sans recharge. |
-| 1 bis. Guidage | Sur ordinateur et téléphone, définir puis remplacer une destination depuis les deux vues. Suspendre, reprendre et repasser en manuel. Sur un même tracé à effort identique, comparer les gains et la fatigue des deux pilotages. Vérifier le même refus de passage sans équipement, même en trajet direct. |
-| 1 quater. Gardiens | Au même refuge, comparer les conseils donnés à un débutant seul et à une cordée équipée. Changer la météo et vérifier la mise à jour. Couper le réseau et vérifier les réponses locales, les données manquantes et l’absence d’appel à un service d’IA. Consulter le tableau de nuit, ignorer une proposition sans pénalité, publier puis retirer une annonce. Vérifier qu’une première visite guidée ne double pas la prime après reprise. |
-| 2. Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
-| 1 ter. Boutiques | Vérifier les mêmes essentiels et prix dans les six boutiques. Visiter un refuge et contrôler que lui seul révèle ses exclusivités. Après reprise, consulter sa fiche à distance, refuser l’achat hors site, puis acheter sur place et récupérer l’objet depuis la réserve d’un autre refuge. Vérifier qu’un achat ne réduit pas le stock des autres joueurs. |
-| 2.0. Achats définitifs | Annuler avant confirmation et vérifier le solde intact. Acheter, déposer puis reprendre un article dans un autre refuge sans débit ni crédit supplémentaire. Vérifier l’absence de revente et de transfert de propriété, y compris après un changement de porteur en cordée. |
-| 2.1. Portage | Sur un gilet de 5 L, tester 4 L, 4,1 L, 5 L puis 5,1 L. Vérifier le seuil de ballottement et le refus du dernier rangement. Tester la flasque en main face aux deux bâtons, une fixation incompatible, le retrait d’une veste à sac plein et le rappel d’une configuration après consommation. Vérifier les masses et l’absence de perte ou de duplication. |
-| 2.2. Création | Comparer deux avatars d’apparences différentes sur le même trajet avec météo, équipement, effort et graine identiques. Vérifier les mêmes temps, fatigues et gains, y compris avec un accessoire décoratif. Vérifier que le nom et l’apparence persistent à la reprise et sont visibles par un partenaire. |
-| 2 bis. Apparence | Vérifier qu’un visuel 3D existe pour chaque identifiant du catalogue. Sur ordinateur et téléphone, comparer deux variantes, essayer sans acheter, équiper puis ranger un article. Vérifier le rendu en mouvement, après reprise et depuis un second joueur. |
-| 3. Progression | Tester chaque seuil juste avant et à égalité, la récupération après repos, les fractions de gouttes, le calcul des 400 gouttes et la répétition du trajet. Vérifier que les pas refusés ne rapportent rien. |
-| 3.1. Imprévus | Comparer les risques calculés sur la même descente à deux intensités, puis avec et sans pluie. Vérifier les épisodes de froid, de chaleur et d’altitude sur des scénarios contrôlés. Reprendre une décision en attente à graine identique et contrôler une seule consommation. Vérifier les anciennes courses avec « Imprévus renforcés ». |
-| 3 bis. Repos | À zéro goutte, comparer arrêt, sieste de 30 secondes et sommeil de 2 minutes réelles. Reprendre à mi-sommeil sur un autre appareil après synchronisation. Vérifier un seul bilan, l’application unique des aptitudes, le séchage et l’absence de remplissage automatique ou de gains pendant le repos. |
-| 3 ter. Secours | Annuler puis confirmer un appel volontaire. Déclencher aussi un abandon physiologique. Tester 400 gouttes gagnées avec des soldes de 400, 30 et 0, puis 4 gouttes gagnées avec un solde de 100. Attendre des débits de 80, 30, 0 et 0. Vérifier la reprise sans double débit et la possibilité de repartir après récupération avant le premier refuge. |
-| 3 quater. Passeport | Contrôler chaque identifiant, zone et rareté. Comparer le relief de base et le relief fin sur les sommets, dont ceux sans altitude. Vérifier les cinq primes, le seuil exact de 3 000 m, une seule prime à l’Aneto, puis une revisite en cordée après synchronisation. |
-| 3.5. Carte | Au départ, vérifier les 15 sommets emblématiques visibles et aucun tampon. Refaire une trace, vérifier que la fréquentation augmente sans modifier la surface explorée. Isoler une expédition, déclencher un secours et reprendre sur téléphone. Vérifier l’absence de ligne de retour, de doublon et de découverte par caméra ou fantôme. |
-| 3.6. Observation | Identifier un lac par chacun des quatre moyens sur des parties distinctes. Vérifier son marqueur sans tampon, puis une seule prime à la visite. Tester les trois grossissements, une crête masquant la cible, le brouillard et la caméra libre. Vérifier qu’une observation animale validée reste indépendante de la visite du lac. |
-| 4. Persistance | Rattacher une partie visiteur, couper le réseau en montée, acheter hors connexion et rouvrir le jeu. Reconnecter, synchroniser puis reprendre sur téléphone. Comparer position, fatigue, solde et quantités au dernier pas synchronisé. Vérifier qu’aucun gain ne provient de l’absence. |
-| 4.1. Personnage unique | Retrouver le même aventurier sur deux appareils. Modifier gratuitement son apparence au refuge sans perdre son historique. Annuler à chacune des deux confirmations de remplacement. Après un remplacement confirmé sur un compte de test, reconnecter un appareil resté hors ligne et vérifier que l’ancienne partie ne revient pas. |
-| 4 bis. Conflits et confidentialité | Interrompre un achat, rejouer un envoi, ouvrir deux onglets puis faire progresser deux appareils séparément. Vérifier la résolution explicite sans perte silencieuse ni doublon. Changer de compte et vérifier que le second ne peut ni consulter ni remplacer la partie du premier, y compris via une synchronisation en attente. |
-| 5. Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. En saison, tester le passage de 20 h 59 à 21 h puis la réouverture à 7 h. Les repas chauds et le dialogue avec le gardien changent de disponibilité. Hors saison, vérifier le maintien du tableau et des quatre services permanents. En 4 minutes réelles de marche continue, vérifier 13 minutes d’effort simulé et 4 minutes d’évolution solaire et météo. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier le refus sur toutes les approches d’un sommet réservé et l’accès par une voie libre lorsqu’une seule voie est réservée. |
-| 5 bis. Capacité | Faire circuler 100 joueurs actifs dans plusieurs secteurs puis les réunir au même refuge. Vérifier la diffusion des 100 positions pendant les déplacements, les rencontres entre secteurs, les invitations et les reconnexions. Contrôler qu’aucun joueur visible ne reste bloqué en réception seule et qu’aucun exploit ne se déclenche deux fois. |
-| 5.1. Communication | Tester la roue au clavier et au toucher avec deux langues. Vérifier les destinataires à proximité et en cordée, le filtrage des identifiants inconnus et le masquage d’un joueur. Envoyer « J’ai besoin d’aide » sans déclencher de secours ni débiter de gouttes. |
-| 5 ter. Cordées | À 2, 3 et 4 joueurs, tester l’encordement, la limite de distance, le changement de premier, le portage et les dons. Refuser un cinquième membre, un baudrier manquant et un groupe sans corde. Tester le sommet réservé en guidage et hors sentier. Vérifier le tampon commun et l’absence de doublons après reprise. |
-| 5 quater. Déconnexion | Tester une reconnexion à 179 secondes puis une expiration à 180 secondes réelles. Couper la liaison du premier et du seul porteur de corde. Vérifier la poursuite à deux en Alpinisme si le matériel le permet, le refus à deux en Expédition, le remplacement sur place, le repli sans accès au sommet et le secours à zéro goutte si le repli est impossible. Vérifier qu’une reprise tardive ne téléporte personne et ne duplique aucun objet. |
-| 5 quinquies. Conditions | À contour fixe, comparer neige et glace découverte sur les trois voies de l’Aneto. À météo identique, varier le contour pour tester une traversée supprimée et une autre qui reste obligatoire. Contrôler séparément matériel et corde, le maintien d’un obstacle rocheux, la cohérence entre deux appareils, le repli et le maintien des règles en cas de donnée manquante. |
-| 6. Classements | Vérifier qu’un meilleur temps hors ligne reste personnel. Comparer deux départs différents vers le même sommet, un segment en sens inverse, un passage manquant et une cordée dont un membre refuse la publication. Rejouer un envoi sans doubler une ascension. Retirer un résultat et recalculer rangs et totaux publics. |
-| 6.1. Filtres | Pour un même joueur, enregistrer 40 min au sec et 45 min sous la pluie. Vérifier 40 min au général et 45 min avec le filtre pluie. Combiner avec la nuit et la saison, puis retirer les filtres sans modifier les chronos. Tester une météo variable et des données manquantes. Vérifier que le poids du sac reste privé par défaut. |
-| 6.2. Fantômes | Comparer record personnel et dernière tentative hors ligne. Tester un chrono public sans trace, puis le partage et le retrait du fantôme seul. Vérifier l’écart à un point commun, la divergence des voies et la reprise après pause. Depuis un second appareil, vérifier que le fantôme est invisible et qu’il ne permet jamais de franchir seul un passage réservé. |
+| **A1** Modes indépendants | Ouvrir un ancien lien vers l’activité libre et vérifier l’arrivée en Contemplatif. Quitter une montée Aventure, se téléporter au sommet en Contemplatif, régler ×50 et changer l’heure et la météo. Reprendre Aventure au même endroit sur la montée, à ×3,25, avec les conditions réelles, sans gain, tampon ni modification du sac. Vérifier les préférences au retour en Contemplatif. |
+| **A2** Guidage | Sur ordinateur et téléphone, définir puis remplacer une destination depuis les deux vues. Suspendre, reprendre et repasser en manuel. Sur un même tracé à effort identique, comparer les gains et la fatigue des deux pilotages. Vérifier le même refus de passage sans équipement, même en trajet direct. |
+| **A3** Horloges | En 4 minutes réelles de marche, vérifier 780 pas simulés d’une seconde et 4 minutes d’évolution solaire et météo. Dans un refuge gardé en saison, tester 20 h 59, 21 h puis 7 h. Vérifier la fermeture puis la réouverture des repas et du dialogue. Hors saison, conserver le tableau et les quatre services permanents. |
+| **A4** Interruption | À météo de test et commandes identiques, comparer une marche continue et la même marche interrompue au milieu d’un pas. Comparer position, fractions de temps, physiologie, tirages et gains au même pas. Refaire le test à deux fréquences d’affichage et avec une absence réelle. Aucun rattrapage de l’effort au retour. |
+
+### B. Gagner sa première flasque
+
+| Scénario | Démonstration attendue |
+| --- | --- |
+| **B1** Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet et du tampon, la remplir et boire sans sac visible ou comptabilisé, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier que le profil et le sac de Course restent intacts. |
+| **B2** Progression | Tester chaque seuil juste avant et à égalité, la récupération après repos, les fractions de gouttes, le calcul des 400 gouttes et la répétition du trajet. Vérifier que les pas refusés ne rapportent rien. |
+| **B3** Repos | À zéro goutte, comparer arrêt, sieste de 30 secondes et sommeil de 2 minutes réelles. Reprendre à mi-sommeil sur un autre appareil après synchronisation. Vérifier un seul bilan, l’application unique des aptitudes, le séchage et l’absence de remplissage automatique ou de gains pendant le repos. |
+| **B4** Secours | Annuler puis confirmer un appel volontaire. Déclencher aussi un abandon physiologique. Tester 400 gouttes gagnées avec des soldes de 400, 30 et 0, puis 4 gouttes gagnées avec un solde de 100. Attendre des débits de 80, 30, 0 et 0. Vérifier la reprise sans double débit et la possibilité de repartir après récupération avant le premier refuge. |
+| **B5** Départ sans ressources | Tester jour, nuit couverte et accès hivernal bloqué sur le trajet initial. Aucun tampon à l’apparition. Vérifier un départ praticable et un premier achat en 5 à 10 minutes sur le parcours de référence. À zéro goutte après secours au refuge, récupérer puis repartir sans achat, dette ni don possible de l’aide. |
+| **B6** Versement unique | Sans objectif, une première observation d’isard verse 50 gouttes. Rejouer sur une autre partie avec l’objectif épinglé, attendre 75 au total. Tester une double livraison du même événement et un objectif épinglé après coup. Aucun supplément. Refaire avec le tableau du lot F. |
+
+### C. Reprendre hors ligne et sur un autre appareil
+
+| Scénario | Démonstration attendue |
+| --- | --- |
+| **C1** Persistance | Rattacher une partie visiteur, couper le réseau en montée, acheter hors connexion et rouvrir le jeu. Reconnecter, synchroniser puis reprendre sur téléphone. Comparer position, fatigue, solde et quantités au dernier pas synchronisé. Vérifier qu’aucun gain ne provient de l’absence. |
+| **C2** Personnage unique | Retrouver le même aventurier sur deux appareils. Modifier gratuitement son apparence au refuge sans perdre son historique. Annuler à chacune des deux confirmations de remplacement. Après un remplacement confirmé sur un compte de test, reconnecter un appareil resté hors ligne et vérifier que l’ancienne partie ne revient pas. |
+| **C3** Conflits et confidentialité | Interrompre un achat, rejouer un envoi, ouvrir deux onglets puis faire progresser deux appareils séparément. Vérifier la résolution explicite sans perte silencieuse ni doublon. Changer de compte et vérifier que le second ne peut ni consulter ni remplacer la partie du premier, y compris via une synchronisation en attente. |
+| **C4** Stockage indisponible | Simuler un quota local saturé lors de l’achat. Vérifier l’absence de débit et de livraison confirmés. Après fermeture hors ligne, tester une zone disponible puis une ressource manquante. Préserver la partie lors de la mise à jour de l’application et proposer la reprise dès que la version compatible est disponible. |
+
+### D. Optimiser son équipement
+
+| Scénario | Démonstration attendue |
+| --- | --- |
+| **D1** Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
+| **D2** Boutiques | Vérifier les mêmes essentiels et prix dans les six boutiques. Visiter un refuge et contrôler que lui seul révèle ses exclusivités. Après reprise, consulter sa fiche à distance, refuser l’achat hors site, puis acheter sur place et récupérer l’objet depuis la réserve d’un autre refuge. Vérifier qu’un achat ne réduit pas le stock des autres joueurs. |
+| **D3** Achats définitifs | Annuler avant confirmation et vérifier le solde intact. Acheter, déposer puis reprendre un article dans un autre refuge sans débit ni crédit supplémentaire. Vérifier l’absence de revente et de transfert de propriété, y compris après un changement de porteur en cordée. |
+| **D4** Portage | Sur un gilet de 5 L, tester 4 L, 4,1 L, 5 L puis 5,1 L. Vérifier le seuil de ballottement et le refus du dernier rangement. Tester la flasque en main face aux deux bâtons, une fixation incompatible, le retrait d’une veste à sac plein et le rappel d’une configuration après consommation. Vérifier les masses et l’absence de perte ou de duplication. |
+| **D5** Création | Comparer deux avatars d’apparences différentes sur le même trajet avec météo, équipement, effort et graine identiques. Vérifier les mêmes temps, fatigues et gains, y compris avec un accessoire décoratif. Vérifier que le nom et l’apparence persistent à la reprise et sont visibles par un partenaire. |
+| **D6** Apparence | Vérifier qu’un visuel 3D existe pour chaque identifiant du catalogue. Sur ordinateur et téléphone, comparer deux variantes, essayer sans acheter, équiper puis ranger un article. Vérifier le rendu en mouvement, après reprise et depuis un second joueur. |
+
+### E. Choisir une voie selon les conditions
+
+| Scénario | Démonstration attendue |
+| --- | --- |
+| **E1** Nuit | Rejoindre le premier refuge sans lampe par nuit couverte. Comparer le même passage sous la pleine lune et sous les nuages, avec et sans neige. Vérifier depuis un second joueur le faisceau puis son extinction. Tester le seuil de 20 %, une panne avant un passage technique, le changement de batterie et la reprise sans recharge. |
+| **E2** Imprévus | Comparer les risques calculés sur la même descente à deux intensités, puis avec et sans pluie. Vérifier les épisodes de froid, de chaleur et d’altitude sur des scénarios contrôlés. Reprendre une décision en attente à graine identique et contrôler une seule consommation. Vérifier les anciennes courses avec « Imprévus renforcés ». |
+| **E3** Conditions | À contour fixe, comparer neige et glace découverte sur les trois voies de l’Aneto. À météo identique, varier le contour pour tester une traversée supprimée et une autre qui reste obligatoire. Contrôler séparément matériel et corde, le maintien d’un obstacle rocheux, la cohérence entre deux appareils, le repli et le maintien des règles en cas de donnée manquante. |
+| **E4** Même décision partout | Comparer une même traversée sur la carte, au GPS, en manuel et dans le conseil du refuge. Vérifier les motifs de refus et la dernière position valide. Tester un sommet sans voie ouverte, un sommet avec une seule variante solo et un sommet dont toutes les voies ouvertes imposent une cordée. |
+
+### F. Explorer et préparer sa prochaine sortie
+
+| Scénario | Démonstration attendue |
+| --- | --- |
+| **F1** Passeport | Contrôler chaque identifiant, zone et rareté. Comparer le relief de base et le relief fin sur les sommets, dont ceux sans altitude. Vérifier les cinq primes, le seuil exact de 3 000 m, une seule prime à l’Aneto, puis une revisite en cordée après synchronisation. |
+| **F2** Carte | Au départ, vérifier les 15 sommets emblématiques visibles et aucun tampon. Repasser sur une cellule pendant la même expédition sans ajouter de visite. Refaire la trace pendant une deuxième expédition et vérifier que la fréquentation augmente sans modifier la surface explorée. Isoler une expédition, déclencher un secours et reprendre sur téléphone. Vérifier l’absence de ligne de retour, de doublon et de découverte par caméra ou fantôme. |
+| **F3** Observation | Identifier un lac par chacun des quatre moyens sur des parties distinctes. Vérifier son marqueur sans tampon, puis une seule prime à la visite. Tester les trois grossissements, une crête masquant la cible, le brouillard et la caméra libre. Vérifier qu’une observation animale validée reste indépendante de la visite du lac. |
+| **F4** Gardiens | Au même refuge, comparer les conseils donnés à un débutant seul et à une cordée équipée. Changer la météo et vérifier la mise à jour. Couper le réseau et vérifier les réponses locales, les données manquantes et l’absence d’appel à un service d’IA. Consulter le tableau de nuit et ignorer une proposition sans pénalité. Rétablir la connexion, publier puis retirer une annonce. Vérifier qu’une première visite guidée ne double pas la prime après reprise. |
+| **F5** Exploits | Pour chaque exploit, provoquer la condition juste avant le seuil puis à égalité. Tester les interruptions de zone cardiaque, le changement de sortie, le secours et la reprise. Un déblocage par personnage. Rejouer les trois exploits sociaux avec les lots G et H. |
+
+### G. Croiser les autres joueurs
+
+| Scénario | Démonstration attendue |
+| --- | --- |
+| **G1** Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. Rejouer les transitions horaires de A3 avec les deux sessions. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier le refus sur toutes les approches d’un sommet réservé et l’accès par une voie libre lorsqu’une seule voie est réservée. |
+| **G2** Capacité | Faire circuler 100 joueurs actifs dans plusieurs secteurs puis les réunir au même refuge. Vérifier la diffusion des 100 positions pendant les déplacements, les rencontres entre secteurs, les invitations et les reconnexions. Contrôler qu’aucun joueur visible ne reste bloqué en réception seule et qu’aucun exploit ne se déclenche deux fois. |
+| **G3** Communication | Tester la roue au clavier et au toucher avec deux langues. Vérifier les destinataires à proximité et en cordée, le filtrage des identifiants inconnus et le masquage d’un joueur. Envoyer « J’ai besoin d’aide » sans déclencher de secours ni débiter de gouttes. |
+| **G4** Rencontres | À moins de 30 m, tester 9 puis 10 secondes de visibilité réciproque et le masquage d’un joueur. Vérifier la tenue visible, les faisceaux de nuit et le partage volontaire d’un repère sans transmettre le profil, le contenu du sac ou la trace. |
+
+### H. Atteindre un sommet en cordée
+
+| Scénario | Démonstration attendue |
+| --- | --- |
+| **H1** Cordées | À 2, 3 et 4 joueurs, tester l’encordement, la limite de distance, le changement de premier, le portage et les dons. Refuser un cinquième membre, un baudrier manquant et un groupe sans corde. Tester le sommet réservé en guidage et hors sentier. Vérifier le tampon commun et l’absence de doublons après reprise. |
+| **H2** Déconnexion | Tester une reconnexion à 179 secondes puis une expiration à 180 secondes réelles. Couper la liaison du premier et du seul porteur de corde. Vérifier la poursuite à deux en Alpinisme si le matériel le permet, le refus à deux en Expédition, le remplacement sur place, le repli sans accès au sommet et le secours à zéro goutte si le repli est impossible. Vérifier qu’une reprise tardive ne téléporte personne et ne duplique aucun objet. |
+| **H3** Arrivée groupée | Sans coupure, accepter deux arrivées espacées de 60 secondes réelles et refuser à 61 secondes. Avec coupure, exiger une nouvelle validation commune. Contrôler les passages de chaque membre, y compris d’un remplaçant. Sur le sommet réservé, aucune validation individuelle en cas d’échec. Après succès, vérifier la prime unique, le bonus distinct et leur absence à la répétition. |
+| **H4** Transfert interrompu | Donner la dernière ration, perdre la réponse du serveur, reconnecter un ancien appareil puis répéter la demande. Le total des deux stocks est conservé. Refaire avec la corde, le départ de son porteur puis un remplacement de personnage. Vérifier un seul propriétaire, au plus un porteur et une seule masse. |
+
+### I. Comparer des tentatives vérifiées
+
+| Scénario | Démonstration attendue |
+| --- | --- |
+| **I1** Classements | Vérifier qu’un meilleur temps hors ligne reste personnel. Comparer deux départs différents vers le même sommet, un segment en sens inverse, un passage manquant et une cordée dont un membre refuse la publication. Pour un groupe stable, vérifier que 120 secondes réelles, arrêt compris, donnent 390 secondes classées. Remplacer un membre en cours d’ascension et vérifier que le chrono collectif reste non classé. Rejouer un envoi sans doubler une ascension. Retirer un résultat et recalculer rangs et totaux publics. |
+| **I2** Filtres | Pour un même joueur, enregistrer 40 min au sec et 45 min sous la pluie. Vérifier 40 min au général et 45 min avec le filtre pluie. Combiner avec la nuit et la saison, puis retirer les filtres sans modifier les chronos. Tester une météo variable et des données manquantes. Vérifier que le poids du sac reste privé par défaut. |
+| **I3** Fantômes | Comparer record personnel et dernière tentative hors ligne. Tester un chrono public sans trace, puis le partage et le retrait du fantôme seul. Vérifier l’écart à un point commun, la divergence des voies et la reprise après pause. Depuis un second appareil, vérifier que le fantôme est invisible et qu’il ne permet jamais de franchir seul un passage réservé. |
+| **I4** Preuve du départ | Soumettre un chrono avec une aptitude ou un équipement de départ invérifiable, puis une tentative dont un passage est manquant. Les conserver dans le carnet uniquement. Après retrait d’un partage, vérifier sur un second appareil qu’une ancienne copie ne republie ni résultat ni trace. |
+
+### Mesures transversales
 
 **Mesure de charge.** Pour chaque scénario, relever le délai de réception des positions au 95e percentile, le débit par joueur, les déconnexions, la fluidité sur ordinateur et téléphone et le coût par heure. Rejouer le test au-delà de 100 joueurs pour identifier le premier facteur limitant.
 
