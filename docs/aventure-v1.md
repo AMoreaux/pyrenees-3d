@@ -130,9 +130,11 @@ Pour les repas chauds, consulter le [calendrier du refuge](refuges.md) à l’he
 
 Ajouter au catalogue le baudrier et la corde avec leurs masses, leurs représentations 3D et la longueur utile de la corde. Associer chaque article à une référence compatible du catalogue avant publication du jeu. Masquer les références manquantes. Vérifier que la flasque et le matériel requis pour le trajet de test restent disponibles. Les variantes plus légères peuvent coûter davantage. Présenter masse, usage, effet simulé et différence de poids du sac avant achat. Ne jamais compter deux fois une masse ou un bénéfice.
 
-- **Possédé** • Disponible dans la réserve commune aux refuges gardés, sans poids transporté.
+- **Possédé** • Disponible dans la réserve personnelle accessible depuis tous les refuges gardés, sans poids transporté.
 - **Emporté** • Dans le sac ou sur le personnage, avec sa masse. Les transferts avec la réserve se font au refuge.
 - **Équipé** • Emporté et en usage suivant les règles du moteur. Porter une veste et la ranger ont des effets thermiques différents. Conserver les temps de manipulation.
+
+**Achats définitifs.** Avant confirmation, afficher le prix, le solde restant et la mention « Achat définitif ». Autoriser l’annulation avant validation. Une fois l’achat enregistré, aucun retour, remboursement ou rachat par un refuge. Le joueur peut conserver son ancien équipement dans sa réserve et le réutiliser librement. Le matériel durable reste la propriété du personnage qui l’a acheté. Il ne peut être donné, troqué ou revendu entre joueurs. Les gouttes ne sont pas transférables.
 
 Débiter et livrer en une seule opération. Refuser un solde insuffisant, un doublon de matériel durable ou une référence indisponible. Un consommable disparaît à l’utilisation. Boire, manger et remplir suivent les règles du simulateur.
 
@@ -253,7 +255,7 @@ Une rencontre demande deux aventuriers visibles à moins de 30 m pendant 10 seco
 
 **Déplacement.** Afficher la corde entre voisins et identifier le premier de cordée. Répartir la longueur utile de la corde entre les intervalles du groupe. Quand un brin se tend, ralentir le joueur qui creuse l’écart puis limiter son déplacement pour respecter la longueur disponible. Laisser les autres se rapprocher à leur rythme. Chacun garde son intensité et sa fatigue. Permettre de changer de premier à l’arrêt avec l’accord du remplaçant. La simulation détaillée des chutes, des ancrages et des forces de tension reste hors V1.
 
-**Entraide.** Répartir le matériel collectif entre porteurs et compter chaque masse une seule fois chez le porteur effectif. Autoriser les dons d’eau et de nourriture à proximité, avec accord des deux joueurs. Vérifier les quantités et la capacité du destinataire. Enregistrer chaque échange une seule fois pour les deux inventaires, y compris si la confirmation réseau arrive deux fois.
+**Entraide.** Répartir temporairement le portage du matériel collectif sans changer de propriétaire et compter chaque masse une seule fois chez le porteur effectif. Limiter les dons à l’eau et à la nourriture, sans céder les contenants ni recevoir de contrepartie. Autoriser ces dons à proximité, avec accord des deux joueurs. Vérifier les quantités et la capacité du destinataire. Enregistrer chaque don une seule fois pour les deux inventaires, y compris si la confirmation réseau arrive deux fois.
 
 ### Difficulté des voies et évolution des glaciers
 
@@ -327,6 +329,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 | 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir et boire sans sac, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier que le profil et le sac de Course restent intacts. |
 | 1 bis. Guidage | Sur ordinateur et téléphone, définir puis remplacer une destination depuis les deux vues. Suspendre, reprendre et repasser en manuel. Sur un même tracé à effort identique, comparer les gains et la fatigue des deux pilotages. Vérifier le même refus de passage sans équipement, même en trajet direct. |
 | 2. Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
+| 2.0. Achats définitifs | Annuler avant confirmation et vérifier le solde intact. Acheter, déposer puis reprendre un article dans un autre refuge sans débit ni crédit supplémentaire. Vérifier l’absence de revente et de transfert de propriété, y compris après un changement de porteur en cordée. |
 | 2.1. Portage | Sur un gilet de 5 L, tester 4 L, 4,1 L, 5 L puis 5,1 L. Vérifier le seuil de ballottement et le refus du dernier rangement. Tester la flasque en main face aux deux bâtons, une fixation incompatible, le retrait d’une veste à sac plein et le rappel d’une configuration après consommation. Vérifier les masses et l’absence de perte ou de duplication. |
 | 2 bis. Apparence | Vérifier qu’un visuel 3D existe pour chaque identifiant du catalogue. Sur ordinateur et téléphone, comparer deux variantes, essayer sans acheter, équiper puis ranger un article. Vérifier le rendu en mouvement, après reprise et depuis un second joueur. |
 | 3. Progression | Tester chaque seuil juste avant et à égalité, la récupération après repos, les fractions de gouttes, le calcul des 400 gouttes et la répétition du trajet. Vérifier que les pas refusés ne rapportent rien. |
