@@ -429,14 +429,13 @@ La silhouette est visible uniquement sur l’appareil du joueur. Elle n’émet 
 
 ## Monde partagé
 
-**Objectif V1.** Accueillir 100 joueurs actifs simultanément dans le même massif, capables de se déplacer, de se croiser et d’interagir. Le [plafond actuel de huit émetteurs](../crates/pyren3d-terrain/src/multiplayer/spec.rs) doit être levé pour Aventure. Une session qui ne peut que recevoir les positions des autres joueurs ne compte pas comme un joueur actif dans le test.
+**Au lancement.** Dimensionner Aventure pour **10 joueurs actifs simultanément** au maximum dans le même massif, y compris au même refuge. Les dix doivent pouvoir se déplacer, se voir et interagir. Adapter pour Aventure le [plafond actuel de huit émetteurs](../crates/pyren3d-terrain/src/multiplayer/spec.rs). Une session qui ne peut que recevoir les positions des autres joueurs ne compte pas comme un joueur actif dans le test.
 
 ### Architecture évolutive
 
-- Séparer la diffusion des déplacements de la sauvegarde Supabase. Conserver les préférences de visibilité et isoler le transport réseau des règles du jeu. Le choix du fournisseur pour les déplacements reste ouvert.
-- Répartir les échanges par secteurs géographiques. Inclure les voisins de part et d’autre des frontières et donner la priorité aux partenaires. Passer d’un secteur à l’autre sans rupture de groupe ni double apparition.
-- Adapter la fréquence des positions et le détail des avatars selon la distance et l’affluence. Préserver les interactions de proximité au refuge même si les joueurs éloignés sont mis à jour moins souvent.
-- Permettre d’ajouter de la capacité par secteur sans changer le personnage, les sauvegardes ni les règles de progression. Mesurer la capacité réelle avant d’annoncer un seuil supérieur.
+- **Proposition pour les dix premiers joueurs.** Réutiliser Supabase Realtime avec un canal privé commun à Aventure. Adapter la fréquence des positions et le détail des avatars selon la distance et l’affluence. Donner la priorité aux partenaires de cordée. Préserver les préférences de visibilité et les interactions de proximité. Vérifier la fluidité et le coût avec le [test de charge](aventure-livraison.md#test-de-charge).
+- Séparer la diffusion des déplacements de la sauvegarde Supabase et de la confirmation des actions partagées. Isoler le transport réseau des règles du jeu pour pouvoir le remplacer sans toucher aux personnages ni à leur progression.
+- **Évolution vers 100 joueurs simultanés.** Lorsque la fréquentation le justifiera, tester une diffusion par secteurs ou un relais dédié. Vérifier les rencontres aux frontières, sans doublon ni rupture de cordée. Cette étape pourra intervenir après le lancement.
 
 ### Rencontres et coopération
 
@@ -614,7 +613,7 @@ Le [plan de livraison](aventure-livraison.md) précise les dépendances, les hyp
 | Scénario | Démonstration attendue |
 | --- | --- |
 | **G1** Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. Rejouer les transitions horaires de A3 avec les deux sessions. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier le refus sur toutes les approches d’un sommet réservé et l’accès par une voie libre lorsqu’une seule voie est réservée. |
-| **G2** Capacité | Faire circuler 100 joueurs actifs dans plusieurs secteurs puis les réunir au même refuge. Vérifier la diffusion des 100 positions pendant les déplacements, les rencontres entre secteurs, les invitations et les reconnexions. Contrôler qu’aucun joueur visible ne reste bloqué en réception seule et qu’aucun exploit ne se déclenche deux fois. |
+| **G2** Capacité | Faire entrer 10 joueurs visibles, dont les neuvième et dixième simultanément. Les faire marcher, se croiser puis se réunir au même refuge. Vérifier que chacun reçoit les neuf autres positions et peut émettre la sienne. Tester les invitations, les reconnexions et les cordées de 4, 4 et 2. Aucun participant bloqué en réception seule, aucun exploit en double. |
 | **G3** Communication | Tester la roue au clavier et au toucher avec deux langues. Vérifier les destinataires à proximité et en cordée, le filtrage des identifiants inconnus et le masquage d’un joueur. Envoyer « J’ai besoin d’aide » sans déclencher de secours ni débiter de gouttes. |
 | **G4** Rencontres | À moins de 30 m, tester 9 puis 10 secondes de visibilité réciproque et le masquage d’un joueur. Vérifier la tenue visible, les faisceaux de nuit et le partage volontaire d’un repère sans transmettre le profil, le contenu du sac ou la trace. |
 
@@ -638,7 +637,7 @@ Le [plan de livraison](aventure-livraison.md) précise les dépendances, les hyp
 
 ### Mesures transversales
 
-**Mesure de charge.** Pour chaque scénario, relever le délai de réception des positions au 95e percentile, le débit par joueur, les déconnexions, la fluidité sur ordinateur et téléphone et le coût par heure. Rejouer le test au-delà de 100 joueurs pour identifier le premier facteur limitant.
+**Mesure de charge.** Pour chaque scénario, relever le délai de réception des positions au 95e percentile, le débit par joueur, les déconnexions, la fluidité sur ordinateur et téléphone et le coût par heure. Valider le lancement à 10 joueurs. Avant de relever la capacité, reprendre ces mesures par paliers jusqu’à 100 joueurs.
 
 **Mesure du premier achat.** Sur ordinateur et téléphone, tester le trajet de référence avec le personnage initial, le GPS et l’intensité de départ à ×3,25. Chronométrer en temps réel depuis la prise de contrôle à La Besurta jusqu’à la confirmation de l’achat de la flasque, en incluant la navigation et la boutique. Relever séparément l’heure d’arrivée et le solde pour distinguer un trajet trop long, un prix trop élevé ou une difficulté à trouver l’article. Viser 5 à 10 minutes sur chaque appareil. Vérifier séparément le départ nocturne.
 

@@ -2,7 +2,7 @@
 
 La [spécification produit](aventure-v1.md) fixe les règles et les [scénarios de recette](aventure-v1.md#découpage-et-recette) décrivent les résultats attendus. Ce plan propose un ordre de réalisation et des critères de décision. Les lots ne sont pas encore implémentés. La revue porte sur la branche de spec et sur [Hérisson à la révision 4c1f9d7](https://github.com/AMoreaux/pyrenees-3d/commit/4c1f9d7033a468fc1c6b3f387fce0b024f8e2232), qui inclut les derniers ajustements de physiologie.
 
-**Recommandation.** Développer A et B pour répondre à une question concrète. Après une première montée, le joueur comprend-il ce qui a limité son allure et comment améliorer sa prochaine tentative ? En parallèle, tester la diffusion à 100 joueurs du lot G et documenter les voies de E. Ces deux travaux peuvent changer le coût et le calendrier de la V1. Aucun choix de prestataire ne bloque la première marche.
+**Recommandation.** Développer A et B pour répondre à une question concrète. Après une première montée, le joueur comprend-il ce qui a limité son allure et comment améliorer sa prochaine tentative ? En parallèle, vérifier que les dix joueurs peuvent se voir au refuge avec Supabase Realtime et documenter les voies de E. Reporter le choix d’un éventuel relais dédié jusqu’aux premières mesures.
 
 ## Neuf lots jouables
 
@@ -16,7 +16,7 @@ Chaque lien ouvre les tests du lot. Les prérequis indiquent ce qui doit fonctio
 | [D · Équipement](aventure-v1.md#d-optimiser-son-équipement) | B | Au refuge, comparer deux sacs, ranger une veste, acheter une variante et refaire la même montée. | Le bilan explique les écarts. Poids, volume, emplacements et objets visibles concordent. Chaque référence en vente possède un visuel. |
 | [E · Conditions](aventure-v1.md#e-choisir-une-voie-selon-les-conditions) | A, D | Devant une bifurcation, comparer deux voies selon la saison, changer d’équipement et faire demi-tour si nécessaire. | Mêmes exigences annoncées et appliquées en manuel, au GPS et hors sentier. Les passages réservés refusent un joueur seul. Aucun tirage supplémentaire après reprise. |
 | [F · Exploration](aventure-v1.md#f-explorer-et-préparer-sa-prochaine-sortie) | B, E | Suivre une suggestion écrite, repérer un lac, le visiter, observer un animal puis relire sa trace. | Le rapport du catalogue couvre les 624 lieux de référence. Aucun repérage ne donne de tampon. Une seule prime par découverte. Les conseils restent disponibles localement. |
-| [G · Rencontres](aventure-v1.md#g-croiser-les-autres-joueurs) | A, C | Se croiser à la limite de deux secteurs, se retrouver au refuge et échanger un geste. | Valider le [test de charge](#test-de-charge) et la confidentialité des données. Rejouer avec les tenues de D et les interactions de F. |
+| [G · Rencontres](aventure-v1.md#g-croiser-les-autres-joueurs) | A, C | Se croiser sur les sentiers, se retrouver à dix au refuge et échanger un geste. | Valider le [test de charge](#test-de-charge) et la confidentialité des données. Rejouer avec les tenues de D et les interactions de F. |
 | [H · Cordées](aventure-v1.md#h-atteindre-un-sommet-en-cordée) | C, E, F, G | Partir à deux, trois ou quatre, franchir un passage réservé, perdre un équipier puis se regrouper ou se replier. | Plusieurs sommets réellement réservés dans le jeu, aucun contournement solo. Une validation par groupe admissible, aucun objet dupliqué et aucun retour payant imposé par une coupure. |
 | [I · Comparaison](aventure-v1.md#i-comparer-des-tentatives-vérifiées) | C, F, H | Rejouer son ascension avec un fantôme, filtrer le classement et retirer un partage. | Tentatives invérifiables cantonnées au carnet. Temps bruts, consentements séparés et retrait effectif sur un autre appareil. |
 
@@ -43,52 +43,44 @@ Prendre comme hypothèse le [parking de La Besurta](../crates/pyren3d-viewer/ass
 3. Vérifier que le premier tampon donne 50 gouttes et couvre à lui seul `salomon-soft-flask-500-42` à 50. Remplir la flasque, boire et vérifier les changements de masse et de bilan hydrique. Rejouer avec une charge différente et demander au joueur d’expliquer l’écart d’allure.
 4. Si la marche dépasse le budget de temps, raccourcir l’approche de départ. Si l’arrivée est à temps mais l’achat tardif, examiner la boutique. Conserver les règles de Course et le rythme commun. Calibrer ensuite les prix et les aptitudes sur la version du simulateur utilisée pour la livraison.
 
-## Faisabilité et budget pour 100 joueurs
+## Faisabilité et budget pour 10 joueurs
 
-**Conserver Supabase pour les comptes et les sauvegardes.** Le [canal actuel](../crates/pyren3d-viewer/multiplayer.js) est [réservé aux membres](../supabase/migrations/20261216110000_members_only.sql). Le [régulateur](../crates/pyren3d-terrain/src/multiplayer/regulator.rs) limite le monde à [8 émetteurs et 80 événements par seconde](../crates/pyren3d-terrain/src/multiplayer/spec.rs). À huit, chaque joueur envoie une position par seconde. Lever cette seule limite saturerait le canal.
+**Commencer avec Supabase Realtime.** Pour dix joueurs simultanés, tester d’abord le transport déjà intégré et garder Supabase pour les comptes et les sauvegardes. Aucun serveur de diffusion dédié à financer au démarrage de cet essai. La validation des dons, des passages et des résultats reste côté serveur.
 
-**Comparer deux transports pour les positions.** La simulation individuelle reste locale. Le serveur confirme les actions partagées et les résultats publics. Ne pas écrire chaque position dans la base. Pour les deux essais, conserver les comptes, les contrôles d’accès, les mêmes trajets et la même qualité attendue.
+### Adaptations du multijoueur
 
-1. **Supabase Realtime par secteurs.** Réutiliser le client et étendre les autorisations aux canaux de secteur. Compter les destinataires réels, y compris les abonnements voisins. Réduire la fréquence des joueurs éloignés. Au refuge, changer le découpage géographique seul ne réduit plus le nombre de voisins.
-2. **Relais WebSocket dédié.** Tester en priorité cette option pour le rassemblement. Le relais regroupe les positions pertinentes par destinataire, privilégie la cordée et transmet les tenues uniquement lorsqu’elles changent. Répartir ultérieurement les secteurs entre plusieurs instances derrière le même protocole. Le service demande une supervision et une procédure de reconnexion. Avec [Vercel Functions](https://vercel.com/docs/functions/websockets), prévoir également le partage d’état entre instances et chiffrer les connexions persistantes.
+Le [canal actuel](../crates/pyren3d-viewer/multiplayer.js) est [réservé aux membres](../supabase/migrations/20261216110000_members_only.sql). Le [régulateur](../crates/pyren3d-terrain/src/multiplayer/regulator.rs) prévoit [8 émetteurs et un budget de 80 événements par seconde](../crates/pyren3d-terrain/src/multiplayer/spec.rs). À dix joueurs envoyant chacun une position par seconde, il estime 110 événements/s avec sa réserve d’un auditeur supplémentaire. Relever uniquement le plafond de huit dépasserait ce budget.
 
-**Décision à l’issue du test.** À qualité égale, retenir la solution dont le coût total est le plus faible, exploitation comprise. Si un seul transport tient le rassemblement, chiffrer ce transport avant engagement. Aucun changement de base de données ni passage à Convex n’est requis pour mener ces essais.
+1. Prévoir un canal privé Aventure accessible aux comptes autorisés. Adapter [l’admission et le compteur](../crates/pyren3d-viewer/src/app_multiplayer.rs) à dix joueurs. Compter les abonnements effectifs pour le débit, y compris les onglets et joueurs invisibles qui écoutent encore. Conserver les réglages des autres modes.
+2. À dix en mouvement, tester un envoi toutes les deux secondes par joueur, décalé dans le temps entre joueurs. Le régulateur estime alors 55 événements/s avec sa réserve. Suspendre les positions à l’arrêt. Mesurer le retard visuel, car [l’interpolation actuelle](../crates/pyren3d-terrain/src/multiplayer/interp.rs) ajouterait 2,1 secondes à cette cadence.
+3. En cordée, tester des positions supplémentaires réservées aux partenaires sur un canal privé du groupe pour atteindre 3 envois/s au total. Vérifier les droits à chaque changement de groupe. Ne jamais valider la tension de la corde ou un passage à partir d’une position interpolée à l’écran.
 
-### Ordres de grandeur mensuels
+### Budget mensuel indicatif
 
-Prix publics en dollars US consultés le 19 décembre 2026. Aucune hypothèse sur l’abonnement réel du projet. Les [limites de débit](https://supabase.com/docs/guides/realtime/limits) et le [décompte des messages](https://supabase.com/docs/guides/platform/manage-your-usage/realtime-messages) sont distincts. Un envoi Broadcast compte une fois, plus une fois par réception. Pour 100 joueurs en mouvement à 1 envoi par seconde, sans écho à l’émetteur, compter `100 × (1 + destinataires moyens)` messages par seconde.
+Prix publics en dollars US consultés le 19 décembre 2026. L’abonnement et la consommation du projet restent inconnus. Les [limites de débit](https://supabase.com/docs/guides/realtime/limits) sont de 100 messages/s en Free et 2 500 en Pro par défaut. Le [décompte Broadcast](https://supabase.com/docs/guides/platform/manage-your-usage/realtime-messages) inclut chaque envoi et chaque réception. Avec dix joueurs visibles, sans autre abonné ni écho, compter `10 × 0,5 × (1 + 9) = 50` messages/s pour la marche, soit 180 000 par heure à pleine charge.
 
-| Hypothèse de diffusion | Messages/s | Messages par heure pleine | Limite de débit par défaut |
-| --- | ---: | ---: | --- |
-| Chacun vers les 99 autres | 10 000 | 36 000 000 | Dépasse Free (100/s) et Pro (2 500/s) |
-| Chacun vers 8 destinataires en moyenne | 900 | 3 240 000 | Sous le plafond Pro en moyenne. Vérifier les pointes et la qualité de proximité. |
+| Scénario de test par mois | Débit moyen des positions | Messages de position | Coût indicatif Supabase |
+| --- | ---: | ---: | ---: |
+| 10 joueurs en marche pendant 5 h | 50/s | 900 000 | 0 $ si les quotas Free disponibles suffisent |
+| 10 joueurs en marche pendant 30 h | 50/s | 5,4 millions | 27,50 $ en Pro |
+| 10 joueurs en cordées de 4, 4 et 2 pendant 30 h | 140/s | 15,12 millions | 52,50 $ en Pro |
 
-Le [calcul du jeu](../crates/pyren3d-terrain/src/multiplayer/regulator.rs) réserve en plus une place à un observateur invisible. Avec lui, le premier scénario atteindrait 10 100 messages/s. Les huit destinataires du second scénario sont une hypothèse de trafic, sans limite de huit participants au jeu.
+Les durées représentent des heures avec les dix joueurs en mouvement ensemble. Cinq heures à dix correspondent à 50 heures-joueurs. Pour les trois cordées, les envois réservés aux partenaires ajoutent `2,5 × (4² + 4² + 2²) = 90` messages/s. Ce scénario dépasse le débit Free et le budget actuel du régulateur. Vérifier le palier disponible avant l’essai et adapter la fréquence ou le budget du régulateur en conséquence. La qualité des cordées doit être mesurée séparément.
 
-| Budget illustratif | Volume mensuel | Coût mensuel indicatif |
-| --- | --- | ---: |
-| Realtime sectorisé, 1 h à 100 joueurs, 8 destinataires moyens | 3,24 millions de messages | 25 $ pour un premier projet Pro |
-| Même diffusion, 30 h à 100 joueurs, soit 3 000 heures-joueurs | 97,2 millions de messages | 25 $ + 93 × 2,50 $ = **257,50 $** |
-| Realtime avec 25 cordées de 4 pendant 30 h, 3 envois/s vers les partenaires et 1/s vers les autres voisins | 183,6 millions de messages | 25 $ + 179 × 2,50 $ = **472,50 $** |
-| Relais dédié, 100 joueurs pendant 30 h, 1 paquet groupé de 1 024 octets par joueur et par seconde, puis 3/s en cordée | 11,06 Go à 1/s ou 33,18 Go à 3/s en sortie | **12 à 18 $** de machine en plus, soit **37 à 43 $** avec un premier projet Pro |
-
-**Effet des cordées.** La fréquence de 1/s sert de référence pour la marche ordinaire. Elle ne permet pas de tenir l’intervalle cible de 500 ms entre partenaires. Pour l’essai en cordée, inclure les trois partenaires dans les huit voisins initiaux puis adresser deux envois supplémentaires par seconde aux seuls partenaires. Realtime passe à 900 + 100 × 2 × (1 + 3) = 1 700 messages/s, avant les pointes. Pour le relais, tripler la fréquence des paquets groupés multiplie par trois le trafic sortant. Mesurer aussi la charge de traitement avant de retenir la même taille de machine.
-
-Les [tarifs Supabase](https://supabase.com/pricing) incluent 5 millions de messages mensuels en Pro puis 2,50 $ par million entamé. Les calculs supposent que le quota est intégralement disponible et les dépassements autorisés. Le relais prend pour repère les [machines partagées DigitalOcean](https://www.digitalocean.com/pricing/droplets) de 2 Gio avec 1 ou 2 processeurs virtuels. La capacité de ces machines et la taille des paquets restent à mesurer. Le nombre de destinataires et la fréquence utile doivent être relevés dans les deux essais pour comparer le service réellement rendu.
-
-**Autres coûts à mesurer.** Les prix ci-dessus excluent les échanges de présence et d’invitations, les reprises réseau, la validation serveur, la diffusion du relief et des modèles 3D, la météo, les sauvegardes supplémentaires, l’exploitation et les taxes. Les dialogues prédéfinis ne nécessitent aucun appel à un service d’IA. La production des visuels et la validation géographique représentent du travail d’équipe à estimer séparément.
-
-- À 100 joueurs, une sauvegarde locale toutes les 15 secondes donne 24 000 écritures par heure sur les appareils. Un envoi distant par minute de 16 Kio en moyenne donnerait 6 000 requêtes et environ 98 Mo transmis par heure, hors opérations importantes. Mesurer la taille des changements seuls, sans renvoyer l’historique à chaque écriture.
-- Pour estimer le stockage des traces, tester un point de 16 octets toutes les 5 secondes simulées. À ×3,25, cela donnerait 2 340 points par heure de marche et environ 112 Mo bruts pour 3 000 heures-joueurs. Ajouter les index, réplications et autres données. Conserver séparément les événements précis de franchissement et de chronométrage.
+Les [tarifs Supabase](https://supabase.com/pricing) incluent 2 millions de messages mensuels en Free. Le calcul Pro suppose un premier projet à 25 $ avec 5 millions inclus et 2,50 $ par million supplémentaire entamé, dépassements autorisés. Ce sont des estimations pour l’abonnement et les positions seules, sous réserve de quotas entièrement disponibles. Ajouter la présence, les invitations, les reconnexions et les autres usages du projet. Mesurer séparément la validation serveur, le stockage, le trafic du terrain et des modèles 3D ainsi que la météo.
 
 ### Test de charge
 
-Le [banc de compétition](competition-aneto.md) donne un repère de calcul Rust. Il ne valide pas les échanges de 100 joueurs sur appareils réels. Utiliser un environnement de test et inclure le réseau et la base. Les durées et seuils suivants sont des propositions pour comparer les prototypes.
+Le [banc de compétition](competition-aneto.md) fournit un repère de calcul Rust. Pour valider le multijoueur, utiliser un environnement de test avec réseau, base, téléphone et ordinateur réels. Les durées et seuils suivants sont proposés pour le prototype.
 
-1. Faire évoluer 100 clients authentifiés en mouvement pendant 30 minutes. Consacrer 10 minutes à la dispersion, 10 aux croisements de secteurs et 10 au même refuge. Inclure un téléphone et un ordinateur réels. Rejouer les mêmes mouvements avec chaque transport.
-2. Former des groupes de 2 à 4, envoyer des invitations, changer une tenue, couper puis rétablir plusieurs connexions. Refaire le scénario avec les cordées réelles de H. Dépasser ensuite 100 pour identifier le premier facteur limitant.
-3. Mesurer par phase les émetteurs reçus, les temps de transit, l’intervalle entre positions, les pertes, les reconnexions, les images par seconde sur chaque appareil, le processeur, la mémoire, les octets et le coût par heure. Distinguer transport, attente entre deux envois et interpolation de l’avatar.
-4. **Seuils proposés.** Exiger 100 joueurs capables d’émettre et de recevoir, aucune interaction dupliquée, aucun partenaire perdu à une frontière et aucune exclusion durable après reconnexion. En régime stable, viser pour les partenaires en mouvement un intervalle entre positions reçues inférieur ou égal à 500 ms au 95e percentile et un transit inférieur ou égal à 250 ms au même percentile sur le réseau de test. Viser au moins 30 images/s pendant 95 % du temps sur le téléphone de référence. Archiver les modèles d’appareils et les caractéristiques réseau. Si un seuil échoue, corriger la diffusion ou le rendu puis recommencer avant de choisir le transport.
+1. Faire évoluer 10 clients authentifiés pendant 30 minutes. Consacrer 10 minutes à la marche dispersée, 10 aux croisements et 10 au même refuge. Tester l’arrivée simultanée des deux derniers joueurs et vérifier les dix émetteurs sur toute la session.
+2. Former des groupes de 2 à 4, envoyer des invitations, changer une tenue, couper puis rétablir plusieurs connexions. Refaire le scénario avec les cordées réelles de H. Tester aussi les passages en mode invisible et un onglet en double. Contrôler les pointes de trafic et les limites propres à la présence.
+3. Relever les messages réellement comptés par le fournisseur, les intervalles entre positions, le temps de transit, le retard à l’écran, les pertes, les reconnexions, les images par seconde sur chaque appareil et le coût par heure. Comparer les résultats au budget avant tout changement d’offre.
+4. **Critères de lancement.** Vérifier dix joueurs capables d’émettre et de recevoir, aucune interaction dupliquée et aucune exclusion durable après reconnexion. En régime stable, viser entre partenaires en mouvement un intervalle entre positions reçues inférieur ou égal à 500 ms au 95e percentile et un transit inférieur ou égal à 250 ms au même percentile sur le réseau de test. Viser au moins 30 images/s pendant 95 % du temps sur le téléphone de référence. Archiver les modèles d’appareils et les caractéristiques réseau.
+
+### Évolution vers 100 joueurs
+
+Conserver le même modèle de sauvegarde et les mêmes règles de jeu. Quand la fréquentation augmente ou si le coût ou la fluidité à dix deviennent insatisfaisants, comparer la diffusion par secteurs et un relais WebSocket dédié à qualité égale. Tester les frontières et le rassemblement au refuge par paliers jusqu’à 100 joueurs avant d’annoncer cette capacité. Le [chiffrage initial à 100 joueurs](https://github.com/AMoreaux/pyrenees-3d/blob/98c6dc232264d775106e60ab2b8b37e574c03252/docs/aventure-livraison.md#faisabilité-et-budget-pour-100-joueurs) reste disponible pour cette comparaison.
 
 ## Couverture des 29 décisions
 
@@ -105,7 +97,7 @@ Les références renvoient aux [scénarios de recette](aventure-v1.md#découpage
 | 7 | Secours à 20 % des gains de sortie | B4, B5, H2 | Arrondir, plafonner au solde et préserver le repli gratuit prévu. |
 | 8 | Soleil et météo communs en temps réel | A3, G1 | Reprise au même instant du massif sans effort rétroactif. |
 | 9 | Passeport complet et cinq raretés | F1, F5 | Vérifier 428 sommets, 82 cols, 98 lacs et 16 hébergements. |
-| 10 | 100 joueurs actifs simultanément | G2, G4 | Tester les croisements et le rassemblement au refuge. |
+| 10 | 10 joueurs simultanés au lancement, architecture évolutive vers 100 | G2, G4 | Les dix émettent et reçoivent, y compris au refuge. |
 | 11 | Cordées de 2 à 4 et sommets réservés | H1, H3 | Valider chaque partenaire et chaque passage. |
 | 12 | Attente de 180 secondes puis repli possible | H2, H3 | Reconnexion juste avant et à l’échéance. |
 | 13 | Voies réelles, saison et emprise des glaciers | E3, E4, H1 | Distinguer les exigences de matériel et de cordée. |
