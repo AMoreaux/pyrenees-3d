@@ -177,7 +177,20 @@ Présenter chaque lieu inconnu en silhouette. À la première visite, révéler 
 
 Vérifier que les effectifs du massif permettent chaque seuil. Sinon, ajuster la liste avant publication. Les zones sont celles du personnage fictif.
 
-Réutiliser les règles de visibilité et les limites de présence. Une rencontre demande deux aventuriers visibles à moins de 30 m pendant 10 secondes. Pour le sommet commun, chacun valide le sommet pendant le même duo actif, à moins de 60 secondes d’écart. Accepter une nouvelle visite pour cet exploit. Sans confirmation du partenaire, conserver la réussite solo. Ne diffuser ni profil physiologique ni inventaire. Proposer le rang de montée et le nombre de sommets sur la fiche publique uniquement si le joueur active ce partage.
+## Monde partagé
+
+**Objectif V1.** Accueillir 100 joueurs actifs simultanément dans le même massif, capables de se déplacer, de se croiser et d’interagir. Le [plafond actuel de huit émetteurs](../crates/pyren3d-terrain/src/multiplayer/spec.rs) doit être levé pour Aventure. Une session qui ne peut que recevoir les positions des autres joueurs ne compte pas comme un joueur actif dans le test.
+
+### Architecture évolutive
+
+- Séparer la diffusion des déplacements de la sauvegarde Supabase. Conserver les préférences de visibilité et isoler le transport réseau des règles du jeu. Le choix du fournisseur pour les déplacements reste ouvert.
+- Répartir les échanges par secteurs géographiques. Inclure les voisins de part et d’autre des frontières et donner la priorité aux partenaires. Passer d’un secteur à l’autre sans rupture de groupe ni double apparition.
+- Adapter la fréquence des positions et le détail des avatars selon la distance et l’affluence. Préserver les interactions de proximité au refuge même si les joueurs éloignés sont mis à jour moins souvent.
+- Permettre d’ajouter de la capacité par secteur sans changer le personnage, les sauvegardes ni les règles de progression. Mesurer la capacité réelle avant d’annoncer un seuil supérieur.
+
+### Rencontres et coopération
+
+Une rencontre demande deux aventuriers visibles à moins de 30 m pendant 10 secondes. Pour le sommet commun, chacun valide le sommet pendant le même duo actif, à moins de 60 secondes d’écart. Accepter une nouvelle visite pour cet exploit. Sans confirmation du partenaire, conserver la réussite solo. Ne diffuser ni profil physiologique ni inventaire. Proposer le rang de montée et le nombre de sommets sur la fiche publique uniquement si le joueur active ce partage.
 
 Les cordées physiques, le matériel collectif et les voies exigeant plusieurs joueurs restent pour la V2. La V1 doit permettre de terminer toutes les ascensions seul.
 
@@ -214,6 +227,9 @@ Les cordées physiques, le matériel collectif et les voies exigeant plusieurs j
 | 4. Persistance | Rattacher une partie visiteur, couper le réseau en montée, acheter hors connexion et rouvrir le jeu. Reconnecter, synchroniser puis reprendre sur téléphone. Comparer position, fatigue, solde et quantités au dernier pas synchronisé. Vérifier qu’aucun gain ne provient de l’absence. |
 | 4 bis. Conflits et confidentialité | Interrompre un achat, rejouer un envoi, ouvrir deux onglets puis faire progresser deux appareils séparément. Vérifier la résolution explicite sans perte silencieuse ni doublon. Changer de compte et vérifier que le second ne peut ni consulter ni remplacer la partie du premier, y compris via une synchronisation en attente. |
 | 5. Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. En saison, tester le passage de 20 h 59 à 21 h puis la réouverture à 7 h. Seuls les repas chauds changent de disponibilité. Hors saison, vérifier le maintien des quatre services permanents. En 4 minutes réelles de marche continue, vérifier 13 minutes d’effort simulé et 4 minutes d’évolution solaire et météo. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier que les passages restent accessibles. |
+| 5 bis. Capacité | Faire circuler 100 joueurs actifs dans plusieurs secteurs puis les réunir au même refuge. Vérifier la diffusion des 100 positions pendant les déplacements, les rencontres entre secteurs, les invitations et les reconnexions. Contrôler qu’aucun joueur visible ne reste bloqué en réception seule et qu’aucun exploit ne se déclenche deux fois. |
+
+**Mesure de charge.** Pour chaque scénario, relever le délai de réception des positions au 95e percentile, le débit par joueur, les déconnexions, la fluidité sur ordinateur et téléphone et le coût par heure. Rejouer le test au-delà de 100 joueurs pour identifier le premier facteur limitant.
 
 **Mesure du premier achat.** Sur ordinateur et téléphone, tester le trajet de référence avec le personnage initial, le GPS et l’intensité de départ à ×3,25. Chronométrer en temps réel depuis la prise de contrôle à La Besurta jusqu’à la confirmation de l’achat de la flasque, en incluant la navigation et la boutique. Relever séparément l’heure d’arrivée et le solde pour distinguer un trajet trop long, un prix trop élevé ou une difficulté à trouver l’article. Viser 5 à 10 minutes sur chaque appareil. Vérifier séparément le départ nocturne.
 
