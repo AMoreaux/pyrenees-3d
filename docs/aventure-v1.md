@@ -20,7 +20,7 @@ Depuis La Besurta, le joueur fait face à l’Aneto. Il part en sous-vêtements,
 
 - Ajouter **Aventure** sur ordinateur et téléphone. Le devenir de **Découverte** reste à décider entre le maintien d’un mode libre sous le nom **Contemplatif** et son remplacement par Aventure. D’ici là, conserver l’activité existante. Conserver les identifiants internes, liens et préférences. Le [panneau de recherche d’itinéraires](decouverte.md) garde sa fonction. Préserver Course, Rejeu et les compétitions.
 - Proposer « Commencer » puis « Reprendre ». Utiliser La Besurta comme départ et tester La Rencluse comme première destination. Pour la recette uniquement, utiliser un scénario estival déterministe où le chemin est praticable sans matériel. Vérifier ce trajet sur les données du jeu avant de le retenir. Si le site est indisponible, sélectionner un autre refuge gardé accessible à pied et l’indiquer avant le départ.
-- Montrer le nom, la direction et la distance du refuge. L’objectif est facultatif. La carte et la caméra restent libres. Seul le personnage au sol progresse. Les déplacements manuels et guidés suivent le même rythme ×3,25 et les mêmes règles de progression. Aucun gain par déplacement de caméra, saut de position, pause, rejeu, accélération individuelle ou simple écoulement du temps en l’absence du joueur. Les pas joués sans connexion rapportent les mêmes gains qu’en ligne.
+- Montrer le nom, la direction et la distance du refuge. L’objectif est facultatif. La carte et la caméra restent libres. Seul le personnage au sol progresse. Les déplacements manuels et guidés suivent le même rythme ×3,25 et les mêmes règles de progression. Aucun gain par déplacement de caméra, saut de position, pause, rejeu, accélération individuelle ou simple écoulement du temps en l’absence du joueur. Sur terrain accessible en solo, les pas joués sans connexion rapportent les mêmes gains individuels qu’en ligne.
 - Le terrain décide du passage. En cas de refus, conserver la dernière position valide, indiquer le matériel requis et permettre de rebrousser chemin. Aucun sommet ne demande un niveau arbitraire.
 
 ### Déplacement manuel et navigation GPS
@@ -42,7 +42,7 @@ Chaque pas validé de [Sortie](sortie.md) fournit le déplacement, le temps, l�
 | [Sac](sac.md), [hydratation](hydratation.md), [vêtements](vetements.md) | Alimenter le sac depuis les biens acquis et décompter les consommables |
 | [Catalogue et effets du terrain](terrain-equipements.md), [franchissement](materiel.md) | Associer prix et disponibilité aux références, vérifier les effets en déplacement libre |
 | [Refuges](refuges.md), [observations de faune](../crates/pyren3d-viewer/src/app_fauna.rs) | Ouvrir la boutique et attribuer les premières découvertes |
-| [Présence](../crates/pyren3d-terrain/src/multiplayer/mod.rs) et [duo](../crates/pyren3d-terrain/src/multiplayer/duo.rs) | Reconnaître Aventure, valider une rencontre et une ascension commune |
+| [Présence](../crates/pyren3d-terrain/src/multiplayer/mod.rs) et [duo](../crates/pyren3d-terrain/src/multiplayer/duo.rs) | Étendre les invitations aux cordées de 2 à 4 joueurs et valider les ascensions communes |
 
 ### Un personnage indépendant
 
@@ -93,8 +93,9 @@ Pour les repas chauds, consulter le [calendrier du refuge](refuges.md) à l’he
 | Flasque de 500 ml / haut technique / chaussures de trail | 50 / 75 / 100 |
 | Veste / bâtons / couche chaude | 200 / 300 / 400 |
 | Crampons / piolet | 600 / 800 |
+| Baudrier individuel / corde collective | À calibrer |
 
-Associer chaque article à une référence compatible du catalogue avant publication du jeu. Masquer les références manquantes. Vérifier que la flasque et le matériel requis pour le trajet de test restent disponibles. Les variantes plus légères peuvent coûter davantage. Présenter masse, usage, effet simulé et différence de poids du sac avant achat. Ne jamais compter deux fois une masse ou un bénéfice.
+Ajouter au catalogue le baudrier et la corde avec leurs masses, leurs représentations 3D et la longueur utile de la corde. Associer chaque article à une référence compatible du catalogue avant publication du jeu. Masquer les références manquantes. Vérifier que la flasque et le matériel requis pour le trajet de test restent disponibles. Les variantes plus légères peuvent coûter davantage. Présenter masse, usage, effet simulé et différence de poids du sac avant achat. Ne jamais compter deux fois une masse ou un bénéfice.
 
 - **Possédé** • Disponible dans la réserve commune aux refuges gardés, sans poids transporté.
 - **Emporté** • Dans le sac ou sur le personnage, avec sa masse. Les transferts avec la réserve se font au refuge.
@@ -151,7 +152,7 @@ Inclure les **624 lieux** recensés dans les données de cette branche. Le déco
 | [Cols et rives](../crates/pyren3d-viewer/assets/discover-places.geojson) | 82 cols et 98 lacs |
 | [Refuges](../crates/pyren3d-viewer/assets/refuges.geojson) | 6 refuges gardés, 9 cabanes et 1 gîte |
 
-Présenter chaque lieu inconnu en silhouette. À la première visite, révéler sa fiche et apposer un tampon avec le nom, la rareté et la date réelle. Afficher la progression par famille et rareté. Sur chaque fiche, conserver le nombre de visites, le meilleur temps depuis un même point de départ et les partenaires de duo présents lors des visites confirmées. Comparer les temps simulés de sorties sans secours. Une pause, une reprise ou plusieurs pas sur place ne constituent pas une nouvelle visite.
+Présenter chaque lieu inconnu en silhouette. À la première visite, révéler sa fiche et apposer un tampon avec le nom, la rareté et la date réelle. Afficher la progression par famille et rareté. Sur chaque fiche, conserver le nombre de visites, le meilleur temps depuis un même point de départ et les partenaires de cordée présents lors des visites confirmées. Comparer les temps simulés de sorties sans secours. Une pause, une reprise ou plusieurs pas sur place ne constituent pas une nouvelle visite.
 
 **Validation géographique.** Construire les zones à partir des données du jeu et les vérifier automatiquement avant publication. Employer des identifiants stables de type et numéro OSM. Distinguer l’altitude affichée, qui détermine la rareté des sommets ordinaires, de la hauteur du terrain utilisée pour valider la visite.
 
@@ -173,7 +174,7 @@ Présenter chaque lieu inconnu en silhouette. À la première visite, révéler 
 | Faune | 1, 3 et 5 espèces observées | 3 |
 | Effort simulé | Entrer en Z5, tenir 15 minutes continues en Z2, faire 10 km en une sortie sans dépasser Z2 | 3 |
 | Maîtrise | 1 000 m de D+ en une sortie, sommet avec moins de 1 kg emporté, rang 5 en montée, rang 5 en endurance | 4 |
-| Social | Rencontre, premier duo accepté, sommet en duo | 3 |
+| Social | Rencontre, première cordée formée, premier sommet en cordée | 3 |
 
 Vérifier que les effectifs du massif permettent chaque seuil. Sinon, ajuster la liste avant publication. Les zones sont celles du personnage fictif.
 
@@ -190,9 +191,28 @@ Vérifier que les effectifs du massif permettent chaque seuil. Sinon, ajuster la
 
 ### Rencontres et coopération
 
-Une rencontre demande deux aventuriers visibles à moins de 30 m pendant 10 secondes. Pour le sommet commun, chacun valide le sommet pendant le même duo actif, à moins de 60 secondes d’écart. Accepter une nouvelle visite pour cet exploit. Sans confirmation du partenaire, conserver la réussite solo. Ne diffuser ni profil physiologique ni inventaire. Proposer le rang de montée et le nombre de sommets sur la fiche publique uniquement si le joueur active ce partage.
+Une rencontre demande deux aventuriers visibles à moins de 30 m pendant 10 secondes. Ne diffuser ni profil physiologique ni inventaire. Proposer le rang de montée et le nombre de sommets sur la fiche publique uniquement si le joueur active ce partage.
 
-Les cordées physiques, le matériel collectif et les voies exigeant plusieurs joueurs restent pour la V2. La V1 doit permettre de terminer toutes les ascensions seul.
+### Cordées de 2 à 4 joueurs dès la V1
+
+**Formation.** Étendre les invitations en duo aux groupes de deux à quatre aventuriers. Les partenaires se rejoignent sur place sans téléportation. Chacun accepte l’invitation et équipe un baudrier. Le groupe doit emporter au moins une corde. Vérifier la proximité, les équipements et la longueur disponible avant de confirmer l’encordement. Une simple invitation acceptée ne donne aucun droit de passage.
+
+**Déplacement.** Afficher la corde entre voisins et identifier le premier de cordée. Répartir la longueur utile de la corde entre les intervalles du groupe. Quand un brin se tend, ralentir le joueur qui creuse l’écart puis limiter son déplacement pour respecter la longueur disponible. Laisser les autres se rapprocher à leur rythme. Chacun garde son intensité et sa fatigue. Permettre de changer de premier à l’arrêt avec l’accord du remplaçant. La simulation détaillée des chutes, des ancrages et des forces de tension reste hors V1.
+
+**Entraide.** Répartir le matériel collectif entre porteurs et compter chaque masse une seule fois chez le porteur effectif. Autoriser les dons d’eau et de nourriture à proximité, avec accord des deux joueurs. Vérifier les quantités et la capacité du destinataire. Enregistrer chaque échange une seule fois pour les deux inventaires, y compris si la confirmation réseau arrive deux fois.
+
+### Sommets réservés et passages techniques
+
+- **Sommet réservé.** Dès la V1, plusieurs sommets exigent une cordée active sur toutes les approches. Associer à chaque sommet concerné une zone de passage obligatoire couvrant l’accès final et son point de validation. Afficher « Cordée obligatoire » sur la carte, dans le GPS et dans le passeport, même sur une silhouette. La liste précise des sommets reste à définir.
+- **Passage réservé.** Une traversée glaciaire ou une voie technique peut exiger une cordée sans réserver tout le sommet. Dans ce cas, une autre voie praticable en solo reste valable. Ces restrictions de jeu sont indépendantes de la rareté du lieu.
+- **Contrôle.** Vérifier l’encordement et le matériel individuel à l’entrée puis durant le parcours, sur sentier, en déplacement direct ou via le GPS. Tester aussi le segment entre deux pas. Une cordée ne remplace ni les crampons ni le piolet requis. Empêcher le franchissement solo et la validation par proximité depuis l’extérieur de la zone. Afficher le prérequis manquant et laisser le joueur rebrousser chemin.
+- **Perte de liaison.** Une sauvegarde ou une position hors ligne ne peut à elle seule prouver un franchissement collectif. La procédure de reconnexion et de repli d’une cordée interrompue reste à trancher.
+
+### Récompenses communes
+
+Confirmer l’ascension quand les membres de la même cordée active atteignent chacun la zone du sommet dans une fenêtre de 60 secondes réelles, après les passages requis. Conserver pour chaque participant la date et les partenaires dans l’historique, apposer le tampon collectif et attribuer les exploits concernés.
+
+Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prévoir un bonus de gouttes distinct pour la première ascension encordée de chaque sommet par personnage, à calibrer. Une revisite peut ainsi donner le tampon collectif sans répéter la prime de découverte. En l’absence de confirmation collective, une visite individuelle reste valable uniquement pour un sommet accessible en solo.
 
 ## Sauvegarde et réalisation
 
@@ -201,7 +221,7 @@ Les cordées physiques, le matériel collectif et les voies exigeant plusieurs j
 - **Visiteur.** Jouer sans compte et reprendre sur le même navigateur. Signaler que la suppression des données locales entraîne la perte de cette partie.
 - **Compte connecté.** Conserver une copie locale et synchroniser le personnage via le [compte Supabase](supabase-auth.md). Seul son propriétaire peut lire ou modifier la sauvegarde distante. Séparer les données par compte et isoler la partie visiteur. À la déconnexion, masquer la copie du compte et suspendre ses envois.
 - **Première connexion.** Proposer de rattacher le personnage visiteur au compte avec confirmation. Si une partie existe déjà en ligne, présenter les deux versions avant toute décision. Ne jamais additionner soldes, objets ou expérience.
-- **Perte de réseau.** Poursuivre la partie sur le terrain disponible, enregistrer les actions localement et reprendre les envois au retour du réseau sous la même identité. Afficher « Enregistré sur cet appareil », « Synchronisé » ou « Conflit à résoudre ». Un second appareil ne peut reprendre que la dernière version reçue par le serveur.
+- **Perte de réseau.** Poursuivre la partie sur le terrain disponible accessible en solo, enregistrer les actions localement et reprendre les envois au retour du réseau sous la même identité. Afficher « Enregistré sur cet appareil », « Synchronisé » ou « Conflit à résoudre ». Un second appareil ne peut reprendre que la dernière version reçue par le serveur.
 
 ### Écriture et reprise
 
@@ -223,11 +243,12 @@ Les cordées physiques, le matériel collectif et les voies exigeant plusieurs j
 | 3. Progression | Tester chaque seuil juste avant et à égalité, la récupération après repos, les fractions de gouttes, le calcul des 400 gouttes et la répétition du trajet. Vérifier que les pas refusés ne rapportent rien. |
 | 3 bis. Repos | À zéro goutte, comparer arrêt, sieste de 30 secondes et sommeil de 2 minutes réelles. Reprendre à mi-sommeil sur un autre appareil après synchronisation. Vérifier un seul bilan, l’application unique des aptitudes, le séchage et l’absence de remplissage automatique ou de gains pendant le repos. |
 | 3 ter. Secours | Annuler puis confirmer un appel volontaire. Déclencher aussi un abandon physiologique. Tester 400 gouttes gagnées avec des soldes de 400, 30 et 0, puis 4 gouttes gagnées avec un solde de 100. Attendre des débits de 80, 30, 0 et 0. Vérifier la reprise sans double débit et la possibilité de repartir après récupération avant le premier refuge. |
-| 3 quater. Passeport | Contrôler chaque identifiant, zone et rareté. Comparer le relief de base et le relief fin sur les sommets, dont ceux sans altitude. Vérifier les cinq primes, le seuil exact de 3 000 m, une seule prime à l’Aneto, puis une revisite en duo après synchronisation. |
+| 3 quater. Passeport | Contrôler chaque identifiant, zone et rareté. Comparer le relief de base et le relief fin sur les sommets, dont ceux sans altitude. Vérifier les cinq primes, le seuil exact de 3 000 m, une seule prime à l’Aneto, puis une revisite en cordée après synchronisation. |
 | 4. Persistance | Rattacher une partie visiteur, couper le réseau en montée, acheter hors connexion et rouvrir le jeu. Reconnecter, synchroniser puis reprendre sur téléphone. Comparer position, fatigue, solde et quantités au dernier pas synchronisé. Vérifier qu’aucun gain ne provient de l’absence. |
 | 4 bis. Conflits et confidentialité | Interrompre un achat, rejouer un envoi, ouvrir deux onglets puis faire progresser deux appareils séparément. Vérifier la résolution explicite sans perte silencieuse ni doublon. Changer de compte et vérifier que le second ne peut ni consulter ni remplacer la partie du premier, y compris via une synchronisation en attente. |
-| 5. Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. En saison, tester le passage de 20 h 59 à 21 h puis la réouverture à 7 h. Seuls les repas chauds changent de disponibilité. Hors saison, vérifier le maintien des quatre services permanents. En 4 minutes réelles de marche continue, vérifier 13 minutes d’effort simulé et 4 minutes d’évolution solaire et météo. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier que les passages restent accessibles. |
+| 5. Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. En saison, tester le passage de 20 h 59 à 21 h puis la réouverture à 7 h. Seuls les repas chauds changent de disponibilité. Hors saison, vérifier le maintien des quatre services permanents. En 4 minutes réelles de marche continue, vérifier 13 minutes d’effort simulé et 4 minutes d’évolution solaire et météo. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier le refus sur toutes les approches d’un sommet réservé et l’accès par une voie libre lorsqu’une seule voie est réservée. |
 | 5 bis. Capacité | Faire circuler 100 joueurs actifs dans plusieurs secteurs puis les réunir au même refuge. Vérifier la diffusion des 100 positions pendant les déplacements, les rencontres entre secteurs, les invitations et les reconnexions. Contrôler qu’aucun joueur visible ne reste bloqué en réception seule et qu’aucun exploit ne se déclenche deux fois. |
+| 5 ter. Cordées | À 2, 3 et 4 joueurs, tester l’encordement, la limite de distance, le changement de premier, le portage et les dons. Refuser un cinquième membre, un baudrier manquant et un groupe sans corde. Tester le sommet réservé en guidage et hors sentier. Vérifier le tampon commun et l’absence de doublons après reprise. |
 
 **Mesure de charge.** Pour chaque scénario, relever le délai de réception des positions au 95e percentile, le débit par joueur, les déconnexions, la fluidité sur ordinateur et téléphone et le coût par heure. Rejouer le test au-delà de 100 joueurs pour identifier le premier facteur limitant.
 
