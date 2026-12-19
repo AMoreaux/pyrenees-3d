@@ -300,10 +300,35 @@ Le relief 3D reste visible dans son intégralité, sans brouillard de guerre. La
 | --- | --- |
 | Relief, sentiers, refuges, gîte et cabanes | Dès le départ |
 | 15 sommets emblématiques | Noms et positions dès le départ |
-| Autres sommets, lacs, cols et points d’eau | Repères individuels révélés à la découverte |
+| Autres sommets, lacs, cols et points d’eau | Repères individuels révélés à l’identification |
 | Zones d’observation animale | Après une observation validée, indiquer le secteur de la rencontre sans suivre l’animal en direct |
 
-**Repérer et visiter.** Distinguer visuellement un lieu connu mais non visité d’un lieu tamponné. Voir l’Aneto dès le départ ne vaut ni tampon, ni exploit, ni prime. Les points d’eau et zones d’observation restent en dehors des 624 lieux du passeport. La recherche et les étiquettes respectent la progression personnelle. Un conseil de gardien ou un objectif peut orienter le joueur sans valider la visite. Conserver les alertes de franchissement sur toute la carte, même lorsque le nom du lieu reste inconnu.
+**Repérer et visiter.** La recherche et les étiquettes respectent la progression personnelle. Les points d’eau et zones d’observation restent en dehors des 624 lieux du passeport. Conserver les alertes de franchissement même lorsque le nom du lieu reste inconnu.
+
+| État du lieu | Carte et passeport |
+| --- | --- |
+| Inconnu | Aucun marqueur nominatif sur la carte, silhouette dans le passeport. |
+| Identifié | Marqueur avec nom et altitude disponible, sans tampon. Les refuges et sommets visibles au départ commencent dans cet état. |
+| Visité | Marqueur complété et tampon daté après validation du passage physique. |
+
+Une visite directe suffit même sans repérage préalable. Seule la première visite sur place attribue la prime du lieu. Identifier un lieu ne valide ni exploit de visite ni surface explorée. Conserver l’état le plus avancé en cas de nouveau signalement ou de reprise.
+
+**Quatre façons d’identifier un lieu.**
+
+1. **Proximité.** Révéler les repères proches du personnage avec un rayon de détection à calibrer par type de lieu, distinct du rayon de visite.
+2. **Jumelles.** Depuis la position du personnage, viser un repère visible et confirmer son identification. Le zoom de la carte ou la caméra libre ne remplace pas cette action.
+3. **Gardiens.** Une réponse ou une proposition d’expédition peut révéler un lieu précis du secteur. Consulter le tableau ne dévoile pas tous les repères du massif.
+4. **Joueurs.** Ajouter « Montrer ce lieu » aux interactions prédéfinies. Le joueur choisit un repère déjà connu et le destinataire accepte de l’ajouter à sa carte. Partager uniquement ce repère, sans trace, tampon ni révélation des autres découvertes.
+
+**Jumelles disponibles en refuge.** Intégrer les trois références au catalogue, à l’aperçu 3D et au calcul du poids transporté. Les valeurs suivantes servent à l’équilibrage initial.
+
+| Modèle | Grossissement | Masse | Prix en gouttes |
+| --- | ---: | ---: | ---: |
+| Compactes | ×4 | 150 g | 150 |
+| Randonnée | ×8 | 350 g | 400 |
+| Observation | ×12 | 650 g | 900 |
+
+Reprendre les [contrôles de visibilité de la faune](../crates/pyren3d-viewer/src/app_fauna.rs) depuis les yeux du personnage. Le grossissement aide à distinguer un lieu, un animal ou un passage technique à distance. Le relief, les arbres, le brouillard, la météo et la luminosité limitent l’observation. Afficher les contraintes simulées d’un passage reconnu sans autoriser son franchissement. Pour une espèce, une observation directe validée aux jumelles peut donner la prime du journal animalier. Une indication reçue d’un gardien ou d’un joueur ne compte jamais comme observation.
 
 **Couche « Mes explorations ».** Permettre de masquer ou d’afficher les chemins parcourus, une carte de chaleur des secteurs les plus fréquentés, les sommets gravis et les refuges visités. Depuis le carnet, sélectionner une expédition passée pour isoler sa trace et consulter son bilan. Ces informations restent privées. Partager un fantôme ne publie pas l’historique complet.
 
@@ -487,7 +512,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 
 1. Isoler les règles dans un module Rust Aventure à créer. Le navigateur transmet les actions et affiche les résultats. Conserver la version du format et des règles, l’identifiant de sortie, le dernier pas traité et la révision distante de départ.
 2. Enregistrer ensemble identifiant de l’aventure, nom du personnage, apparence, accessoires débloqués et portés, position, horodatage réel du dernier pas, durée simulée, état physiologique complet, graine et état des imprévus, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac et emplacements, état de la frontale, puissance, charge et rechanges, configurations nommées, réserve, solde, fractions, gains bruts de la sortie, statut et motif du secours, dernier point de repli accessible en solo, statistiques d’autonomie, fiches du passeport, repères révélés, historique des traces par expédition, progression territoriale, découvertes, exploits, records personnels, référence du fantôme actif, objectif épinglé, progression et primes d’expédition déjà attribuées. Exclure les invitations et positions des autres joueurs.
-3. Écrire localement en une transaction après achat, observation, exploit, apparition ou résolution d’un imprévu ou secours, au début et à la fin de chaque sieste ou sommeil, et toutes les 15 secondes en mouvement ou pendant un repos chronométré. Tenter aussi une écriture lors du passage en arrière-plan. Prévenir les écritures concurrentes entre onglets. Confirmer l’achat après enregistrement local du débit et de l’objet. Si cette écriture échoue, conserver l’état précédent et avertir le joueur.
+3. Écrire localement en une transaction après achat, identification, observation, exploit, apparition ou résolution d’un imprévu ou secours, au début et à la fin de chaque sieste ou sommeil, et toutes les 15 secondes en mouvement ou pendant un repos chronométré. Tenter aussi une écriture lors du passage en arrière-plan. Prévenir les écritures concurrentes entre onglets. Confirmer l’achat après enregistrement local du débit et de l’objet. Si cette écriture échoue, conserver l’état précédent et avertir le joueur.
 4. Regrouper les changements pour espacer les envois au serveur. Demander une synchronisation après les étapes importantes, à la sortie du mode et sur action « Synchroniser maintenant » avant de changer d’appareil. N’afficher « Synchronisé » qu’après confirmation de la dernière version. Réessayer un envoi interrompu sans rejouer les transactions.
 5. Contrôler la révision côté serveur à chaque écriture. Si deux appareils ont progressé depuis la même révision, préserver les deux copies et proposer un choix explicite avec date, position, durée de sortie et solde. Une différence d’heure entre appareils ne doit jamais provoquer un écrasement automatique.
 6. À la reprise, restaurer le personnage au dernier pas enregistré, puis actualiser le soleil et la météo à l’heure réelle sans créditer l’absence. Si une version est illisible, préserver la copie et proposer une récupération explicite. La copie locale reste modifiable par le joueur. Aucun classement économique en V1.
@@ -513,6 +538,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 | 3 ter. Secours | Annuler puis confirmer un appel volontaire. Déclencher aussi un abandon physiologique. Tester 400 gouttes gagnées avec des soldes de 400, 30 et 0, puis 4 gouttes gagnées avec un solde de 100. Attendre des débits de 80, 30, 0 et 0. Vérifier la reprise sans double débit et la possibilité de repartir après récupération avant le premier refuge. |
 | 3 quater. Passeport | Contrôler chaque identifiant, zone et rareté. Comparer le relief de base et le relief fin sur les sommets, dont ceux sans altitude. Vérifier les cinq primes, le seuil exact de 3 000 m, une seule prime à l’Aneto, puis une revisite en cordée après synchronisation. |
 | 3.5. Carte | Au départ, vérifier les 15 sommets emblématiques visibles et aucun tampon. Refaire une trace, vérifier que la fréquentation augmente sans modifier la surface explorée. Isoler une expédition, déclencher un secours et reprendre sur téléphone. Vérifier l’absence de ligne de retour, de doublon et de découverte par caméra ou fantôme. |
+| 3.6. Observation | Identifier un lac par chacun des quatre moyens sur des parties distinctes. Vérifier son marqueur sans tampon, puis une seule prime à la visite. Tester les trois grossissements, une crête masquant la cible, le brouillard et la caméra libre. Vérifier qu’une observation animale validée reste indépendante de la visite du lac. |
 | 4. Persistance | Rattacher une partie visiteur, couper le réseau en montée, acheter hors connexion et rouvrir le jeu. Reconnecter, synchroniser puis reprendre sur téléphone. Comparer position, fatigue, solde et quantités au dernier pas synchronisé. Vérifier qu’aucun gain ne provient de l’absence. |
 | 4.1. Personnage unique | Retrouver le même aventurier sur deux appareils. Modifier gratuitement son apparence au refuge sans perdre son historique. Annuler à chacune des deux confirmations de remplacement. Après un remplacement confirmé sur un compte de test, reconnecter un appareil resté hors ligne et vérifier que l’ancienne partie ne revient pas. |
 | 4 bis. Conflits et confidentialité | Interrompre un achat, rejouer un envoi, ouvrir deux onglets puis faire progresser deux appareils séparément. Vérifier la résolution explicite sans perte silencieuse ni doublon. Changer de compte et vérifier que le second ne peut ni consulter ni remplacer la partie du premier, y compris via une synchronisation en attente. |
