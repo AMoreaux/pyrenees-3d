@@ -16,10 +16,19 @@ Depuis La Besurta, le joueur fait face à l’Aneto. Il part en sous-vêtements,
 
 **Services des refuges gardés.** La boutique, la réserve personnelle, le remplissage d’eau et le repos fonctionnent en libre-service 24 h/24, toute l’année. Seuls les repas chauds dépendent des horaires et de la saison de gardiennage. Deux joueurs au même refuge au même instant voient les mêmes services.
 
-- Ajouter **Aventure** sur ordinateur et téléphone. Renommer l’activité libre **Découverte** en **Contemplatif** dans les menus, aides et libellés accessibles. Conserver les identifiants internes, liens et préférences. Le [panneau de recherche d’itinéraires](decouverte.md) garde sa fonction. Préserver Course, Rejeu et les compétitions.
+- Ajouter **Aventure** sur ordinateur et téléphone. Le devenir de **Découverte** reste à décider entre le maintien d’un mode libre sous le nom **Contemplatif** et son remplacement par Aventure. D’ici là, conserver l’activité existante. Conserver les identifiants internes, liens et préférences. Le [panneau de recherche d’itinéraires](decouverte.md) garde sa fonction. Préserver Course, Rejeu et les compétitions.
 - Proposer « Commencer » puis « Reprendre ». Utiliser La Besurta comme départ et tester La Rencluse comme première destination. Pour la recette uniquement, utiliser un scénario estival déterministe où le chemin est praticable sans matériel. Vérifier ce trajet sur les données du jeu avant de le retenir. Si le site est indisponible, sélectionner un autre refuge gardé accessible à pied et l’indiquer avant le départ.
-- Montrer le nom, la direction et la distance du refuge. L’objectif est facultatif. La carte et la caméra restent libres. Seul le personnage au sol progresse. Déplacement manuel au rythme commun ×3,25, avec les commandes d’intensité de Course. Aucun gain par déplacement de caméra, saut de position, pause, rejeu, accélération individuelle ou temps hors ligne.
+- Montrer le nom, la direction et la distance du refuge. L’objectif est facultatif. La carte et la caméra restent libres. Seul le personnage au sol progresse. Les déplacements manuels et guidés suivent le même rythme ×3,25 et les mêmes règles de progression. Aucun gain par déplacement de caméra, saut de position, pause, rejeu, accélération individuelle ou temps hors ligne.
 - Le terrain décide du passage. En cas de refus, conserver la dernière position valide, indiquer le matériel requis et permettre de rebrousser chemin. Aucun sommet ne demande un niveau arbitraire.
+
+### Déplacement manuel et navigation GPS
+
+Reprendre les [commandes de Découverte](trail.md) et son [guidage sur les sentiers](../crates/pyren3d-viewer/src/app_destination.rs).
+
+- Diriger le personnage au clavier ou au joystick tactile. Pour lancer le guidage ou changer de destination, cliquer ou toucher le terrain sur la carte ou dans la vue 3D. Afficher la distance, le D+ restant et le temps réel estimé à ×3,25.
+- Suivre automatiquement le trajet. Laisser le joueur gérer l’intensité, l’eau, l’alimentation et le matériel. Regarder autour de soi ou consulter le carnet ne change pas la destination.
+- Permettre de suspendre et reprendre le guidage. Toute commande manuelle de direction reprend immédiatement la main et annule le trajet. Prévoir aussi une action d’annulation tactile et la touche Échap.
+- Appliquer les mêmes contrôles de franchissement à chaque pas, y compris hors sentier et lors d’un trajet direct si le réseau est discontinu. Arrêter le personnage devant un obstacle infranchissable ou une décision obligatoire. Expliquer le motif et attendre une action. Le GPS ne permet ni de franchir un passage interdit ni de choisir un multiplicateur individuel.
 
 ## Une seule simulation de performance
 
@@ -129,7 +138,8 @@ Proposition V1 • Une sauvegarde locale versionnée par visiteur ou compte sur 
 
 | Lot | Démonstration attendue |
 | --- | --- |
-| 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier la séparation avec Contemplatif et Course. |
+| 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier que le profil et le sac de Course restent intacts. |
+| 1 bis. Guidage | Sur ordinateur et téléphone, définir puis remplacer une destination depuis les deux vues. Suspendre, reprendre et repasser en manuel. Sur un même tracé à effort identique, comparer les gains et la fatigue des deux pilotages. Vérifier le même refus de passage sans équipement, même en trajet direct. |
 | 2. Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
 | 3. Progression | Tester chaque seuil juste avant et à égalité, la récupération après repos, les fractions de gouttes, le calcul des 400 gouttes et la répétition du trajet. Vérifier que les pas refusés ne rapportent rien. |
 | 4. Persistance | Interrompre un achat, rejouer un événement, ouvrir deux onglets puis changer de compte. Vérifier solde, quantités, état de fatigue et absence de doublons. |
