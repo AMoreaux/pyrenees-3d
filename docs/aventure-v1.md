@@ -342,7 +342,19 @@ Vérifier que les effectifs du massif permettent chaque seuil. Sinon, ajuster la
 | Endurance | Distance maximale et D+ maximal en une expédition sans secours, dans deux tableaux distincts. |
 | Exploration | Nombre d’ascensions par sommet, nombre de sommets distincts et pourcentage du passeport complété sur une même version du catalogue. |
 
-**Chronométrage.** Utiliser le temps simulé écoulé entre les points de contrôle, arrêts en jeu compris. Conserver le contexte de la tentative, notamment la voie, les conditions du terrain et la météo. Les règles de comparaison entre conditions différentes restent à préciser. Les secours et déplacements instantanés ne peuvent établir un record.
+**Chronométrage brut.** Classer les tentatives par temps simulé écoulé entre les points de contrôle, arrêts en jeu compris. Aucun coefficient de correction lié à la météo, à la saison ou à l’équipement. Les secours et déplacements instantanés ne peuvent établir un record.
+
+**Classement général et filtres.** Afficher par défaut toutes les conditions pour le sommet ou le segment choisi, en conservant la séparation entre solo et cordée. Combiner les filtres ci-dessous. Sélectionner d’abord les tentatives admissibles, puis retenir le meilleur temps de chaque concurrent et recalculer les rangs. Distinguer « Meilleur temps de la sélection » du record général.
+
+| Filtre | Règle proposée |
+| --- | --- |
+| Saison et période | Utiliser la date réelle de départ du chrono dans le massif. Proposer saison, année, mois et semaine. |
+| Météo | Conserver les conditions simulées rencontrées sur le parcours. Une sortie commencée au sec puis sous la pluie apparaît dans le filtre pluie et porte la mention « Conditions variables ». |
+| Enneigement | Calculer la part de la distance chronométrée parcourue sur neige ou névé. Ne pas assimiler la glace nue à la neige. |
+| Luminosité | Distinguer jour, nuit et parcours mixte selon les conditions lumineuses enregistrées. |
+| Itinéraire et cordée | Filtrer par voie empruntée et par effectif de la cordée validée. |
+
+**Fiche de performance.** Afficher le chrono brut, la distance, le D+, la voie, la période, les plages de température et de vent, la part enneigée, la luminosité et l’effectif. Le joueur peut choisir de montrer le poids de son sac au départ, masqué par défaut. Conserver les conditions de la tentative sans les recalculer avec la météo du jour. Signaler les données manquantes et exclure la tentative uniquement des filtres qui en dépendent.
 
 **Validation côté serveur.** Vérifier l’état de départ du personnage, les temps de passage, les déplacements, les conditions et le respect des règles d’équipement et de cordée avant publication. Une sauvegarde synchronisée ou un temps déclaré par le client ne suffisent pas. Une tentative hors connexion ou invérifiable reste personnelle. Dédupliquer les résultats par tentative et calculer les statistiques publiques uniquement à partir des réussites vérifiées et publiées. Afficher le pseudonyme et la performance sans exposer la trace détaillée, le profil physiologique ou le contenu du sac.
 
@@ -477,6 +489,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 | 5 quater. Déconnexion | Tester une reconnexion à 179 secondes puis une expiration à 180 secondes réelles. Couper la liaison du premier et du seul porteur de corde. Vérifier la poursuite à deux en Alpinisme si le matériel le permet, le refus à deux en Expédition, le remplacement sur place, le repli sans accès au sommet et le secours à zéro goutte si le repli est impossible. Vérifier qu’une reprise tardive ne téléporte personne et ne duplique aucun objet. |
 | 5 quinquies. Conditions | À contour fixe, comparer neige et glace découverte sur les trois voies de l’Aneto. À météo identique, varier le contour pour tester une traversée supprimée et une autre qui reste obligatoire. Contrôler séparément matériel et corde, le maintien d’un obstacle rocheux, la cohérence entre deux appareils, le repli et le maintien des règles en cas de donnée manquante. |
 | 6. Classements | Vérifier qu’un meilleur temps hors ligne reste personnel. Comparer deux départs différents vers le même sommet, un segment en sens inverse, un passage manquant et une cordée dont un membre refuse la publication. Rejouer un envoi sans doubler une ascension. Retirer un résultat et recalculer rangs et totaux publics. |
+| 6.1. Filtres | Pour un même joueur, enregistrer 40 min au sec et 45 min sous la pluie. Vérifier 40 min au général et 45 min avec le filtre pluie. Combiner avec la nuit et la saison, puis retirer les filtres sans modifier les chronos. Tester une météo variable et des données manquantes. Vérifier que le poids du sac reste privé par défaut. |
 
 **Mesure de charge.** Pour chaque scénario, relever le délai de réception des positions au 95e percentile, le débit par joueur, les déconnexions, la fluidité sur ordinateur et téléphone et le coût par heure. Rejouer le test au-delà de 100 joueurs pour identifier le premier facteur limitant.
 
