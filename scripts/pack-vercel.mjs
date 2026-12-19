@@ -253,6 +253,7 @@ if (competition || process.env.AVENTURE_CLOUD === "1") {
   for (const path of [
     "server/adventure.mjs",
     "server/adventure-protocol.mjs",
+    "server/adventure-worker.mjs",
     "server/session.mjs",
     "crates/pyren3d-viewer/project.js",
     "package.json",

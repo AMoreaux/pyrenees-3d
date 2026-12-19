@@ -130,7 +130,7 @@ await withStack(async ({ ports, sql, key }) => {
     assert.equal((await send({ op: "read" })).revision, 2);
     console.log("HTTP, GoTrue, sept migrations, PostgREST et simulation native validés.");
     if (ten) {
-      // Synchronized traffic deliberately makes the ten native workers overlap.
+      // Synchronized traffic deliberately queues more players than available workers.
       // Keep origin, identity and per-player state checks on every request.
       const durations = [];
       const runners = await Promise.all(

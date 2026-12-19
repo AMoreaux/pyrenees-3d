@@ -355,12 +355,19 @@ impl State {
 
 fn main() -> Result<(), String> {
     let w = World::load(std::path::Path::new("data/tiles/maladeta"))?;
-    for line in io::stdin().lock().lines().map_while(Result::ok) {
+    // Only the worker transport is framed. Count every line, including
+    // invalid orders, so a delayed reply cannot satisfy a later request.
+    let worker = std::env::args().nth(1).as_deref() == Some("--worker");
+    for (index, line) in io::stdin().lock().lines().map_while(Result::ok).enumerate() {
         let response = serde_json::from_str(&line)
             .map_err(|_| "Commande illisible.".to_owned())
             .and_then(|batch| simulate(&w, batch))
             .unwrap_or_else(|e| json!({"protocol":PROTOCOL,"error":e}));
-        println!("{response}");
+        if worker {
+            println!(r#"{{"sequence":{},"reply":{response}}}"#, index + 1);
+        } else {
+            println!("{response}");
+        }
     }
     Ok(())
 }

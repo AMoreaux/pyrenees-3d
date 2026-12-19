@@ -2,8 +2,7 @@
 // submit the resulting state and proof to the private journal.
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
-import { execFile } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { adventurePool } from "./adventure-worker.mjs";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { checkReply, maxStateBytes, protocol } from "./adventure-protocol.mjs";
 import { authenticate, LoginRequired } from "./session.mjs";
@@ -36,31 +35,7 @@ function massif() {
   return cached.value;
 }
 
-export function simulate(batch) {
-  return new Promise((resolve, reject) => {
-    const root = fileURLToPath(new URL("../", import.meta.url));
-    const proc = execFile(
-      root + "target/release/adventure",
-      [],
-      {
-        cwd: root,
-        timeout: 10000,
-        maxBuffer: 16000000,
-        env: {},
-      },
-      (error, stdout) => {
-        if (error) return reject(error);
-        try {
-          resolve(JSON.parse(stdout));
-        } catch {
-          reject(Error("Réponse de simulation Aventure illisible."));
-        }
-      },
-    );
-    proc.stdin.on("error", reject);
-    proc.stdin.end(JSON.stringify(batch) + "\n");
-  });
-}
+export const { run: simulate } = adventurePool();
 
 async function journal(authorization, args) {
   const secret = process.env.AVENTURE_SECRET;
@@ -90,13 +65,16 @@ const display = (row) => ({ revision: row.revision, display: row.display, accept
 export function verification({
   identify = authenticate,
   exchange = journal,
-  worker = simulate,
+  worker,
   weather = massif,
   sleep = wait,
 } = {}) {
   async function replay(batch) {
-    const result = await worker({ ...batch, protocol });
-    checkReply(batch, result);
+    const request = { ...batch, protocol };
+    const result = await (worker ?? simulate)(request);
+    // The pool validates before releasing a process. Injected workers
+    // must meet the same contract.
+    if (worker) checkReply(batch, result);
     ensure(!result.error, result.error);
     return result;
   }

@@ -34,6 +34,14 @@ Les [diagnostics du direct](docs/competition-aneto.md#diagnostiquer-les-performa
 
 Le serveur convertit le temps écoulé selon la vitesse commune de la compétition. Si deux appareils divergent, comparer la session, l’identité du coureur et le temps de course avant de modifier le moteur. Voir [le protocole de jeu et la configuration locale](docs/competition-aneto.md).
 
+## Suivi vérifié en Aventure
+
+Le [service Aventure](server/adventure.mjs) relit le journal privé pour chaque lot. Une [file locale](server/adventure-worker.mjs) alimente au plus deux processus [Rust](crates/pyren3d-terrain/src/bin/adventure/main.rs) par instance Node. Chacun charge le relief et les données géographiques une fois. Le personnage, les décisions et le sac sont reconstruits à chaque commande. Un joueur peut donc changer de processus entre deux envois.
+
+Avec `--worker`, le binaire numérote les réponses à partir de 1, refus compris. Le serveur n’envoie qu’une commande à la fois par processus. Il vérifie le numéro puis le [contenu de la réponse](server/adventure-protocol.mjs) avant de libérer le processus. Un refus de jeu laisse le moteur disponible. Une rupture du canal, une réponse inattendue ou un dépassement de délai interrompt le calcul sans renvoyer automatiquement la commande. Le lot suivant peut lancer un nouveau processus. Sans cette option, le binaire conserve son format initial.
+
+La file accepte jusqu’à 16 lots en attente et 32 Mo de commandes sérialisées au total. Les 10 secondes de délai couvrent l’attente et le calcul. Une réponse est limitée à 16 Mo. En cas de saturation, le service répond HTTP 503 sans enregistrer le lot. Un processus est arrêté après 30 secondes d’inactivité. Ces limites s’appliquent séparément à chaque instance. Voir [le banc de mesure](docs/aventure-recette.md#mesurer-la-réutilisation-du-moteur) et [la compatibilité des sauvegardes](docs/aventure-records.md#compatibilité-des-sauvegardes-vérifiées).
+
 ## Comptes et données
 
 Le pont [auth.js](crates/pyren3d-viewer/auth.js) relie le navigateur à Supabase. Pour une anomalie de synchronisation, examiner [le compte côté Rust](crates/pyren3d-terrain/src/account.rs), les [fonctions](supabase/functions/) et les [migrations](supabase/migrations/). Distinguer les préférences locales, les données du compte et les autorisations d’import sportif. Les procédures propres à chaque fournisseur figurent dans [l’index](docs/README.md).
