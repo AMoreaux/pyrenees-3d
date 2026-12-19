@@ -44,6 +44,23 @@ Reprendre les [commandes de Contemplatif, anciennement Découverte](trail.md) et
 - Permettre de suspendre et reprendre le guidage. Toute commande manuelle de direction reprend immédiatement la main et annule le trajet. Prévoir aussi une action d’annulation tactile et la touche Échap.
 - Appliquer les mêmes contrôles de franchissement à chaque pas, y compris hors sentier et lors d’un trajet direct si le réseau est discontinu. Arrêter le personnage devant un obstacle infranchissable ou une décision obligatoire. Expliquer le motif et attendre une action. Le GPS ne permet ni de franchir un passage interdit ni de choisir un multiplicateur individuel.
 
+### Exploration nocturne
+
+**Lumière du massif.** Faire varier progressivement la visibilité avec la hauteur du soleil, la phase et la position de la Lune, la couverture nuageuse et la lumière réfléchie par la neige. Utiliser l’heure réelle du massif plutôt que la plage horaire fixe de Course. Éclairer les refuges d’une lumière chaude visible à distance lorsque le relief le permet. Montrer les faisceaux des autres joueurs selon leur position, leur orientation et la puissance choisie.
+
+**Première nuit.** Le personnage commence sans frontale. Même par ciel couvert et sans Lune, conserver assez de lumière ambiante pour distinguer le sentier et rejoindre le premier refuge. Vérifier que le trajet suggéré ne comporte aucun passage exigeant une frontale. Le relief et les autres contraintes de franchissement restent actifs.
+
+**Progression.** Quand la visibilité baisse, réduire l’allure possible et augmenter le risque de chute via le moteur d’imprévus, une seule fois. Pour chaque passage technique concerné, indiquer l’éclairage minimal sur le GPS avant le départ. Si la lumière devient insuffisante, arrêter la progression avant l’obstacle et proposer de régler la frontale, de changer la batterie ou de rebrousser chemin.
+
+**Frontales.** Reprendre les deux modèles fictifs du [catalogue de compétition](../crates/pyren3d-viewer/race-catalog.js) et la [gestion des batteries](evenements-course.md). Les autonomies ci-dessous correspondent au temps simulé.
+
+| Modèle chargé | Éco | Standard | Puissant | Rechange compatible | Prix en gouttes |
+| --- | ---: | ---: | ---: | --- | ---: |
+| Compacte, 90 g | 12 h | 4 h | 1 h | 3 piles AAA, 36 g | 75 |
+| Endurance, 125 g | 24 h | 8 h | 2 h | Batterie Endurance, 55 g | 250 |
+
+La première charge est comprise. Chaque seconde simulée allumée consomme de la charge, même de jour ou à l’arrêt. À ×3,25, 4 minutes réelles d’utilisation continue consomment 13 minutes d’autonomie au mode choisi. Afficher l’autonomie réelle estimée et avertir à 20 %. Changer de puissance conserve la charge restante. À zéro, le faisceau s’éteint. La pause du jeu et l’absence du joueur suspendent la consommation. Reprendre la charge exacte après sauvegarde, sans recharge gratuite au départ suivant.
+
 ## Une seule simulation de performance
 
 Chaque pas validé de [Sortie](sortie.md) fournit le déplacement, le temps, l’effort et les changements physiologiques. Aventure consomme ces résultats une fois. Les calculs de prévision, les tentatives bloquées et les rafraîchissements de l’interface ne créent aucun gain.
@@ -141,6 +158,8 @@ Avant la première visite, masquer la spécialité et les références exclusive
 | Remplissage d’eau au refuge gardé | 0 |
 | Barre / gel / repas chaud sur place | 10 / 15 / 30 |
 | Flasque de 500 ml / haut technique / chaussures de trail | 50 / 75 / 100 |
+| Frontale compacte / Endurance | 75 / 250 |
+| Rechanges compatibles | À calibrer |
 | Veste / bâtons / couche chaude | 200 / 300 / 400 |
 | Crampons / piolet | 600 / 800 |
 | Baudrier individuel / corde collective | À calibrer |
@@ -332,7 +351,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 ### Écriture et reprise
 
 1. Isoler les règles dans un module Rust Aventure à créer. Le navigateur transmet les actions et affiche les résultats. Conserver la version du format et des règles, l’identifiant de sortie, le dernier pas traité et la révision distante de départ.
-2. Enregistrer ensemble position, horodatage réel du dernier pas, durée simulée, état physiologique complet, graine et état des imprévus, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac et emplacements, configurations nommées, réserve, solde, fractions, gains bruts de la sortie, statut et motif du secours, dernier point de repli accessible en solo, statistiques d’autonomie, fiches du passeport, découvertes et exploits. Exclure les invitations et positions des autres joueurs.
+2. Enregistrer ensemble position, horodatage réel du dernier pas, durée simulée, état physiologique complet, graine et état des imprévus, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac et emplacements, état de la frontale, puissance, charge et rechanges, configurations nommées, réserve, solde, fractions, gains bruts de la sortie, statut et motif du secours, dernier point de repli accessible en solo, statistiques d’autonomie, fiches du passeport, découvertes et exploits. Exclure les invitations et positions des autres joueurs.
 3. Écrire localement en une transaction après achat, observation, exploit, apparition ou résolution d’un imprévu ou secours, au début et à la fin de chaque sieste ou sommeil, et toutes les 15 secondes en mouvement ou pendant un repos chronométré. Tenter aussi une écriture lors du passage en arrière-plan. Prévenir les écritures concurrentes entre onglets. Confirmer l’achat après enregistrement local du débit et de l’objet. Si cette écriture échoue, conserver l’état précédent et avertir le joueur.
 4. Regrouper les changements pour espacer les envois au serveur. Demander une synchronisation après les étapes importantes, à la sortie du mode et sur action « Synchroniser maintenant » avant de changer d’appareil. N’afficher « Synchronisé » qu’après confirmation de la dernière version. Réessayer un envoi interrompu sans rejouer les transactions.
 5. Contrôler la révision côté serveur à chaque écriture. Si deux appareils ont progressé depuis la même révision, préserver les deux copies et proposer un choix explicite avec date, position, durée de sortie et solde. Une différence d’heure entre appareils ne doit jamais provoquer un écrasement automatique.
@@ -344,6 +363,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 | --- | --- |
 | 0. Modes indépendants | Ouvrir un ancien lien vers l’activité libre et vérifier l’arrivée en Contemplatif. Quitter une montée Aventure, se téléporter au sommet en Contemplatif, régler ×50 et changer l’heure et la météo. Reprendre Aventure au même endroit sur la montée, à ×3,25, avec les conditions réelles, sans gain, tampon ni modification du sac. Vérifier les préférences au retour en Contemplatif. |
 | 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir et boire sans sac, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier que le profil et le sac de Course restent intacts. |
+| 1.1. Nuit | Rejoindre le premier refuge sans lampe par nuit couverte. Comparer le même passage sous la pleine lune et sous les nuages, avec et sans neige. Vérifier depuis un second joueur le faisceau puis son extinction. Tester le seuil de 20 %, une panne avant un passage technique, le changement de batterie et la reprise sans recharge. |
 | 1 bis. Guidage | Sur ordinateur et téléphone, définir puis remplacer une destination depuis les deux vues. Suspendre, reprendre et repasser en manuel. Sur un même tracé à effort identique, comparer les gains et la fatigue des deux pilotages. Vérifier le même refus de passage sans équipement, même en trajet direct. |
 | 2. Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
 | 1 ter. Boutiques | Vérifier les mêmes essentiels et prix dans les six boutiques. Visiter un refuge et contrôler que lui seul révèle ses exclusivités. Après reprise, consulter sa fiche à distance, refuser l’achat hors site, puis acheter sur place et récupérer l’objet depuis la réserve d’un autre refuge. Vérifier qu’un achat ne réduit pas le stock des autres joueurs. |
