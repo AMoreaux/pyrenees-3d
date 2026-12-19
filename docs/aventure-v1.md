@@ -136,6 +136,27 @@ Ajouter au catalogue le baudrier et la corde avec leurs masses, leurs représent
 
 Débiter et livrer en une seule opération. Refuser un solde insuffisant, un doublon de matériel durable ou une référence indisponible. Un consommable disparaît à l’utilisation. Boire, manger et remplir suivent les règles du simulateur.
 
+### Capacité et choix du sac
+
+Le personnage commence sans sac, avec deux mains libres. Il peut acheter, remplir et utiliser sa première flasque de 500 ml en la tenant dans une main. La paire de bâtons en exige deux. Avant de changer d’équipement, indiquer ce qu’il faut ranger et où le placer.
+
+| Portage | Capacité | Prix proposé en gouttes |
+| --- | ---: | ---: |
+| Sans sac | Deux mains, aucun volume intérieur | 0 |
+| Ceinture de trail | 2 L | 75 |
+| Gilet de trail | 5 L | 200 |
+| Gilet d’ultra-trail | 12 L | 500 |
+| Sac de randonnée | 20 L | 800 |
+| Sac d’alpinisme | 35 L | 1 500 |
+| Sac d’expédition | 50 L | 2 500 |
+
+Reprendre les gilets de 5 et 12 L du [catalogue](../crates/pyren3d-viewer/donnees/catalogue-equipements.v1.json). Compléter les références manquantes avant leur mise en vente. Pour chaque modèle, indiquer masse à vide, volume utile, stabilité en course, poches pour flasques, compatibilité avec une poche à eau et fixations disponibles pour les bâtons, les crampons et le piolet.
+
+- **Poids.** Compter une fois le sac vide, les objets, les vêtements portés et l’eau restante. Le poids influe sur l’effort. Réutiliser le [coût du ballottement](terrain-equipements.md) au-delà de 80 % de remplissage en tenant compte de la stabilité du modèle.
+- **Volume.** Attribuer à chaque article un volume de rangement vérifié ou calibré pour le jeu. Accepter le remplissage à capacité exacte. Afficher le dépassement en litres et refuser le rangement au-delà. Réserver l’estimation globale de 1,6 L/kg du simulateur aux prévisions. Les règles de capacité propres à Aventure ne modifient pas Course.
+- **Emplacements.** Chaque objet a un seul emplacement. Un vêtement porté, un objet en main ou un outil accroché à une fixation compatible ne consomme aucun volume intérieur. Le ranger exige de la place. Si le sac est plein, conserver la veste sur le personnage et expliquer comment libérer de la place. Vérifier aussi les emplacements lors d’un don, d’un changement de sac ou de porteur en cordée.
+- **Préparation au refuge.** Afficher le poids total, les litres libres et les emplacements occupés avant confirmation. Permettre de déposer le surplus dans la réserve. Sauvegarder plusieurs configurations nommées avec le modèle, les références, les quantités souhaitées et les emplacements. À leur rappel, signaler les manques et incompatibilités avant tout transfert. Une configuration ne recrée ni eau ni consommable et ne déclenche aucun achat automatique.
+
 ### Se reposer et se ravitailler
 
 Les trois formes de repos sont gratuites. La sieste et le sommeil sont disponibles à toute heure dans les refuges gardés. Leurs durées sont propres à Aventure et laissent les [règles de sommeil de Course](sommeil-ultra.md) inchangées.
@@ -292,7 +313,7 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 ### Écriture et reprise
 
 1. Isoler les règles dans un module Rust Aventure à créer. Le navigateur transmet les actions et affiche les résultats. Conserver la version du format et des règles, l’identifiant de sortie, le dernier pas traité et la révision distante de départ.
-2. Enregistrer ensemble position, horodatage réel du dernier pas, durée simulée, état physiologique complet, graine et état des imprévus, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac, réserve, solde, fractions, gains bruts de la sortie, statut et motif du secours, dernier point de repli accessible en solo, statistiques d’autonomie, fiches du passeport, découvertes et exploits. Exclure les invitations et positions des autres joueurs.
+2. Enregistrer ensemble position, horodatage réel du dernier pas, durée simulée, état physiologique complet, graine et état des imprévus, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac et emplacements, configurations nommées, réserve, solde, fractions, gains bruts de la sortie, statut et motif du secours, dernier point de repli accessible en solo, statistiques d’autonomie, fiches du passeport, découvertes et exploits. Exclure les invitations et positions des autres joueurs.
 3. Écrire localement en une transaction après achat, observation, exploit, apparition ou résolution d’un imprévu ou secours, au début et à la fin de chaque sieste ou sommeil, et toutes les 15 secondes en mouvement ou pendant un repos chronométré. Tenter aussi une écriture lors du passage en arrière-plan. Prévenir les écritures concurrentes entre onglets. Confirmer l’achat après enregistrement local du débit et de l’objet. Si cette écriture échoue, conserver l’état précédent et avertir le joueur.
 4. Regrouper les changements pour espacer les envois au serveur. Demander une synchronisation après les étapes importantes, à la sortie du mode et sur action « Synchroniser maintenant » avant de changer d’appareil. N’afficher « Synchronisé » qu’après confirmation de la dernière version. Réessayer un envoi interrompu sans rejouer les transactions.
 5. Contrôler la révision côté serveur à chaque écriture. Si deux appareils ont progressé depuis la même révision, préserver les deux copies et proposer un choix explicite avec date, position, durée de sortie et solde. Une différence d’heure entre appareils ne doit jamais provoquer un écrasement automatique.
@@ -303,9 +324,10 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 | Lot | Démonstration attendue |
 | --- | --- |
 | 0. Modes indépendants | Ouvrir un ancien lien vers l’activité libre et vérifier l’arrivée en Contemplatif. Quitter une montée Aventure, se téléporter au sommet en Contemplatif, régler ×50 et changer l’heure et la météo. Reprendre Aventure au même endroit sur la montée, à ×3,25, avec les conditions réelles, sans gain, tampon ni modification du sac. Vérifier les préférences au retour en Contemplatif. |
-| 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier que le profil et le sac de Course restent intacts. |
+| 1. Première sortie | Sur ordinateur et téléphone, atteindre un refuge gardé de nuit sans profil personnel, acheter une flasque avec les gains du trajet, la remplir et boire sans sac, ouvrir la réserve, se reposer et reprendre après fermeture de l’application. Vérifier que le profil et le sac de Course restent intacts. |
 | 1 bis. Guidage | Sur ordinateur et téléphone, définir puis remplacer une destination depuis les deux vues. Suspendre, reprendre et repasser en manuel. Sur un même tracé à effort identique, comparer les gains et la fatigue des deux pilotages. Vérifier le même refus de passage sans équipement, même en trajet direct. |
 | 2. Optimisation | Comparer deux sacs sur un même parcours, à météo, profil et intensité identiques. Vérifier le poids affiché, les fatigues et les différences d’allure. Refuser un passage sans matériel, puis le franchir avec le kit compatible. |
+| 2.1. Portage | Sur un gilet de 5 L, tester 4 L, 4,1 L, 5 L puis 5,1 L. Vérifier le seuil de ballottement et le refus du dernier rangement. Tester la flasque en main face aux deux bâtons, une fixation incompatible, le retrait d’une veste à sac plein et le rappel d’une configuration après consommation. Vérifier les masses et l’absence de perte ou de duplication. |
 | 2 bis. Apparence | Vérifier qu’un visuel 3D existe pour chaque identifiant du catalogue. Sur ordinateur et téléphone, comparer deux variantes, essayer sans acheter, équiper puis ranger un article. Vérifier le rendu en mouvement, après reprise et depuis un second joueur. |
 | 3. Progression | Tester chaque seuil juste avant et à égalité, la récupération après repos, les fractions de gouttes, le calcul des 400 gouttes et la répétition du trajet. Vérifier que les pas refusés ne rapportent rien. |
 | 3.1. Imprévus | Comparer les risques calculés sur la même descente à deux intensités, puis avec et sans pluie. Vérifier les épisodes de froid, de chaleur et d’altitude sur des scénarios contrôlés. Reprendre une décision en attente à graine identique et contrôler une seule consommation. Vérifier les anciennes courses avec « Imprévus renforcés ». |
