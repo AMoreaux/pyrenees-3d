@@ -68,13 +68,15 @@ Afficher immédiatement le rang acquis et appliquer le nouveau profil au réveil
 
 Sur les pas en mouvement, cumuler 10 gouttes par kilomètre, 20 par 100 m de D+ et 10 par 100 ml de sueur simulée. Plafonner la part de sueur à 10 gouttes par minute active, calculée sur chaque pas. Garder les fractions en unités fixes entre sessions et ne rendre dépensables que les gouttes entières. Utiliser les pertes brutes, indépendamment de l’eau bue. La chaleur et les vêtements ne doivent pas faire de la surchauffe la stratégie dominante.
 
-| Première découverte | Gouttes |
-| --- | ---: |
-| Refuge, lac ou espèce | 50 |
-| Sommet sous 3 000 m | 150 |
-| Sommet à partir de 3 000 m | 500 |
+| Rareté du lieu | Première visite | Gouttes |
+| --- | --- | ---: |
+| Commun | Lac, refuge, gîte ou cabane | 50 |
+| Peu commun | Col | 100 |
+| Rare | Sommet sous 3 000 m | 150 |
+| Épique | Sommet à partir de 3 000 m hors sélection emblématique | 500 |
+| Légendaire | Sommet emblématique du catalogue | 1 000 |
 
-La prime de 500 remplace celle de 150. Une découverte est unique par personnage, catégorie et identifiant stable. Les cols donnent un tampon. Les exploits ne doublent aucune prime.
+Attribuer une seule prime par personnage et identifiant de lieu, avec le tampon dans la même transaction. La sélection emblématique est prioritaire sur l’altitude. L’Aneto rapporte donc 1 000 gouttes et compte aussi pour l’exploit du premier 3 000. Une nouvelle visite, un changement de rareté ou une synchronisation ne redonne aucune prime. Conserver séparément les 50 gouttes par première observation d’une espèce. Les exploits ne doublent aucune prime.
 
 **Exemple de recette** • 5 km, 500 m de D+, 500 ml sous le plafond, un refuge et un sommet inédit sous 3 000 m donnent 50 + 100 + 50 + 50 + 150 = **400 gouttes**. La même sortie répétée donne 200. Un aller-retour sur la limite du refuge ne recrédite rien.
 
@@ -139,7 +141,26 @@ Chaque référence du [catalogue](../crates/pyren3d-viewer/donnees/catalogue-equ
 
 À l’écran, garder fréquence et zone cardiaques, solde, altitude, distance et D+. Révéler les alertes du moteur quand elles appellent une décision. Le carnet regroupe athlète, sac, état physique, passeport, exploits et bilan. Toutes les actions doivent être accessibles au toucher. Les notifications se regroupent sans interrompre la marche.
 
-Pour un sommet ou un col, exiger un passage au sol à moins de 25 m horizontalement et 15 m verticalement du repère. Pour un lac, utiliser la rive à moins de 25 m, en excluant les sites sans géométrie exploitable du total disponible. Vérifier les tolérances sur le relief affiché. Pour la faune, reprendre une observation validée par le journal. Ne pas importer les découvertes des autres modes.
+### Passeport du massif
+
+Inclure les **624 lieux** recensés dans les données de cette branche. Le décompte doit suivre les versions du catalogue. Les parkings servent au départ des sorties et la faune conserve son propre journal.
+
+| Source | Lieux à collectionner |
+| --- | --- |
+| [Sommets](../data/peaks.geojson) | 428, dont 15 emblématiques identifiés par `catalog` |
+| [Cols et rives](../crates/pyren3d-viewer/assets/discover-places.geojson) | 82 cols et 98 lacs |
+| [Refuges](../crates/pyren3d-viewer/assets/refuges.geojson) | 6 refuges gardés, 9 cabanes et 1 gîte |
+
+Présenter chaque lieu inconnu en silhouette. À la première visite, révéler sa fiche et apposer un tampon avec le nom, la rareté et la date réelle. Afficher la progression par famille et rareté. Sur chaque fiche, conserver le nombre de visites, le meilleur temps depuis un même point de départ et les partenaires de duo présents lors des visites confirmées. Comparer les temps simulés de sorties sans secours. Une pause, une reprise ou plusieurs pas sur place ne constituent pas une nouvelle visite.
+
+**Validation géographique.** Construire les zones à partir des données du jeu et les vérifier automatiquement avant publication. Employer des identifiants stables de type et numéro OSM. Distinguer l’altitude affichée, qui détermine la rareté des sommets ordinaires, de la hauteur du terrain utilisée pour valider la visite.
+
+- Pour chaque sommet ou col, calculer une position accessible sur un relief de référence commun à tous les appareils. Tester le passage au sol dans un rayon de 25 m avec un écart vertical maximal de 15 m sur ce même relief, indépendamment du détail graphique affiché. Déduire du relief les altitudes manquantes et signaler les estimations. Trois sommets du catalogue actuel n’ont pas d’altitude affichée.
+- Pour chaque lac, détecter l’approche à moins de 25 m de la rive. Pour les refuges, gîtes et cabanes, réutiliser les seuils d’entrée et de sortie du refuge. Valider uniquement les déplacements au sol du personnage en Aventure. Une sélection sur la carte ne suffit pas.
+- Signaler toute zone introuvable, inaccessible ou ambiguë entre deux lieux proches. Corriger le point de validation ou la géométrie avant livraison pour que toute la collection soit réalisable. Conserver les découvertes lors d’une correction de coordonnées.
+- Pour la faune, reprendre une observation validée par le journal. Ne pas importer les découvertes des autres modes.
+
+### Exploits et rencontres
 
 **30 exploits proposés** • Chaque seuil donne un exploit unique. Les compteurs sont cumulés sauf mention contraire.
 
@@ -172,7 +193,7 @@ Les cordées physiques, le matériel collectif et les voies exigeant plusieurs j
 ### Écriture et reprise
 
 1. Isoler les règles dans un module Rust Aventure à créer. Le navigateur transmet les actions et affiche les résultats. Conserver la version du format et des règles, l’identifiant de sortie, le dernier pas traité et la révision distante de départ.
-2. Enregistrer ensemble position, horodatage réel du dernier pas, durée simulée, état physiologique complet, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac, réserve, solde, fractions, gains bruts de la sortie, statut du secours, statistiques d’autonomie, découvertes et exploits. Exclure les invitations et positions des autres joueurs.
+2. Enregistrer ensemble position, horodatage réel du dernier pas, durée simulée, état physiologique complet, actions en cours dont le type de repos et sa durée restante, dernier refuge gardé visité, compteurs, profil actif, sac, réserve, solde, fractions, gains bruts de la sortie, statut du secours, statistiques d’autonomie, fiches du passeport, découvertes et exploits. Exclure les invitations et positions des autres joueurs.
 3. Écrire localement en une transaction après achat, observation, exploit ou secours, au début et à la fin de chaque sieste ou sommeil, et toutes les 15 secondes en mouvement ou pendant un repos chronométré. Tenter aussi une écriture lors du passage en arrière-plan. Prévenir les écritures concurrentes entre onglets. Confirmer l’achat après enregistrement local du débit et de l’objet. Si cette écriture échoue, conserver l’état précédent et avertir le joueur.
 4. Regrouper les changements pour espacer les envois au serveur. Demander une synchronisation après les étapes importantes, à la sortie du mode et sur action « Synchroniser maintenant » avant de changer d’appareil. N’afficher « Synchronisé » qu’après confirmation de la dernière version. Réessayer un envoi interrompu sans rejouer les transactions.
 5. Contrôler la révision côté serveur à chaque écriture. Si deux appareils ont progressé depuis la même révision, préserver les deux copies et proposer un choix explicite avec date, position, durée de sortie et solde. Une différence d’heure entre appareils ne doit jamais provoquer un écrasement automatique.
@@ -189,6 +210,7 @@ Les cordées physiques, le matériel collectif et les voies exigeant plusieurs j
 | 3. Progression | Tester chaque seuil juste avant et à égalité, la récupération après repos, les fractions de gouttes, le calcul des 400 gouttes et la répétition du trajet. Vérifier que les pas refusés ne rapportent rien. |
 | 3 bis. Repos | À zéro goutte, comparer arrêt, sieste de 30 secondes et sommeil de 2 minutes réelles. Reprendre à mi-sommeil sur un autre appareil après synchronisation. Vérifier un seul bilan, l’application unique des aptitudes, le séchage et l’absence de remplissage automatique ou de gains pendant le repos. |
 | 3 ter. Secours | Annuler puis confirmer un appel volontaire. Déclencher aussi un abandon physiologique. Tester 400 gouttes gagnées avec des soldes de 400, 30 et 0, puis 4 gouttes gagnées avec un solde de 100. Attendre des débits de 80, 30, 0 et 0. Vérifier la reprise sans double débit et la possibilité de repartir après récupération avant le premier refuge. |
+| 3 quater. Passeport | Contrôler chaque identifiant, zone et rareté. Comparer le relief de base et le relief fin sur les sommets, dont ceux sans altitude. Vérifier les cinq primes, le seuil exact de 3 000 m, une seule prime à l’Aneto, puis une revisite en duo après synchronisation. |
 | 4. Persistance | Rattacher une partie visiteur, couper le réseau en montée, acheter hors connexion et rouvrir le jeu. Reconnecter, synchroniser puis reprendre sur téléphone. Comparer position, fatigue, solde et quantités au dernier pas synchronisé. Vérifier qu’aucun gain ne provient de l’absence. |
 | 4 bis. Conflits et confidentialité | Interrompre un achat, rejouer un envoi, ouvrir deux onglets puis faire progresser deux appareils séparément. Vérifier la résolution explicite sans perte silencieuse ni doublon. Changer de compte et vérifier que le second ne peut ni consulter ni remplacer la partie du premier, y compris via une synchronisation en attente. |
 | 5. Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. En saison, tester le passage de 20 h 59 à 21 h puis la réouverture à 7 h. Seuls les repas chauds changent de disponibilité. Hors saison, vérifier le maintien des quatre services permanents. En 4 minutes réelles de marche continue, vérifier 13 minutes d’effort simulé et 4 minutes d’évolution solaire et météo. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier que les passages restent accessibles. |
