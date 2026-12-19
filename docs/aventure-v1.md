@@ -201,11 +201,31 @@ Une rencontre demande deux aventuriers visibles à moins de 30 m pendant 10 seco
 
 **Entraide.** Répartir le matériel collectif entre porteurs et compter chaque masse une seule fois chez le porteur effectif. Autoriser les dons d’eau et de nourriture à proximité, avec accord des deux joueurs. Vérifier les quantités et la capacité du destinataire. Enregistrer chaque échange une seule fois pour les deux inventaires, y compris si la confirmation réseau arrive deux fois.
 
-### Sommets réservés et passages techniques
+### Difficulté des voies et évolution des glaciers
 
-- **Sommet réservé.** Dès la V1, plusieurs sommets exigent une cordée active sur toutes les approches. Associer à chaque sommet concerné une zone de passage obligatoire couvrant l’accès final et son point de validation. Afficher « Cordée obligatoire » sur la carte, dans le GPS et dans le passeport, même sur une silhouette. La liste précise des sommets reste à définir.
-- **Passage réservé.** Une traversée glaciaire ou une voie technique peut exiger une cordée sans réserver tout le sommet. Dans ce cas, une autre voie praticable en solo reste valable. Ces restrictions de jeu sont indépendantes de la rareté du lieu.
-- **Contrôle.** Vérifier l’encordement et le matériel individuel à l’entrée puis durant le parcours, sur sentier, en déplacement direct ou via le GPS. Tester aussi le segment entre deux pas. Une cordée ne remplace ni les crampons ni le piolet requis. Empêcher le franchissement solo et la validation par proximité depuis l’extérieur de la zone. Afficher le prérequis manquant et laisser le joueur rebrousser chemin.
+**Décider par passage et par période.** Fonder les exigences du jeu sur les voies réelles du massif. Deux itinéraires d’un même sommet peuvent demander des équipements différents le même jour. Sur une même voie, la période, l’étendue du glacier effectivement traversé et l’état de sa surface peuvent faire varier séparément le matériel individuel et l’obligation de s’encorder. Ni la rareté du tampon ni l’altitude du sommet ne déterminent ces exigences.
+
+1. **Documenter la voie.** Localiser les passages déterminants et les variantes sur le relief du jeu. Renseigner leur source, sa date, la pente, les difficultés rocheuses, l’exposition et les obstacles glaciaires documentés. Vérifier les approches alternatives avant de réserver un sommet entier. Une voie absente du catalogue ne constitue pas un contournement automatique.
+2. **Actualiser l’emprise glaciaire.** Le [modèle actuel](materiel.md) traite les polygones de glacier OpenStreetMap comme de la glace permanente. Pour Aventure, conserver un contour daté par glacier et intégrer les nouveaux relevés validés. Recalculer les portions de chaque voie qui coupent ce contour, leur longueur, leur pente et les possibilités de contournement. Un glacier plus petit peut encore barrer tout un passage. Ne pas déduire le besoin de corde de sa seule superficie.
+3. **Simuler la surface.** À partir de la date réelle du massif, de l’altitude, de l’exposition et de la [météo](meteo.md) récente, distinguer neige saisonnière, névé, glace découverte et rocher. La neige peut masquer le glacier ou dépasser son contour. Sa fonte ne signifie pas que la glace a disparu. Conserver la dernière emprise connue en l’absence de nouveau relevé. Afficher la date des données et signaler les conditions estimées.
+4. **Évaluer deux exigences indépendantes.** Réutiliser la [matrice de matériel](../crates/pyren3d-terrain/src/physio/materiel.rs) pour les crampons et le piolet. Déterminer séparément l’encordement d’après les obstacles documentés qui restent sur le tracé et les conditions simulées. Un névé peut demander du matériel sans imposer de corde. Un passage rocheux exposé peut rester réservé à une cordée après la fonte. Une donnée manquante ne lève pas une exigence existante.
+
+**Affichage proposé.** Résumer la difficulté du passage le plus contraignant de la voie choisie. Les effectifs minimaux sont des règles de coopération du jeu à tester. Ils ne constituent pas une cotation d’alpinisme.
+
+| Niveau de jeu | Accès sur cette voie |
+| --- | --- |
+| Randonnée | Solo, sans matériel technique obligatoire |
+| Haute montagne | Solo possible avec le matériel indiqué |
+| Alpinisme | Cordée de 2 à 4 et matériel indiqué |
+| Expédition | Cordée de 3 à 4 et matériel indiqué |
+
+**Exemple de référence, Aneto.** [Montaña Segura](https://montanasegura.com/subir-al-aneto-con-seguridad/) distingue les voies du Portillón Superior, de l’Ibón del Salterillo et de Coronas. Leurs traversées glaciaires diffèrent et le Puente de Mahoma constitue une difficulté distincte. Comparer les voies dans le jeu sur neige puis sur glace découverte. Les [relevés historiques de l’Aneto](https://zenodo.org/records/7472185) permettent de tester des géométries de différentes années. Ils ne décrivent pas les conditions du jour. Le jeu ne doit pas servir à décider de la sécurité d’une course réelle.
+
+### Accès au sommet et contrôles
+
+- **Sommet réservé.** Dès la V1, plusieurs sommets exigent une cordée. Si toutes les approches praticables nécessitent un encordement, afficher « Cordée obligatoire » avec l’effectif minimal et le motif sur la carte, dans le GPS et dans le passeport, même sur une silhouette. Une difficulté permanente commune à toutes les voies peut maintenir cette obligation toute l’année. Si les conditions seules l’imposent, réévaluer l’accès à leur évolution. La liste des voies et leurs zones de contrôle restent à valider sur le terrain 3D.
+- **Passage réservé.** Si une seule voie praticable permet encore l’accès en solitaire, laisser cette voie ouverte au joueur correctement équipé. Indiquer où se trouve l’obstacle sur les autres voies. Un sommet sans voie praticable est signalé inaccessible dans les conditions simulées, même en cordée.
+- **Contrôle continu.** Montrer les exigences avant le départ et avertir le joueur de tout changement en chemin. Partager la même version du terrain et des conditions entre joueurs. Vérifier chaque segment parcouru, y compris au GPS et hors sentier. Une cordée ne remplace ni les crampons ni le piolet requis. Si les exigences augmentent, arrêter la progression avant le passage concerné et permettre le repli sans retirer les visites acquises. Vérifier le franchissement des passages requis avant d’attribuer le sommet, même si la zone du tampon chevauche leur entrée.
 
 ### Déconnexion d’un partenaire
 
@@ -213,7 +233,7 @@ Une rencontre demande deux aventuriers visibles à moins de 30 m pendant 10 seco
 
 **À l’expiration du délai.** Libérer la place du joueur absent. Recalculer l’ordre, la longueur disponible et le matériel effectivement présent. Si le premier manque, désigner un nouveau premier. Le matériel porté par l’absent reste avec lui.
 
-1. Continuer si au moins deux membres restent encordés et satisfont aux conditions de passage.
+1. Continuer si les partenaires encore encordés respectent le minimum du passage, deux ou trois selon la voie, et disposent du matériel requis.
 2. Permettre à un aventurier déjà sur place de rejoindre le groupe par invitation, avec les mêmes contrôles de proximité et d’équipement. Ne lui attribuer aucun franchissement antérieur.
 3. Si la cordée ne remplit plus les conditions, permettre le repli le long du trajet parcouru jusqu’au dernier point accessible en solo. Cette exception autorise uniquement la sortie de la zone réservée. Elle ne permet ni de poursuivre l’ascension ni de valider le sommet.
 4. Si le repli est impossible, proposer aux partenaires bloqués un retour de secours gratuit. Afficher le motif et un débit de zéro goutte avant confirmation. La déconnexion d’un partenaire ne déclenche jamais à elle seule un secours payant.
@@ -262,7 +282,8 @@ Chaque joueur reçoit sa prime de découverte individuelle une seule fois. Prév
 | 5. Monde partagé | Avec deux sessions démarrées à des heures différentes, vérifier la cohérence du soleil, de la météo et des services au même refuge, y compris après une reprise. En saison, tester le passage de 20 h 59 à 21 h puis la réouverture à 7 h. Seuls les repas chauds changent de disponibilité. Hors saison, vérifier le maintien des quatre services permanents. En 4 minutes réelles de marche continue, vérifier 13 minutes d’effort simulé et 4 minutes d’évolution solaire et météo. Vérifier visibilité, invitation, sommet commun et perte de connexion. En solo, vérifier le refus sur toutes les approches d’un sommet réservé et l’accès par une voie libre lorsqu’une seule voie est réservée. |
 | 5 bis. Capacité | Faire circuler 100 joueurs actifs dans plusieurs secteurs puis les réunir au même refuge. Vérifier la diffusion des 100 positions pendant les déplacements, les rencontres entre secteurs, les invitations et les reconnexions. Contrôler qu’aucun joueur visible ne reste bloqué en réception seule et qu’aucun exploit ne se déclenche deux fois. |
 | 5 ter. Cordées | À 2, 3 et 4 joueurs, tester l’encordement, la limite de distance, le changement de premier, le portage et les dons. Refuser un cinquième membre, un baudrier manquant et un groupe sans corde. Tester le sommet réservé en guidage et hors sentier. Vérifier le tampon commun et l’absence de doublons après reprise. |
-| 5 quater. Déconnexion | Tester une reconnexion à 179 secondes puis une expiration à 180 secondes réelles. Couper la liaison du premier et du seul porteur de corde. Vérifier la poursuite à deux si le matériel le permet, le remplacement sur place, le repli sans accès au sommet et le secours à zéro goutte si le repli est impossible. Vérifier qu’une reprise tardive ne téléporte personne et ne duplique aucun objet. |
+| 5 quater. Déconnexion | Tester une reconnexion à 179 secondes puis une expiration à 180 secondes réelles. Couper la liaison du premier et du seul porteur de corde. Vérifier la poursuite à deux en Alpinisme si le matériel le permet, le refus à deux en Expédition, le remplacement sur place, le repli sans accès au sommet et le secours à zéro goutte si le repli est impossible. Vérifier qu’une reprise tardive ne téléporte personne et ne duplique aucun objet. |
+| 5 quinquies. Conditions | À contour fixe, comparer neige et glace découverte sur les trois voies de l’Aneto. À météo identique, varier le contour pour tester une traversée supprimée et une autre qui reste obligatoire. Contrôler séparément matériel et corde, le maintien d’un obstacle rocheux, la cohérence entre deux appareils, le repli et le maintien des règles en cas de donnée manquante. |
 
 **Mesure de charge.** Pour chaque scénario, relever le délai de réception des positions au 95e percentile, le débit par joueur, les déconnexions, la fluidité sur ordinateur et téléphone et le coût par heure. Rejouer le test au-delà de 100 joueurs pour identifier le premier facteur limitant.
 
