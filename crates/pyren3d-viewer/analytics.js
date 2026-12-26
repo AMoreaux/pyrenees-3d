@@ -42,6 +42,11 @@ export function counters(now, mode, visible) {
       if (elapsed == null) metrics.failed = true;
       else metrics.load_ms = Math.min(600000, Math.max(0, Math.round(elapsed)));
     },
+    handoff(alert) {
+      if (typeof alert !== "boolean" || metrics.handoffs >= 100) return;
+      metrics.handoffs = (metrics.handoffs ?? 0) + 1;
+      metrics.handoff_alerts = (metrics.handoff_alerts ?? 0) + Number(alert);
+    },
     take() {
       let left = limit;
       for (const key of modes) {
@@ -51,7 +56,7 @@ export function counters(now, mode, visible) {
         time[key] %= 1000;
       }
       if (!opening && left === limit && !metrics.distance_m && !metrics.ascent_m && !metrics.peaks.length &&
-          !metrics.achievement && !metrics.failed && metrics.load_ms == null) return;
+          !metrics.handoffs && !metrics.achievement && !metrics.failed && metrics.load_ms == null) return;
       opening = false;
       const result = metrics;
       metrics = fresh();
@@ -78,6 +83,7 @@ export function mountAnalyticsChoice(hero, client, owner) {
   details.className = "hm-analytics-choice";
   details.innerHTML = `<summary></summary>
     <div><p>Pour améliorer Hérisson, le créateur peut mesurer ton temps de jeu, ta progression et les chargements 3D.
+    Il peut aussi compter les demandes de reprise sur un autre appareil et les alertes affichées.
     Il voit ton pseudo quand tu joues. Les chiffres quotidiens sont conservés 30 jours et les cumuls jusqu’à la suppression du compte.
     Tu peux modifier ce choix ici sur cet appareil.</p>
     <div><button type="button" value="no">Refuser</button><button type="button" value="yes">Accepter</button></div></div>`;
@@ -162,6 +168,7 @@ export function startAnalytics(client, owner) {
     window.addEventListener(event, input, { passive: true, signal });
   for (const event of ["adventure-locked", "pyren3d-signout"])
     window.addEventListener(event, stop, { signal });
+  window.addEventListener("adventure-handoff", event => state.handoff(event.detail?.alert), { signal });
   window.addEventListener("storage", event => {
     if ((event.key === null || event.key === preferenceKey(owner)) && event.newValue !== "yes") stop();
   }, { signal });

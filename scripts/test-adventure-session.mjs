@@ -26,6 +26,10 @@ async function device(width) {
     });
   });
   await page.goto("https://game.test/");
+  await page.evaluate(() => {
+    window.handoffs = [];
+    window.addEventListener("adventure-handoff", ({ detail }) => handoffs.push(detail));
+  });
   return page;
 }
 
@@ -57,6 +61,19 @@ try {
       window.opening = start();
     });
     const click = name => page.getByRole("button", { name, exact: true }).click();
+    const reopen = async () => {
+      assert.equal(await page.evaluate(() => opening), null);
+      await page.waitForFunction(async () => !(await navigator.locks.query()).held.length);
+      await page.evaluate(() => { events.length = 0; window.opening = start(); });
+    };
+    await click("Annuler");
+    await reopen();
+    assert.deepEqual(await page.evaluate(() => handoffs), []);
+    await click("Reprendre ici");
+    await page.getByRole("dialog", { name: "Derniers pas non confirmés" }).waitFor();
+    assert.deepEqual(await page.evaluate(() => handoffs), [{ alert: true }]);
+    await click("Annuler");
+    await reopen();
     await click("Reprendre ici");
     await click("Reprendre la dernière sauvegarde");
     await page.evaluate(async () => { window.game = await opening; window.managing = game.manage(); });
@@ -105,6 +122,7 @@ try {
       ["claim", "sync", "join-adventure"]);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await page.waitForFunction(() => game.status().includes("autre appareil"));
+    assert.deepEqual(await page.evaluate(() => handoffs), [{ alert: true }, { alert: true }]);
     await page.close();
     console.log("Session, restauration et reprise hors ligne validées à", width, "px");
   }
@@ -189,6 +207,8 @@ async function switchDevices() {
   await phone.getByRole("button", { name: "Reprendre ici" }).click();
   await phone.waitForFunction(() => x === 4);
   assert.deepEqual(writes, [2, 3, 4]);
+  for (const page of [phone, desktop])
+    assert.deepEqual(await page.evaluate(() => handoffs), [{ alert: false }]);
   await Promise.all([desktop.close(), phone.close()]);
   console.log("Téléphone → ordinateur → téléphone validé pendant un envoi");
 }

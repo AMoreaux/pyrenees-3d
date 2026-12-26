@@ -53,6 +53,7 @@ test("the dashboard uses a single UTC snapshot, distinguishes active time and me
   assert.match(view.grid.innerHTML, /Menus<\/span><b>35 min/);
   assert.match(view.grid.innerHTML, /2,3 km/);
   assert.match(view.grid.innerHTML, /3,8 s/);
+  assert.doesNotMatch(view.grid.innerHTML, /Taux d’alerte|NaN/);
   assert.match(view.grid.innerHTML, /Premier sommet/);
   assert.match(view.grid.innerHTML, /1 sur 4<\/b>\s*<small>25 %/);
   assert.match(view.grid.innerHTML, /0 sur 2<\/b>\s*<small>0 %/);
@@ -67,6 +68,25 @@ test("the dashboard uses a single UTC snapshot, distinguishes active time and me
     assert.equal(view.grid.innerHTML.match(/ad-current/g).length, Number(button.dataset.days));
   }
   assert.deepEqual(calls, [["analytics_dashboard"]]);
+});
+
+test("the handoff alert rate follows the selected period and distinguishes no attempts from no alerts", async () => {
+  const view = fixture();
+  const data = snapshot();
+  Object.assign(data.periods[0], { handoffs: 0, handoff_alerts: 0 });
+  Object.assign(data.periods[1], { handoffs: 3, handoff_alerts: 0 });
+  Object.assign(data.periods[2], { handoffs: 12, handoff_alerts: 1 });
+  const calls = [];
+  await mountDashboard(view.root, { rpc: name => { calls.push(name); return { data }; } });
+  assert.match(view.grid.innerHTML, /Derniers pas non confirmés/);
+  assert.match(view.grid.innerHTML, /Taux d’alerte<\/dt><dd>0 %/);
+  view.buttons[0].onclick();
+  assert.match(view.grid.innerHTML, /Taux d’alerte<\/dt><dd>—/);
+  view.buttons[2].onclick();
+  assert.match(view.grid.innerHTML, /Demandes<\/dt><dd>12<\/dd>/);
+  assert.match(view.grid.innerHTML, /Alertes<\/dt><dd>1<\/dd>/);
+  assert.match(view.grid.innerHTML, /Taux d’alerte<\/dt><dd>8,3 %/);
+  assert.deepEqual(calls, ["analytics_dashboard"]);
 });
 
 test("the five-stage funnel compares adjacent steps and computes overall conversion from openings", async () => {
