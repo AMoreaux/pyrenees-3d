@@ -174,7 +174,7 @@ impl StorageClock {
         let verb = VERBS.iter().position(|&g| g == a.gesture)? + 1;
         let kind = shape(a.id);
         let prop = PROPS.iter().position(|p| p.0 == kind).unwrap_or_default();
-        let phase = (motion.time / motion.length() * 1000.).round() as u16;
+        let phase = ((motion.time / motion.length()).min(1.) * 1000.).round() as u16;
         let (to, second) = match a.gesture {
             Act::Move => (zone(a.target)?, 0),
             Act::Mix if !a.target.is_empty() => {
@@ -187,7 +187,7 @@ impl StorageClock {
             }
             _ => (0, 0),
         };
-        Some(json!([
+        let mut pose = json!([
             self.serial,
             verb,
             prop,
@@ -201,7 +201,11 @@ impl StorageClock {
             phase,
             u8::from(paused),
             second
-        ]))
+        ]);
+        if motion.transition.code() != 0 {
+            pose.as_array_mut()?.push(json!(motion.transition.code()));
+        }
+        Some(pose)
     }
 }
 
@@ -226,8 +230,17 @@ impl RemoteHandling {
         if packet.is_null() {
             return previous.filter(|p| p.motion.quick() && !p.paused && p.sample(now).is_some());
         }
+        let values = packet.as_array()?;
+        if !matches!(values.len(), 13 | 14) {
+            return None;
+        }
+        let code = match values.get(13) {
+            None => 0,
+            Some(n) => u16::try_from(n.as_u64().filter(|n| *n > 0)?).ok()?,
+        };
+        let transition = Transition::decode(code)?;
         let [serial, verb, prop, hand, from, to, slot, stow, total, grip, phase, paused, second]: [u16; 13] =
-            serde_json::from_value(packet.clone()).ok()?;
+            serde_json::from_value(Value::Array(values[..13].to_vec())).ok()?;
         let gesture = *VERBS.get(verb.checked_sub(1)? as usize)?;
         let slot = *ZONES.get(slot as usize)?;
         let source = *ZONES.get(from as usize)?;
@@ -260,7 +273,7 @@ impl RemoteHandling {
             || paused > 1
             || total > 600
             || if total == 0 {
-                grip != 0
+                grip != 0 || code != 0
             } else {
                 !matches!(grip, 4 | 5 | 7 | 9 | 12)
                     || total < 2 * grip + 4
@@ -301,7 +314,11 @@ impl RemoteHandling {
             total: total.into(),
             handling: grip.into(),
         };
-        let mut motion = Motion { action, time: 0. };
+        let mut motion = Motion {
+            action,
+            time: 0.,
+            transition,
+        };
         motion.time = motion.length() * phase as f32 / 1000.;
         let paused = paused != 0;
         if let Some(old) = previous.filter(|p| p.serial == serial) {
@@ -336,10 +353,22 @@ impl RemoteHandling {
 
     pub(crate) fn sample(self, now: f64) -> Option<Motion> {
         let time = self.elapsed(now);
-        (now - self.at < 6. && time < self.motion.length()).then_some(Motion {
-            time,
-            ..self.motion
-        })
+        if now - self.at >= 6. {
+            return None;
+        }
+        let mut motion = self.motion;
+        if time < motion.length() {
+            motion.time = time;
+        } else if motion.transition.end != Edge::Back {
+            // The next public sample can trail the command by a walking slot.
+            motion.time = (time - 2. * SPEED as f32).max(motion.length());
+            if motion.release() >= 1. {
+                return None;
+            }
+        } else {
+            return None;
+        }
+        Some(motion)
     }
 }
 
@@ -372,7 +401,6 @@ mod tests {
             1_798_675_200.,
             pyren3d_terrain::sortie::sim::SimWeather::None,
         );
-        let mut clock = StorageClock::default();
         let pack = Pack::default();
         let mut look = look();
         let (id, kind, capacity) = Pack::public_model("kiprun-flasque-running-500").unwrap();
@@ -400,6 +428,7 @@ mod tests {
                 total: 0,
                 handling: 0,
             };
+            let mut clock = StorageClock::default();
             clock.start(Some(action));
             let packet = clock.public_handling(&pack, &run, look, false).unwrap();
             let received = RemoteHandling::update(None, &packet, remote, 1, 0.).unwrap();

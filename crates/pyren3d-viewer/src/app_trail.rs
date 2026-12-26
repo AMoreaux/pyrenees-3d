@@ -3123,12 +3123,44 @@ impl App {
             .adventure
             .as_ref()
             .map_or(0., |a| a.ledge.reaction().0.max(a.wind_brace));
+        let standing = on_foot || (walking.is_none() && adventure_look.is_some());
+        let gestures_enabled = flight.is_none()
+            && !self.weather.reduced
+            && !st.free.swimming
+            && st.swim.blend <= 0.1
+            && self.seat.is_none()
+            && exit.is_none()
+            && fall.is_none()
+            && self.dawn.is_none();
+        let ordinary = gestures_enabled
+            && !st.free.reversing
+            && st.swim.blend == 0.
+            && st.adventure.as_ref().is_none_or(|a| {
+                standing
+                    && !a.journey.on_climb()
+                    && !a.gestures.balance.recovering()
+                    && rock_gait == 0.
+            });
+        let effort = if ordinary {
+            let run = if let Some(a) = &st.adventure {
+                Some(&a.physio.run)
+            } else {
+                st.physio
+                    .as_ref()
+                    .filter(|_| st.sub == SubMode::Realistic)
+                    .map(|p| &p.run)
+            };
+            run.map(|r| crate::effort_pose::EffortPose::new(r.rt.visible_fatigue()))
+                .unwrap_or_default()
+        } else {
+            Default::default()
+        };
         // Aventure advances faster than wall time. Use one clock for
         // the planted shoes, sounds, prints and pole tips.
         let mut walk_stride = 0.;
-        let mut pace = cadence * tempo;
+        let mut pace = (cadence * effort.cadence()).min(CADENCE_MULT_CAP) * tempo;
         if on_foot && !st.free.reversing && moving {
-            let (walk, stride) = WalkFrame::pace(rig, v, st.slope, multiplier);
+            let (walk, stride) = effort.walk_pace(rig, v, st.slope, multiplier);
             walk_stride = stride;
             pace += (walk - pace) * (weights.walk + weights.climb) * (1. - rock_gait);
         }
@@ -3149,7 +3181,6 @@ impl App {
         };
         let stride_angle = st.phases[1] * std::f32::consts::TAU;
         let compression = gait * (2. * stride_angle).cos();
-        let standing = on_foot || (walking.is_none() && adventure_look.is_some());
         let surface = self
             .trail_state
             .areas
@@ -3273,14 +3304,6 @@ impl App {
                 );
             }
         }
-        let gestures_enabled = flight.is_none()
-            && !self.weather.reduced
-            && !st.free.swimming
-            && st.swim.blend <= 0.1
-            && self.seat.is_none()
-            && exit.is_none()
-            && fall.is_none()
-            && self.dawn.is_none();
         let storage = if let Some(a) = &st.adventure {
             a.storage
                 .sample(&a.pack)
@@ -3463,6 +3486,22 @@ impl App {
         } else {
             walk_weight * activity * (1. - folded)
         };
+        // The feet, wall and equipment interactions take priority. A quick
+        // drink still needs the supporting hand and its pole on the ground.
+        let ease = if ordinary
+            && !surface.water
+            && !crossing.inside
+            && storage.is_none_or(|m| m.quick())
+        {
+            free_hands * (1. - folded) * (1. - ledge.abs()) * (1. - wind_brace)
+        } else {
+            0.
+        };
+        let rest = if adventure_look.is_some_and(|look| look.pole_length().is_some()) {
+            pyren3d_terrain::vegetation::smoothstep(0., 1., weights.idle as f32) * ease
+        } else {
+            0.
+        };
         let (mut feet, heading, mut pose) = if let Some(shot) = evening {
             let (at, heading) = shot.actor();
             (at, heading, shot.pose(rig))
@@ -3474,6 +3513,9 @@ impl App {
             (at, heading, shot.pose(rig, anchor))
         } else {
             let mut pose = rig.blend(weights, st.phases);
+            let unfitted =
+                weights.run as f32 + (weights.walk + weights.climb) as f32 * (1. - walk_weight);
+            effort.shorten(rig, &mut pose, unfitted * ease);
             if let Some(a) = &mut st.adventure {
                 a.walk_contacts
                     .momentum
@@ -3493,11 +3535,15 @@ impl App {
             let breath = ridge.unwrap_or(0.);
             rig.apply_posture(
                 &mut pose,
-                st.posture.0 as f32 - 0.035 * falter as f32 - 0.009 * compression,
+                st.posture.0 as f32
+                    - 0.035 * falter as f32
+                    - 0.009 * compression
+                    - effort.compression(stride_angle, walk_weight * activity * ease),
                 st.posture.1 as f32
                     + breath
                     + 1.8 * compression
-                    + (hunger * 9. + 4. * falter) as f32,
+                    + (hunger * 9. + 4. * falter) as f32
+                    - effort.lean(ease, rest),
             );
             if let Some(motion) = gesture {
                 motion.apply_weighted(rig, &mut pose, free_hands);
@@ -3628,9 +3674,16 @@ impl App {
                 inverse.transform_vector3(Vec3::new(shift.x, 0., shift.y))
             });
         }
-        if let (Some(motion), Some(look)) = (storage, adventure_look) {
-            if !motion.quick() {
-                motion.pose(rig, &mut pose, look, ground(0.035, 0.615));
+        // The hands, the hinges and the garment mesh need the same bag
+        // depth. Resolve stock once, after identifying the lifted props.
+        let mut adventure_look = adventure_look;
+        if let (Some(a), Some(look)) = (&st.adventure, &mut adventure_look) {
+            if let Some(motion) = storage {
+                motion.prepare(look);
+            }
+            look.apply_load(&a.physio.run.rt, Some(&a.pack));
+            if let Some(motion) = storage.filter(|m| !m.quick()) {
+                motion.pose(rig, &mut pose, *look, ground(0.035, 0.615));
             }
         }
         if wind_brace > 0. && ledge == 0. {
@@ -3775,12 +3828,25 @@ impl App {
                 a.scree
                     .break_hold(model.transform_point3(palm), model.transform_vector3(out));
             }
+            // Follow the rising knee after the sole has reached the ground.
+            if ease > 0.
+                && storage.is_none()
+                && gesture.is_none()
+                && adventure_look.is_some_and(|look| !look.gesture_gear().occupied)
+                && !a.encounter.hiker.is_some_and(|h| h.greeting > 0.)
+                && !a.gestures.balance.recovering()
+                && !a.scramble.approaching_lip()
+                && a.scramble.pull().is_none()
+            {
+                rig.uphill_push(&mut pose, weights.climb as f32 * ease);
+            }
             let length = adventure_look
                 .and_then(|look| look.pole_length())
                 .filter(|_| {
                     folded == 0.
                         && standing
-                        && moving
+                        && (moving || rest > 0.)
+                        && storage.is_none_or(|m| m.quick())
                         && !surface.water
                         && !a.gestures.balance.recovering()
                 });
@@ -3795,7 +3861,14 @@ impl App {
                     reverse: st.free.reversing,
                     ford,
                 };
-                let tips = a.poles.swing(model, contact, stride, ground);
+                let tips = if rest >= 1. {
+                    // Drop stale world anchors before the next start or turn.
+                    a.poles = Default::default();
+                    [Vec3::ZERO; 2]
+                } else {
+                    a.poles.swing(model, contact, stride, ground)
+                };
+                let tips = crate::effort_pose::rest_tips(tips, rest, st.slope as f32, ground);
                 rig.plant_poles(&mut pose, tips, length, st.slope as f32, fatigue);
                 pole_pose = Some((tips, length));
                 if let Some(foot) = contact {
@@ -3926,8 +3999,14 @@ impl App {
             if evening.is_some() || exit.is_some() || departure.is_some_and(|d| d.elapsed < 8.5) {
                 look.free_hands();
             }
-            if let Some(motion) = storage {
-                motion.prepare(&mut look);
+            if st.adventure.is_none() && st.sub == SubMode::Realistic {
+                if let Some(motion) = storage {
+                    motion.prepare(&mut look);
+                }
+                if let Some(p) = &st.physio {
+                    let run = self.sortie.finishing_run().unwrap_or(&p.run);
+                    look.apply_load(&run.rt, None);
+                }
             }
             let rappel = st
                 .adventure

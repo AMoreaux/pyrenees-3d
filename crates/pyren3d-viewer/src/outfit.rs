@@ -12,6 +12,7 @@ use pyren3d_terrain::{
     trail_mode::{glb::GlbMesh, skeleton::Rig},
 };
 mod adventure;
+use adventure::load::{Compression, Load};
 pub(crate) use adventure::storage::{Motion as Handling, RemoteHandling, StorageClock};
 mod paraglider;
 pub(crate) use paraglider::WingView;
@@ -49,6 +50,7 @@ pub struct Outfit {
     pub cinema: bool,
     adventure: Option<adventure::Appearance>,
     handling: Option<adventure::storage::Details>,
+    load: Load,
     top: Option<TypeCouche>,
     bottom: Option<TypeCouche>,
     waterproof: bool,
@@ -412,7 +414,7 @@ impl Wardrobe {
             kit.vest(look);
         }
         if let Some(details) = look.handling {
-            kit.action_props(details);
+            kit.action_props(details, look.load.props);
         }
         if look.axe == Place::On {
             kit.joint = RIGHT as u8;
@@ -588,12 +590,13 @@ impl Kit<'_> {
 
     fn vest(&mut self, look: Outfit) {
         let v = Vec3::new;
-        // Rigid in bind space. The wardrobe attaches it to the spine or
-        // the existing bouncing bag joint, with the same straps and tools.
-        self.part(crate::blender::PACK, Vec3::ZERO, Vec3::ONE, [INK; 3]);
+        // Keep the side against the spine fixed and pull the outer shell in.
+        // The attachment points follow the fabric without shrinking the tools.
+        let z = |z| look.load.bag.vest_z(z);
+        self.shaped_part(crate::blender::PACK, [INK; 3], |p| v(p.x, p.y, z(p.z)));
         for (pocket, side) in [-1., 1.].into_iter().enumerate() {
             let x = 0.107 * side;
-            self.rod(v(x, 1.38, -0.18), v(x, 1.522, -0.046), 0.032, INK);
+            self.rod(v(x, 1.38, z(-0.18)), v(x, 1.522, -0.046), 0.032, INK);
             self.rod(v(x, 1.522, -0.046), v(x, 1.412, 0.111), 0.032, INK);
             self.rod(
                 v(x, 1.412, 0.111),
@@ -603,38 +606,39 @@ impl Kit<'_> {
             );
             self.rod(
                 v(0.152 * side, 1.193, 0.013),
-                v(x, 1.187, -0.16),
+                v(x, 1.187, z(-0.16)),
                 0.031,
                 INK,
             );
             if pocket < look.flasks && look.handling.is_none_or(|d| !d.takes_flask(side)) {
-                self.part(
-                    crate::blender::FLASK,
-                    v(x, 1.341, 0.13),
-                    Vec3::ONE,
-                    [TEAL, BLUE, ICE],
-                );
+                self.trail_flask(v(x, 1.341, 0.13), look.load.pockets[1 - pocket]);
             }
         }
         self.rod(v(-0.098, 1.39, 0.136), v(0.098, 1.39, 0.136), 0.009, INK);
         if look.spikes == Place::Packed {
-            self.pad(v(0., 1.177, -0.259), v(0.088, 0.062, 0.033), YELLOW);
-            self.rod(v(0., 1.123, -0.277), v(0., 1.232, -0.296), 0.012, INK);
+            let rear = z(-0.259);
+            self.pad(v(0., 1.177, rear), v(0.088, 0.062, 0.033), YELLOW);
+            self.rod(
+                v(0., 1.123, rear - 0.018),
+                v(0., 1.232, rear - 0.037),
+                0.012,
+                INK,
+            );
         }
         if look.poles == Place::Packed {
             for x in [0.093, 0.126] {
-                self.rod(v(x, 1.054, -0.222), v(x, 1.494, -0.222), 0.011, STEEL);
-                self.rod(v(x, 1.43, -0.222), v(x, 1.562, -0.222), 0.016, INK);
-                self.rod(v(x, 1.403, -0.222), v(x, 1.445, -0.222), 0.015, LIME);
+                self.rod(v(x, 1.054, z(-0.222)), v(x, 1.494, z(-0.222)), 0.011, STEEL);
+                self.rod(v(x, 1.43, z(-0.222)), v(x, 1.562, z(-0.222)), 0.016, INK);
+                self.rod(v(x, 1.403, z(-0.222)), v(x, 1.445, z(-0.222)), 0.015, LIME);
             }
             for y in [1.22, 1.38] {
-                self.rod(v(0.061, y, -0.254), v(0.15, y, -0.232), 0.01, TEAL);
+                self.rod(v(0.061, y, z(-0.254)), v(0.15, y, z(-0.232)), 0.01, TEAL);
             }
         }
         if look.axe == Place::Packed {
-            self.axe(v(-0.105, 1.055, -0.236), true, 0.6, RED);
+            self.axe(v(-0.105, 1.055, z(-0.236)), true, 0.6, RED);
             for y in [1.20, 1.40] {
-                self.rod(v(-0.147, y, -0.22), v(-0.061, y, -0.26), 0.010, TEAL);
+                self.rod(v(-0.147, y, z(-0.22)), v(-0.061, y, z(-0.26)), 0.010, TEAL);
             }
         }
     }

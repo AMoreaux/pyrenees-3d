@@ -502,3 +502,31 @@ test("the departure clock is shared, filtered and expires even without a new pac
   b.receive(a.post({ ...offer, at: now + 7200000 }), 2020);
   assert.equal(b.peers.get(a.id).listing, null);
 });
+
+test("un partenaire à moins de 30 m reçoit les gestes au rythme du vol, dans le budget du massif", () => {
+  for (const [players, distance, expected] of [[2, 1, 500], [5, 12, 1000], [10, 4, 2000], [2, 30, 2000]]) {
+    const [a] = group(players);
+    a.receive(motion(1, 1, distance), 0);
+    a.move(sample(0), 0);
+    const sip = { ...sample(0), handling: drink };
+    assert.equal(a.move(sip, 100), undefined);
+    const at = Math.min(2000, expected + 100);
+    assert.equal(a.move(sip, at - 1), undefined);
+    const packet = a.move(sip, at);
+    assert.deepEqual(packet.point.handling, drink);
+    assert.equal(a.move(sip, at + expected), undefined, "pas de répétition de la gorgée");
+  }
+});
+
+test("l’enchaînement ne publie que les positions de départ et d’arrivée du sac", () => {
+  const [a, b] = group(2);
+  for (const [i, edges] of [1, 2, 3, 4, 5, 6, 7, 8, 0, 9, -1, 0.5, "bag", null].entries()) {
+    const handling = [...snack, edges];
+    const packet = a.move({ ...sample(0, i), handling }, i * 2000);
+    const wanted = i < 8 ? handling : undefined;
+    assert.deepEqual(packet.point.handling, wanted);
+    b.receive({ ...packet, point: { ...packet.point, handling } }, i * 2000);
+    assert.deepEqual(b.peers.get(a.id).handling, wanted);
+  }
+  assert.equal(a.move({ ...sample(0, 17), handling: [...drink, 1] }, 30000).point.handling, undefined);
+});

@@ -377,6 +377,27 @@ from [public pose codes](aventure-reseau.md#voir-un-autre-marcheur-utiliser-son-
 and their own terrain. The movement stream contains no inventory or joint
 matrices. Reduced motion suppresses the gesture on the viewing device.
 
+The local [pack and soft flasks](../crates/pyren3d-viewer/src/outfit/adventure/load.rs)
+reuse the Blender meshes at nine fill levels. The soft body folds below the
+grip while the nozzle stays in place. Adventure measures internal contents.
+Course estimates dry volume at 1.6 L/kg, adds stored water and uses a 5 L
+fallback for a generic vest. The first two small containers occupy the front
+sleeves. Previews and other runners keep their original silhouettes.
+
+The local [effort pose](../crates/pyren3d-viewer/src/effort_pose.rs) follows
+leg and cardio fatigue in Adventure and live Course. Up to 10% shorter
+steps share their phase with sound, footprints and poles. Foot placement
+takes priority at the walking cadence limit. In Adventure the runner can
+brace against the rising knee or rest on planted poles. Timed access,
+technical terrain and reduced motion take priority over these gestures.
+
+The [sequence editor](../crates/pyren3d-viewer/adventure-sequence.js)
+issues ordinary commands one at a time. At each successful handoff the
+[animation clock](../crates/pyren3d-viewer/src/outfit/adventure/storage/sequence.rs)
+holds the bag on the ground, with the same compartment open if possible.
+After 550 ms without a follow-up it returns the pack to the shoulders.
+The save and verified input log contain only the individual actions.
+
 The [workshop](../tools/trail.py) builds 19 editable collections in Blender
 4.3. Run from the repository root. The first command builds the scene and
 exports the parts. After editing and saving the scene, run the second to

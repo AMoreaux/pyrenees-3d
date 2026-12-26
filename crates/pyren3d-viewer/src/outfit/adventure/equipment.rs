@@ -28,6 +28,7 @@ impl Kit<'_> {
         a: &Appearance,
         feet: [u8; 2],
         handling: Option<storage::Details>,
+        load: Load,
     ) {
         if a.harness {
             for side in [-1., 1.] {
@@ -63,11 +64,11 @@ impl Kit<'_> {
         if !a.bag.id.is_empty() {
             let torso = self.joint;
             self.joint = BAG as u8;
-            self.carrier(a, handling);
+            self.carrier(a, handling, load);
             self.joint = torso;
         }
         if let Some(details) = handling {
-            self.action_props(details);
+            self.action_props(details, load.props);
         }
         if a.zoom != 0 && !handling.is_some_and(|d| d.item.kind == "binoculars") {
             self.optics(a.zoom);
@@ -98,7 +99,7 @@ impl Kit<'_> {
             {
                 self.ice_axe(a.axe, Vec3::ZERO, false);
             } else if !hand.id.is_empty() && handling.is_none_or(|d| !d.carries(hand.id)) {
-                self.article(hand, Vec3::ZERO);
+                self.article(hand, Vec3::ZERO, load.hands[i]);
             }
         }
     }
@@ -117,22 +118,24 @@ impl Kit<'_> {
         }
     }
 
-    fn carrier(&mut self, a: &Appearance, handling: Option<storage::Details>) {
+    fn carrier(&mut self, a: &Appearance, handling: Option<storage::Details>, load: Load) {
         let v = Vec3::new;
         let c = cloth(a.bag.id);
         let trim = trim(a.bag.id);
         if a.bag.capacity == 2000 {
             self.band(1.075, 0.149, 0.117, 0.035, INK);
-            self.pad(v(0., 1.075, -0.138), v(0.16, 0.07, 0.065), c);
-            self.rod(v(-0.109, 1.08, -0.18), v(0.109, 1.08, -0.18), 0.005, trim);
-            self.flask(a, 0, handling);
+            let depth = load.bag.depth();
+            self.pad(v(0., 1.075, -0.138), v(0.16, 0.07, 0.065 * depth), c);
+            let rear = -0.138 - 0.042 * depth;
+            self.rod(v(-0.109, 1.08, rear), v(0.109, 1.08, rear), 0.005, trim);
+            self.flask(a, 0, handling, load.pockets[0]);
             return;
         }
         let litres = a.bag.capacity as f32 / 1000.;
         let height = a.bag.height();
         let width = 0.141 + litres * 0.0009;
-        let depth = 0.074 + litres * 0.0016;
-        let rear = -0.143 - depth;
+        let depth = a.bag.depth(load.bag);
+        let rear = a.bag.rear(load.bag);
         let opening = handling.map_or("", |d| d.opening);
         let straps = if opening.is_empty() { BAG } else { STRAPS } as u8;
         self.part(
@@ -170,14 +173,18 @@ impl Kit<'_> {
             self.joint = FLAP as u8;
             if litres < 20. {
                 self.pad(
-                    v(0., 1.276 + height, -0.147),
+                    v(0., 1.276 + height, a.bag.lid_z()),
                     v(width * 0.79, 0.039, depth),
                     trim,
                 );
             }
         }
         if litres >= 20. {
-            self.pad(v(0., 1.26 + height, -0.175), v(width, 0.082, depth), INK);
+            self.pad(
+                v(0., 1.26 + height, a.bag.lid_z()),
+                v(width, 0.082, depth),
+                INK,
+            );
             self.joint = straps;
             self.band(1.085, 0.147, 0.125, 0.025, INK);
         }
@@ -203,7 +210,7 @@ impl Kit<'_> {
             );
             self.rod(v(x, 1.3, rear - 0.04), v(-x, 1.22, rear - 0.05), 0.005, INK);
             self.joint = straps;
-            self.flask(a, i, handling);
+            self.flask(a, i, handling, load.pockets[i]);
         }
         self.rod(v(-0.114, 1.39, 0.15), v(0.114, 1.39, 0.15), 0.009, INK);
         self.joint = BAG as u8;
@@ -245,14 +252,24 @@ impl Kit<'_> {
         }
     }
 
-    fn flask(&mut self, a: &Appearance, i: usize, handling: Option<storage::Details>) {
+    fn flask(
+        &mut self,
+        a: &Appearance,
+        i: usize,
+        handling: Option<storage::Details>,
+        fold: Compression,
+    ) {
         let item = a.pockets[i];
         if !item.id.is_empty() && handling.is_none_or(|d| !d.carries(item.id)) {
-            self.article(item, a.flask_anchor([1., -1.][i]));
+            self.article(item, a.flask_anchor([1., -1.][i]), fold);
         }
     }
 
-    pub(in crate::outfit) fn action_props(&mut self, details: storage::Details) {
+    pub(in crate::outfit) fn action_props(
+        &mut self,
+        details: storage::Details,
+        props: [Compression; 2],
+    ) {
         let prev = self.joint;
         self.joint = ITEM as u8;
         match details.item.kind {
@@ -276,26 +293,16 @@ impl Kit<'_> {
                 Vec3::ONE,
                 [ICE, RED, INK],
             ),
-            "trail-flask" => self.part(
-                crate::blender::FLASK,
-                Vec3::ZERO,
-                Vec3::ONE,
-                [TEAL, BLUE, ICE],
-            ),
+            "trail-flask" => self.trail_flask(Vec3::ZERO, props[0]),
             "" => {}
-            _ => self.article(details.item, Vec3::ZERO),
+            _ => self.article(details.item, Vec3::ZERO, props[0]),
         }
         if !details.second.id.is_empty() {
             self.joint = (LEFT + 1 - details.hand) as u8;
             if details.second.kind == "trail-flask" {
-                self.part(
-                    crate::blender::FLASK,
-                    Vec3::ZERO,
-                    Vec3::ONE,
-                    [TEAL, BLUE, ICE],
-                );
+                self.trail_flask(Vec3::ZERO, props[1]);
             } else {
-                self.article(details.second, Vec3::ZERO);
+                self.article(details.second, Vec3::ZERO, props[1]);
             }
         }
         self.joint = prev;
@@ -303,7 +310,7 @@ impl Kit<'_> {
 
     /// The JS turntable uses unindexed flat faces. Preserve each material
     /// boundary when attaching them to a rigid grip, skipping collapsed caps.
-    fn article(&mut self, item: Article, anchor: Vec3) {
+    fn article(&mut self, item: Article, anchor: Vec3, fold: Compression) {
         #[cfg(target_arch = "wasm32")]
         let faces = grip_mesh(item.id, item.kind, item.capacity).to_vec();
         #[cfg(not(target_arch = "wasm32"))]
@@ -311,7 +318,7 @@ impl Kit<'_> {
 
         let mut last = None;
         for face in faces.chunks_exact(10) {
-            let [a, b, c] = [0, 3, 6].map(|i| Vec3::from_slice(&face[i..]));
+            let [a, b, c] = [0, 3, 6].map(|i| fold.flask(Vec3::from_slice(&face[i..])));
             let Some(normal) = (b - a).cross(c - a).try_normalize() else {
                 continue;
             };

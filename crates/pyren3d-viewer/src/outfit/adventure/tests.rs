@@ -614,3 +614,4 @@ fn baked_tools_retain_the_catalogue_lengths_and_grip_slots() {
 }
 
 mod actions;
+mod volume;

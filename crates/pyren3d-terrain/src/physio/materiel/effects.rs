@@ -48,6 +48,11 @@ impl Properties {
     }
 }
 impl GearRun {
+    /// Catalogue capacity of a verified trail pack, when known.
+    pub fn pack_volume_l(&self) -> Option<f64> {
+        self.properties.volume_l
+    }
+
     pub(crate) fn set_game_sole(&mut self, sole: &crate::catalogue::game::Sole) {
         self.properties.lugs_mm = Some(sole.relief_mm);
         self.properties.forefoot_mm = Some(sole.avant_pied_mm);

@@ -57,6 +57,8 @@ mod cinema_range;
 mod crown;
 #[cfg(any(target_arch = "wasm32", test))]
 mod diorama;
+#[cfg(any(target_arch = "wasm32", test))]
+mod effort_pose;
 #[cfg(test)]
 mod exploration_bench;
 #[cfg(any(target_arch = "wasm32", test))]

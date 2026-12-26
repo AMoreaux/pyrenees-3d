@@ -34,6 +34,7 @@ pub use storage::{StorageAction, StorageGesture};
 #[cfg(test)]
 mod tests;
 mod view;
+mod volume;
 pub use view::PackView;
 
 use catalog::{product, shelter, Carrier, Product};

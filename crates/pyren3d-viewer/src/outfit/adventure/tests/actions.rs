@@ -285,3 +285,142 @@ fn public_gestures_keep_the_lip_contact_and_do_not_export_the_private_inventory(
     assert!(mouth.distance(joints[ITEM].transform_point3(-Vec3::X * 0.066)) < 0.003);
     assert_eq!(json!(pack), before);
 }
+
+#[test]
+fn successive_sips_and_snacks_finish_in_order_without_replaying_commands() {
+    let run = run();
+    let pack = Pack::default();
+    let mut clock = StorageClock::default();
+    let mut acc = Default::default();
+    let look = Outfit::adventure(&run.rt, false, OUTFIT, &pack);
+    clock.start(Some(sip()));
+    clock.start(Some(StorageAction {
+        gesture: Eat,
+        id: "maurten-gel-100",
+        ..sip()
+    }));
+    let mut observed = vec![];
+    for _ in 0..250 {
+        let Some(pose) = clock.public_handling(&pack, &run, look, false) else {
+            break;
+        };
+        let key = (pose[0].as_u64().unwrap(), pose[1].as_u64().unwrap());
+        if observed.last() != Some(&key) {
+            observed.push(key);
+        }
+        clock.advance(pyren3d_terrain::aventure::frame(&mut acc, 1. / 60.));
+    }
+    assert_eq!(observed, [(1, 1), (2, 2)]);
+    assert!(clock.sample(&pack).is_none());
+    clock.start(Some(sip()));
+    clock.start(Some(sip()));
+    clock.start(None);
+    assert!(clock.sample(&pack).is_none());
+}
+
+#[test]
+fn snack_then_drink_shares_the_opening_without_sharing_private_contents_or_ticks() {
+    let mut run = run();
+    let mut pack = Pack::default();
+    change(&mut pack, &mut run, "buy", "salomon-adv-skin-5", "worn");
+    change(&mut pack, &mut run, "buy", FLASK, "bag");
+    change(&mut pack, &mut run, "fill", "", "");
+    let bar = "clif-bar-chocolate-chip";
+    change(&mut pack, &mut run, "buy", bar, "bag");
+    let mut clock = StorageClock::default();
+    let rig = rig();
+    let mut wardrobe = model();
+    let look = Outfit::adventure(&run.rt, false, OUTFIT, &pack);
+    let public = Outfit::remote_look(&look.public_look()).unwrap();
+    pack.apply(&mut run, &mut 0, None, false, &json!({"op":"eat","id":bar}))
+        .unwrap();
+    let eat = pack.access_action().unwrap();
+    clock.access(eat, false, Some("bag"));
+    assert!(clock.sequence_label(eat.total).is_none());
+    assert!(clock.sequence_label(1).is_some());
+    for _ in 0..eat.total {
+        assert_eq!(pack.count(bar), 1);
+        pack.tick(&mut run);
+    }
+    clock.finish_access();
+    assert_eq!(pack.count(bar), 0);
+    let held = clock.sample(&pack).unwrap();
+    let (_, before) = sample(&rig, &mut wardrobe, look, held, 0.);
+    assert_ne!(before[BAG], before[FLAP]);
+    let packet = clock.public_handling(&pack, &run, look, false).unwrap();
+    assert_eq!(packet[13], 6);
+    assert!(!packet.to_string().contains(FLASK));
+    let remote = RemoteHandling::update(None, &packet, public, 1, 0.).unwrap();
+    assert_eq!(remote.sample(0.35).unwrap().sound()["zip"], 1.);
+    assert!(remote.sample(3.).is_none());
+    pack.apply(
+        &mut run,
+        &mut 0,
+        None,
+        false,
+        &json!({"op":"drink","id":FLASK}),
+    )
+    .unwrap();
+    let drink = pack.access_action().unwrap();
+    clock.access(drink, true, None);
+    assert_eq!(pack.busy_s(), drink.total);
+    assert!(clock.sequence_label(drink.total).is_some());
+    assert!(clock.sequence_label(1).is_none());
+    let motion = clock.sample(&pack).unwrap();
+    assert_eq!(motion.sound()["drop"], false);
+    assert_eq!(motion.sound()["zip"], 1.);
+    let (_, after) = sample(&rig, &mut wardrobe, look, motion, 0.);
+    for joint in [BAG, FLAP, STRAPS, wardrobe.hands[0], wardrobe.hands[1]] {
+        assert_eq!(before[joint], after[joint]);
+    }
+    for _ in 0..drink.total / 2 {
+        pack.tick(&mut run);
+    }
+    let (mouth, joints) = sample(&rig, &mut wardrobe, look, clock.sample(&pack).unwrap(), 0.);
+    assert!(mouth.distance(joints[ITEM].transform_point3(Vec3::Y * 0.121)) < 0.003);
+    for _ in 0..pack.busy_s() {
+        pack.tick(&mut run);
+    }
+    clock.finish_access();
+    assert!(clock.sample(&pack).is_none());
+}
+
+#[test]
+fn a_missing_follow_up_releases_the_pack_without_retrying_or_changing_the_save() {
+    let mut run = run();
+    let mut pack = Pack::default();
+    let mut clock = StorageClock::default();
+    let mut acc = Default::default();
+    change(&mut pack, &mut run, "buy", "salomon-adv-skin-5", "worn");
+    let bar = "clif-bar-chocolate-chip";
+    change(&mut pack, &mut run, "buy", bar, "bag");
+    pack.apply(&mut run, &mut 0, None, false, &json!({"op":"eat","id":bar}))
+        .unwrap();
+    let access = pack.access_action().unwrap();
+    clock.access(access, true, Some("rear"));
+    // A forged 'previous' flag cannot start from an open bag.
+    assert!(clock.sequence_label(access.total).is_none());
+    for _ in 0..access.total {
+        pack.tick(&mut run);
+    }
+    clock.finish_access();
+    let saved = json!(pack);
+    let pose = clock.sample(&pack).unwrap();
+    assert_eq!(pose.sound()["zip"], 0.);
+    let start = pose.camera(Vec3::ZERO, 0., 1.).unwrap().0;
+    for _ in 0..63 {
+        clock.advance(pyren3d_terrain::aventure::frame(&mut acc, 1. / 60.));
+    }
+    let end = clock
+        .sample(&pack)
+        .unwrap()
+        .camera(Vec3::ZERO, 0., 1.)
+        .unwrap()
+        .0;
+    assert!(end.y > start.y);
+    for _ in 0..35 {
+        clock.advance(pyren3d_terrain::aventure::frame(&mut acc, 1. / 60.));
+    }
+    assert!(clock.sample(&pack).is_none());
+    assert_eq!(json!(pack), saved);
+}

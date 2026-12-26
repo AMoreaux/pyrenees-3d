@@ -17,9 +17,24 @@ fn linear([r, g, b, _]: [u8; 4]) -> Color {
 
 impl Kit<'_> {
     pub(super) fn part(&mut self, data: &[u8], anchor: Vec3, scale: Vec3, palette: [Color; 3]) {
+        self.shaped_part(data, palette, |p| anchor + p * scale);
+    }
+
+    pub(super) fn trail_flask(&mut self, anchor: Vec3, fold: Compression) {
+        self.shaped_part(blender::FLASK, [TEAL, BLUE, ICE], |p| {
+            anchor + fold.flask(p)
+        });
+    }
+
+    pub(super) fn shaped_part(
+        &mut self,
+        data: &[u8],
+        palette: [Color; 3],
+        shape: impl Fn(Vec3) -> Vec3,
+    ) {
         let mut last = None;
         for (points, finish) in blender::triangles(data) {
-            let [a, b, c] = points.map(|p| anchor + p * scale);
+            let [a, b, c] = points.map(&shape);
             let normal = (b - a).cross(c - a).normalize();
             let color = match last {
                 Some((prev, color)) if prev == finish => color,

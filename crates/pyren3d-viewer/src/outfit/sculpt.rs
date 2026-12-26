@@ -87,14 +87,15 @@ impl Wardrobe {
             }
             if look.pack && look.adventure.is_none() {
                 kit.joint = BAG as u8;
+                let z = |z| look.load.bag.vest_z(z);
                 kit.rod(
-                    v(side * 0.08, 1.408, -0.25),
-                    v(side * 0.057, 1.21, -0.251),
+                    v(side * 0.08, 1.408, z(-0.25)),
+                    v(side * 0.057, 1.21, z(-0.251)),
                     0.015,
                     INK,
                 );
                 kit.pad(
-                    v(side * 0.067, 1.316, -0.264),
+                    v(side * 0.067, 1.316, z(-0.264)),
                     v(0.026, 0.022, 0.014),
                     YELLOW,
                 );

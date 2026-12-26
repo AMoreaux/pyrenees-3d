@@ -1,4 +1,5 @@
 import { storageTabs, storagePanel } from "./adventure-storage.js";
+import { acceptsDose, acceptsTablet, dilution, sequenceEditor } from "./adventure-sequence.js";
 import { storageLabels } from "./adventure-drag.js";
 import { esc } from "./course.js";
 import { product, productDetails, productName } from "./race-catalog.js";
@@ -805,19 +806,18 @@ function addToWater(id, bottle, label) {
 
 function additions(item, pack) {
   const carried = pack.items.filter(i => i.qty);
-  const dilution = i => product(i.id)?.alimentation?.dilution_ml;
   const ops = [];
   if (item.kind === "food") {
     const ml = dilution(item);
     if (!ml) return [main("eat", item.slot === "bag" ? "Sortir et manger" : "Manger", item.id)];
-    for (const b of carried.filter(b => b.kind === "bottle" && !b.drinkName && b.capacityMl >= ml))
+    for (const b of carried.filter(b => acceptsDose(b, ml)))
       ops.push(addToWater(item.id, b, "Ajouter à " + b.name + " · " + (b.waterMl ? num(b.waterMl) + " ml" : "vide")));
     if (!ops.length) ops.push(note("Il faut un contenant de " + num(ml) + " ml minimum sans boisson préparée."));
   }
   if (item.kind === "bottle") {
-    if ((item.untreated || !item.waterMl) && !item.pendingTablet && pack.tablets)
+    if (acceptsTablet(item, pack))
       ops.push(addToWater("pastille-eau", item, "Ajouter une pastille de purification"));
-    if (!item.drinkName) for (const powder of carried.filter(i => i.kind === "food" && dilution(i) > 0 && dilution(i) <= item.capacityMl))
+    for (const powder of carried.filter(i => i.kind === "food" && dilution(i) > 0 && acceptsDose(item, dilution(i))))
       ops.push(addToWater(powder.id, item, "Ajouter " + powder.name));
   }
   return ops;
@@ -833,7 +833,7 @@ function useItem(i, s, reserve) {
       ops.push(main("blanket", "Déplier la couverture · 15 min de jeu", i.id));
     if (i.retrieveS) ops.push(note("Retirer et remettre le sac · " + i.retrieveS + " s de jeu"));
     if (i.accessible === false && (["food", "bottle", "battery", "lamp"].includes(i.kind) || i.id === "couverture")) {
-      const usable = i.kind === "food" && !product(i.id)?.alimentation?.dilution_ml ||
+      const usable = i.kind === "food" && !dilution(i) ||
         i.kind === "bottle" && i.waterMl || i.kind === "battery" || i.id === "couverture";
       if (i.handError && usable && !s.pack.handActivity)
         ops.push(main("free-hands", "Libérer les mains" + (i.untreated ? " · risque de nausée" : ""), i.id));
@@ -1209,6 +1209,7 @@ function fieldPack(s, ui, wait) {
       ${filtered || cargo.length > 6 ? filters(options, cargo) : ""}
       <div class="av-list" tabindex="0" aria-label="Sac et équipement">
         <div class="av-cargo">
+          ${!filtered || ui.steps?.length ? sequenceEditor(s, ui.steps) : ""}
           ${!filtered ? provisions(s) : ""}
           ${contents || (filtered ? empty(s, options) : `<p class="av-empty">${stock.length ? "Sac vide" : "Aucun objet emporté."}</p>`)}
           ${!filtered && tools ? `<div class="av-field-tools">${tools}</div>` : ""}

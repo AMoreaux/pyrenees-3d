@@ -3,6 +3,7 @@ import { showReturnFlight } from "./adventure-flight.js";
 import { formReading } from "./race-vitals.js";
 import { mountTutorial } from "./adventure-tutorial.js";
 import { mountStorage } from "./adventure-storage.js";
+import { canAdd, packActions, packSequence, sequenceEditor } from "./adventure-sequence.js";
 import { climbingTrial } from "./adventure-inventory.js";
 import { wallSurface } from "./climbing/grip.js";
 import { inventoryDrag } from "./adventure-drag.js";
@@ -461,7 +462,7 @@ export function idleNotice(dialog, resume) {
   };
 }
 
-export function adventureDesk(stopWalk, showControls, offer) {
+export function adventureDesk(stopWalk, showControls, offer, refresh) {
   const idleDialog = document.createElement("dialog");
   idleDialog.id = "av-idle";
   idleDialog.setAttribute("aria-labelledby", "av-idle-title");
@@ -532,6 +533,15 @@ export function adventureDesk(stopWalk, showControls, offer) {
   });
   const progress = analyticsEnabled ? adventureProgress : null;
   const feed = mountFeed(controls, progress);
+  const sequence = packSequence(command, name => feed.announce({ kind: "context", name }), refresh);
+  const stopSequence = document.createElement("button");
+  stopSequence.type = "button";
+  stopSequence.dataset.av = "sequence-stop";
+  stopSequence.hidden = true;
+  controls.append(stopSequence);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) sequence.stop("Suite interrompue.");
+  });
   const onTrail = trailEvents(feed.announce, progress);
   const passage = document.getElementById("rh-passage");
   let returning = false;
@@ -1126,6 +1136,30 @@ export function adventureDesk(stopWalk, showControls, offer) {
     const { av, id = "", slot, name, mode } = el.dataset;
     notice("");
     try {
+      if (av === "sequence-stop") {
+        stopSequence.hidden = true;
+        return sequence.stop();
+      }
+      if (av === "sequence-start") {
+        sequence.start(gear.steps, live);
+        gear.steps = [];
+        return dialog.close();
+      }
+      if (av === "sequence-add" || av === "sequence-remove") {
+        const steps = gear.steps ??= [];
+        if (av === "sequence-add") {
+          const step = packActions(state)[id];
+          if (!canAdd(steps, step)) return;
+          steps.push(step);
+        } else steps.splice(Number(id), 1);
+        const editor = at(".av-sequence");
+        editor.outerHTML = sequenceEditor(state, steps);
+        at(".av-sequence").open = true;
+        const focus = at(`[data-av="${av}"][data-id="${id}"]:enabled`) ||
+          at(".av-sequence button:enabled") || at(".av-sequence summary");
+        focus.focus({ preventScroll: true });
+        return;
+      }
       if (av === "paraglider") {
         dialog.close();
         paraglider.open();
@@ -2002,6 +2036,10 @@ export function adventureDesk(stopWalk, showControls, offer) {
   return (s) => {
     const changeSession = !!live?.journal !== !!s?.journal;
     live = s;
+    sequence.update(s);
+    stopSequence.toggleAttribute("hidden", !sequence.remaining);
+    if (sequence.remaining) setText(stopSequence, "Annuler la suite · " + sequence.remaining +
+      (sequence.remaining > 1 ? " gestes restants" : " geste restant"));
     if (practice && (changeSession || !s?.adventure || page !== "advice" || !dialog.open)) closePractice();
     if (manualPitch && !manualPitch(s)) manualPitch = null;
     updateIdle(s);
@@ -2107,7 +2145,7 @@ export function adventureDesk(stopWalk, showControls, offer) {
     if (goal.dataset.av !== action) goal.dataset.av = action;
     goal.classList.toggle("av-enter", !!j.door?.ready && !s.idlePaused && !j.incident && !j.camp && !j.busy && !j.rest);
     goal.toggleAttribute("hidden", !label);
-    setText(goal.firstElementChild, label);
+    setText(goal.firstElementChild, sequence.progress && j.packAccess ? sequence.progress + " · " + label : label);
     const refuge = label === "Entrer au refuge" || label.startsWith("Vers la porte ·") ||
       (j.goal?.guarded && label.startsWith("Rejoindre ·"));
     goal.lastElementChild.toggleAttribute("hidden", !!j.quest || !refuge);

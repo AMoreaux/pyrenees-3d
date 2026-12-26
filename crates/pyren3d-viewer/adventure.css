@@ -1854,6 +1854,28 @@ body:has(#av-map-switch:not([hidden])) #av-feed { margin-top: 52px; }
   gap: var(--pad);
 }
 .av-cargo { min-width: 0; }
+.av-dialog .av-sequence {
+  margin-bottom: 12px;
+  padding: 0 12px;
+  border: 1px solid #38586c;
+  border-radius: 12px;
+  background: #102535;
+}
+.av-dialog .av-sequence summary {
+  cursor: pointer;
+  padding-block: 12px;
+  font-weight: 700;
+  color: #ffb078;
+}
+.av-sequence p { margin: 0 0 10px; color: var(--av-muted); }
+.av-sequence > div { display: grid; gap: 6px; padding-bottom: 12px; }
+.av-sequence button { min-width: 0; overflow-wrap: anywhere; min-height: 44px; }
+.av-sequence button[data-av=sequence-add] { text-align: left; }
+.av-sequence ol { margin: 0; padding: 0 0 0 24px; }
+.av-sequence li { margin-bottom: 6px; padding-inline-end: 50px; position: relative; }
+.av-sequence li span { display: flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.av-sequence li button { position: absolute; top: 0; right: 0; width: 44px; }
+#av-quick [data-av=sequence-stop] { color: #ffbf8a; }
 .av-field-pack .av-cargo .av-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(126px, 100%), 1fr));
 }

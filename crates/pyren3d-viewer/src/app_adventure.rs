@@ -1309,6 +1309,9 @@ impl App {
                     );
 
                     a.pack.tick(&mut p.run);
+                    if a.pack.busy_s() == 0 {
+                        a.storage.finish_access();
+                    }
                     step
                 };
                 if let Some(Verification { inputs: orders, .. }) = a.orders.as_mut() {

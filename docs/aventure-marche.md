@@ -112,7 +112,9 @@ Tu peux aussi repérer les frontales des autres joueurs. De loin, tu aperçois u
 
 Quelques pas après le départ, ton personnage tire sur une bretelle du sac, puis sur l’autre. Quand il transpire, il passe la main sur son front. Si le vent forcit et qu’il porte une veste, il en relève le col. Le col reste relevé jusqu’à l’accalmie. Avec des bâtons ou un objet en main, il garde sa prise.
 
-Dans une montée soutenue, observe ses épaules se soulever et écoute les deux respirations qui accompagnent l’effort. Le volume **Ambiance de la vallée** règle aussi ce souffle. Ces gestes laissent la foulée, la direction et l’effort inchangés. Ils restent locaux et ne sont pas sauvegardés.
+Dans une montée soutenue, observe ses épaules se soulever et écoute les deux respirations qui accompagnent l’effort. Le volume **Ambiance de la vallée** règle aussi ce souffle. Dans les pentes raides, si ses mains sont libres, il pousse tour à tour sur ses cuisses. À l’arrêt avec des bâtons, les deux pointes se posent devant les chaussures et il s’appuie sur les poignées.
+
+Quand les jambes se fatiguent, les pas raccourcissent et les genoux fléchissent davantage. À cadence maximale, la marche conserve la longueur de pas nécessaire pour que les pieds restent calés sur le sol. La fatigue des jambes et du cœur incline aussi le buste. Ces mouvements restent visibles sur ton appareil et suivent tes jauges sans changer ta vitesse ni le coût de l’effort. La réduction des animations les désactive.
 
 ### Marcher sur le relief fin
 
@@ -359,7 +361,17 @@ L’objet sorti reprend le modèle et les couleurs de sa fiche. Tu peux ainsi re
 
 En vue poursuite, essaie **Boire** avec une flasque sur une bretelle, puis avec la même flasque dans le compartiment principal. Dans le premier cas, le traileur la prend en marchant, porte l’embout aux lèvres, bascule le fond et la remet dans son logement. Dans le second, il s’arrête et boit accroupi devant son sac ouvert. Une flasque déjà en main reste de ce côté. Avec le tuyau branché, il incline la tête et garde les deux mains sur ses bâtons.
 
+Quand tu bois, la partie souple de la flasque se plisse sous ta main. Le bouchon garde sa forme. Les gourdes rigides conservent leur volume. Le sac s’aplatit à mesure que tu vides ses compartiments et sa poche à eau. Les flasques des bretelles et les outils fixés à l’extérieur ne gonflent pas le dos du sac. Pour le rangement, chaque contenant réserve toujours sa capacité complète.
+
 Une barre se présente par le bout, un gel par le haut du sachet. Pour une poudre ou une pastille, le traileur tient le contenant choisi dans l’autre main quand elle est libre. Les gestes de remplissage, de cuisine, de soins, de réglage de la frontale et de consultation du GPS ont chacun leur mouvement. Le passage en vue subjective avec les jumelles reste immédiat.
+
+#### Enchaîner plusieurs gestes à l’arrêt
+
+Sur le sentier, range par exemple une barre et une flasque remplie dans le compartiment principal. Dans **Mon sac → Personnage**, ouvre **Enchaîner des actions du sac**, ajoute **Manger** puis **Boire** et touche **Commencer**. Tu peux enlever une étape avec **×** avant le départ. La liste propose les gestes disponibles qui demandent un arrêt, y compris préparer une boisson, utiliser une pastille ou remplacer une pile.
+
+Le traileur pose son sac une fois. S’il change de compartiment, il ferme le premier avant d’ouvrir le suivant. Chaque geste garde sa durée et son coût. Avec un sac de 5 L, deux accès de 12 secondes prennent 24 secondes de jeu au total. Seul le geste en cours est engagé. **Annuler la suite** le laisse se terminer. Une pause, une interruption ou le passage de l’onglet à l’arrière-plan annule les étapes en attente. À la reprise d’une sauvegarde, seul l’accès déjà engagé peut reprendre.
+
+Les gorgées et les bouchées accessibles en marchant gardent leur effet immédiat. Quand tu en demandes plusieurs de suite, le jeu peut conserver jusqu’à deux animations en attente. Un changement d’équipement ou un accès au sac prend la priorité.
 
 Au départ de l’Hospice de France, les chaussures et le sac posé suivent la chaussée visible du parking et de son accès. Cette correction d’affichage laisse inchangées l’altitude et la trace enregistrées.
 

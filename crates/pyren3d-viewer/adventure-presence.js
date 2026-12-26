@@ -73,11 +73,17 @@ function publicLook(look) {
 const handlingMax = [65535, 13, 31, 2, 18, 18, 18, 1, 600, 12, 1000, 1, 5];
 const SERIAL = 0, TOTAL = 8, PAUSED = 11;
 function publicHandling(values) {
-  if (!Array.isArray(values) || values.length !== handlingMax.length) return;
+  if (!Array.isArray(values) || ![13, 14].includes(values.length)) return;
   const pose = handlingMax.map((_, i) => values[i]);
   if (!pose.every((n, i) => Number.isInteger(n) && n >= 0 && n <= handlingMax[i])) return;
   const total = pose[TOTAL], grip = pose[9];
   if (!pose[1] || (total === 0 ? grip !== 0 : ![4, 5, 7, 9, 12].includes(grip) || total < 2 * grip + 4)) return;
+  // Optional start/end postures of the current access. No future commands.
+  if (values.length === 14) {
+    const edges = values[13];
+    if (!total || !Number.isInteger(edges) || edges < 1 || edges > 8) return;
+    pose.push(edges);
+  }
   return pose;
 }
 
@@ -188,13 +194,15 @@ export class Massif {
     }
     const launching = !this.me?.wing && point.wing;
     this.me = point;
-    // Fly at up to 2 Hz on a quiet massif. Preserve the walking budget
-    // at ten seats and the shared ceiling during overlapping reconnects.
+    // A visible gesture shares the flight budget only while someone
+    // nearby can see it. At ten seats keep the ordinary walking cadence.
+    const handling = (this.pendingQuick || (pose && !pose[PAUSED])) &&
+      [...this.peers.values()].some(p => !this.muted.has(p.id) && near(point, p));
     const period = Math.max(
-      point.wing ? Math.min(2000, Math.max(500, 200 * this.subscribers)) : 2000,
+      point.wing || handling ? Math.min(2000, Math.max(500, 200 * this.subscribers)) : 2000,
       Math.ceil((1000 * 10 * (1 + this.subscribers)) / 80),
     );
-    if (launching) this.next = Math.min(this.next, now + period);
+    if (launching || handling) this.next = Math.min(this.next, now + period);
     if (now < this.next || !this.members.has(this.id)) return;
     const offset = (period * this.seat) / 10;
     if (!this.next) {

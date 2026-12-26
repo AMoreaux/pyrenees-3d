@@ -73,6 +73,7 @@ for (const file of [
   "adventure-inventory.js",
   "adventure-drag.js",
   "adventure-storage.js",
+  "adventure-sequence.js",
   "adventure-expeditions.js",
   "assets/refuge-quests.svg",
   "adventure-services.js",

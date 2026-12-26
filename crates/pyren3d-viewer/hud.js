@@ -1114,7 +1114,7 @@ function init() {
       if (step === 7) by("rh-sheet-body").setAttribute("data-compact", "");
       mobileSheet.fold(false);
     }
-  }, hands.offer);
+  }, hands.offer, tick);
   const mapTools = touchView && mobileMapTools(touchView);
   const dream = mountCampDream(
     departing => { adventureCommand(departing ? "camp-departure-skip" : "camp-view"); tick(); },
@@ -2175,7 +2175,7 @@ function init() {
       !live.journal.camp && live.camera !== "map" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     root.toggleAttribute("data-pack-access", !!access);
     by("rh-access").hidden = !access;
-    if (access) set("rh-access", by("av-goal").textContent);
+    if (access) set("rh-access", by("av-goal").firstElementChild.textContent);
     snapshot = live?.incidents ? call("incidents") : null;
     const incident = incidents.update(live, snapshot);
     if (live?.adventure || (trailView(live) === "race" && !live.finished && live.length)) {

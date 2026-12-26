@@ -58,9 +58,15 @@ impl Wardrobe {
                     kit.pad(v(s * 0.081, 1.337, 0.121), v(0.012, 0.009, 0.006), STEEL);
                 }
                 let x = s * 0.086;
-                kit.rod(v(x, 1.38, -0.247), v(x, 1.286, -0.264), 0.004, rubber);
-                kit.rod(v(x, 1.286, -0.264), v(0., 1.241, -0.273), 0.003, thread);
-                kit.pad(v(x, 1.289, -0.264), v(0.012, 0.016, 0.006), INK);
+                let z = |z| look.load.bag.vest_z(z);
+                kit.rod(v(x, 1.38, z(-0.247)), v(x, 1.286, z(-0.264)), 0.004, rubber);
+                kit.rod(
+                    v(x, 1.286, z(-0.264)),
+                    v(0., 1.241, z(-0.273)),
+                    0.003,
+                    thread,
+                );
+                kit.pad(v(x, 1.289, z(-0.264)), v(0.012, 0.016, 0.006), INK);
                 if 1 - i < look.flasks {
                     let x = s * 0.107;
                     for y in [1.32, 1.358] {

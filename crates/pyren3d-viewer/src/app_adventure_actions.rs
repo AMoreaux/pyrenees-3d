@@ -195,7 +195,7 @@ impl Adventure {
             "goal":goal.map(|s|self.site_view(s,p)),"notice":self.save_error.unwrap_or(&self.notice),
             "ghost":self.book.records.gap(),"sight":self.sight.map(|_|self.pack.zoom()),"size":self.party.size(),"waiting":self.party.paused(),
             "incident":self.journey.incident(),"effect":self.journey.effect(&self.physio.run),
-            "campFire":self.fire,"campPreview":self.preview.is_some(), "camp":self.pack.camp_status(),"rev":self.revision,"busy":self.pack.busy_s(),"busyLabel":self.pack.busy_label(&self.physio.run),"lamp":self.pack.light(),"lampPct":self.pack.lamp_charge()});
+            "campFire":self.fire,"campPreview":self.preview.is_some(), "camp":self.pack.camp_status(),"rev":self.revision,"busy":self.pack.busy_s(),"busyLabel":self.storage.sequence_label(self.pack.busy_s()).or_else(|| self.pack.busy_label(&self.physio.run)),"lamp":self.pack.light(),"lampPct":self.pack.lamp_charge()});
         if let Some(choices) = status["incident"]
             .get_mut("choices")
             .and_then(Value::as_array_mut)
@@ -705,6 +705,25 @@ impl App {
             }
             _ => {}
         }
+        // The next command is neither authorised nor persisted here. The
+        // UI only indicates how to leave the current compartment on screen.
+        let previous = v["chainPrev"] == true;
+        let next = (v["chainNext"] == true).then(|| v["chainSlot"].as_str().unwrap_or(""));
+        let mut command;
+        let v = if v.get("chainPrev").is_some()
+            || v.get("chainNext").is_some()
+            || v.get("chainSlot").is_some()
+        {
+            command = v.clone();
+            if let Some(obj) = command.as_object_mut() {
+                for key in ["chainPrev", "chainNext", "chainSlot"] {
+                    obj.remove(key);
+                }
+            }
+            &command
+        } else {
+            v
+        };
         self.adventure_catalogue();
         let id = v["id"].as_str().unwrap_or("");
         let op = v["op"].as_str().unwrap_or("");
@@ -1756,11 +1775,15 @@ impl App {
         let mut show_access = false;
         let mut show_gesture = false;
         if let Some(a) = self.trail.adventure.as_mut() {
-            let timed = a.pack.access_action().is_some() && pack.access_action().is_none();
-            if timed {
-                a.storage.start(None);
+            let access = a.pack.access_action();
+            if let Some(action) = access.filter(|_| pack.access_action().is_none()) {
                 show_access = !a.book.indoors && !a.pack.camped() && guarded.is_none();
-            } else if a.pack.access_action().is_none() {
+                if show_access && matches!(op, "eat" | "drink" | "battery") {
+                    a.storage.access(action, previous, next);
+                } else {
+                    a.storage.start(None);
+                }
+            } else if access.is_none() {
                 let quick = if op == "decide" {
                     pack.care_action(&a.pack)
                 } else {

@@ -5,6 +5,7 @@ use pyren3d_terrain::aventure::pack::Pack;
 
 mod equipment;
 mod grip;
+pub(super) mod load;
 pub(crate) mod storage;
 #[cfg(test)]
 mod tests;
@@ -453,7 +454,7 @@ impl Wardrobe {
             }
         }
         kit.joint = self.back;
-        kit.equipment(a, self.feet, look.handling);
+        kit.equipment(a, self.feet, look.handling, look.load);
     }
 }
 

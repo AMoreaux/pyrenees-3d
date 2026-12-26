@@ -16,13 +16,9 @@ mod handling;
 mod presence;
 pub(crate) use presence::RemoteHandling;
 
-#[derive(Default)]
-pub(crate) struct StorageClock {
-    serial: u16,
-    quick: Option<(StorageAction, f32)>,
-    fraction: f32,
-    start_fraction: f32,
-}
+mod sequence;
+pub(crate) use sequence::StorageClock;
+use sequence::{Edge, Transition};
 
 // Quick interactions run on the unaccelerated clock. Timed access below
 // remains tied to the simulation, including the fraction at which it started.
@@ -34,40 +30,6 @@ fn duration(action: StorageAction) -> f32 {
         _ => 1.65,
     }
 }
-impl StorageClock {
-    pub fn start(&mut self, action: Option<StorageAction>) {
-        self.serial = self.serial.wrapping_add(1);
-        self.start_fraction = self.fraction;
-        self.quick = action.map(|a| (a, 0.));
-    }
-
-    pub fn advance(&mut self, frame: FrameSteps) {
-        self.fraction = frame.alpha as f32;
-        if let Some((action, t)) = &mut self.quick {
-            *t += (frame.manual_intervals().map(|(dt, _)| dt).sum::<f64>() / SPEED) as f32;
-            if *t >= duration(*action) {
-                self.quick = None;
-            }
-        }
-    }
-
-    pub fn sample(&self, pack: &Pack) -> Option<Motion> {
-        if let Some(action) = pack.access_action() {
-            let time = action.total.saturating_sub(pack.busy_s()) as f32 + self.fraction;
-            // The first second may already be partly spent. Keep both
-            // grips attached initially and catch up before the first zip.
-            let handling = action.handling as f32;
-            let time = if time < handling {
-                (time - self.start_fraction).max(0.) * handling / (handling - self.start_fraction)
-            } else {
-                time
-            };
-            return Some(Motion { action, time });
-        }
-        self.quick.map(|(action, time)| Motion { action, time })
-    }
-}
-
 // These are mesh cache keys, never continuous animation parameters.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::outfit) struct Details {
@@ -81,12 +43,14 @@ pub(in crate::outfit) struct Details {
 pub(crate) struct Motion {
     action: StorageAction,
     time: f32,
+    transition: Transition,
 }
 
 impl Motion {
     pub(crate) fn from_event((action, fraction): (StorageAction, f32)) -> Self {
         Self {
             action,
+            transition: Transition::default(),
             time: fraction.clamp(0., 1.) * duration(action),
         }
     }
@@ -111,20 +75,49 @@ impl Motion {
         }
     }
 
-    // Mirror the same arc on the way back. Extra equipment time belongs
-    // between rummaging and closing, never to the shoulder movement.
     fn travel(self) -> f32 {
-        (self.time.min(self.action.total as f32 - self.time) / self.action.handling.max(1) as f32)
-            .clamp(0., 1.)
+        let h = self.action.handling.max(1) as f32;
+        let up = if self.transition.start == Edge::Back {
+            self.time / h
+        } else {
+            1.
+        };
+        let down = if self.transition.end == Edge::Back {
+            (self.action.total as f32 - self.time) / h
+        } else {
+            1. - ease(0.16, 1., self.release())
+        };
+        up.min(down).clamp(0., 1.)
+    }
+
+    // With the pack already down, spend the shoulder interval looking
+    // through the contents. Keep the swallow at the original midpoint.
+    fn search(self, t: f32, edge: Edge) -> f32 {
+        let h = self.action.handling as f32;
+        if edge == Edge::Back {
+            t - h
+        } else {
+            (t - h).max(t.max(0.) * 2. / (h + 2.))
+        }
     }
     fn inside(self) -> f32 {
-        self.time - self.action.handling as f32
+        self.search(self.time, self.transition.start)
     }
     fn remaining(self) -> f32 {
-        self.action.total as f32 - self.time - self.action.handling as f32
+        self.search(self.action.total as f32 - self.time, self.transition.end)
     }
     fn open(self) -> f32 {
-        ease(0., 0.78, self.inside().min(self.remaining()))
+        let start = if self.transition.start == Edge::Open {
+            1.
+        } else {
+            ease(0., 0.78, self.inside())
+        };
+        let end = if self.transition.end == Edge::Open {
+            1. - ease(0., 0.21, self.release())
+        } else {
+            ease(0., 0.78, self.remaining())
+        };
+        start.min(end)
     }
     fn progress(self) -> f32 {
         if self.quick() {
@@ -132,7 +125,7 @@ impl Motion {
         } else {
             // Reserve enough time for a sip even on the smallest trail pack.
             let span = self.action.total as f32 - 2. * self.action.handling as f32;
-            (self.inside() / span.max(1.)).clamp(0., 1.)
+            ((self.time - self.action.handling as f32) / span.max(1.)).clamp(0., 1.)
         }
     }
 
@@ -177,7 +170,7 @@ impl Motion {
             (
                 self.open(),
                 rub + search,
-                (-0.2..0.22).contains(&self.inside()),
+                self.transition.start == Edge::Back && (-0.2..0.22).contains(&self.inside()),
             )
         };
         serde_json::json!({"time":self.time,"zip":zip,"cloth":cloth,"drop":drop})
@@ -217,6 +210,15 @@ impl Motion {
         let lift = self.lift();
         let seek = open * (1. - lift);
         let wave = (self.inside() * 9.).sin() * seek;
+        // Both hands return to the same neutral handles between pockets,
+        // even if the next item requires switching hands.
+        let mut working = 1_f32;
+        if self.transition.start != Edge::Back {
+            working *= ease(0., 0.48, self.inside());
+        }
+        if self.transition.end != Edge::Back {
+            working *= ease(0., 0.48, self.remaining());
+        }
         let height = a.bag.height();
         let reach = ease(0., 0.18, arc);
         // The camp pose reaches down to a tent peg. Keep the face clear
@@ -231,7 +233,7 @@ impl Motion {
         rig.pack_shelter(pose, 0.88 * down, reach, |back| {
             let bag = self.destination(back, height, ground);
             let rim = bag.transform_point3(match self.action.slot {
-                "rear" | "strap" => v(0., 1.33, -0.228 - a.bag.capacity as f32 * 0.0000016),
+                "rear" | "strap" => v(0., 1.33, a.bag.rear(look.load.bag) - 0.01),
                 "sideleft" => v(0.157, 1.33, -0.155),
                 "sideright" => v(-0.157, 1.33, -0.155),
                 _ => v(0., a.bag.top(), -0.155),
@@ -249,7 +251,9 @@ impl Motion {
                         rim + v(s * (0.042 - 0.055 * wave), -0.032 + 0.041 * wave.abs(), 0.);
                     zip.lerp(search, open)
                 };
-                set_down.lerp(follow, grip).lerp(work, ease(0.82, 1., arc))
+                set_down
+                    .lerp(follow, grip)
+                    .lerp(work, working * ease(0.82, 1., arc))
             })
         });
         rig.glance(pose, 0., -0.42 * down * (1. - lift));
@@ -296,7 +300,7 @@ impl Motion {
         .to_cols_array();
         let (hinge, turn) = match details.opening {
             "rear" | "strap" => (
-                v(0., 1.164, -0.235),
+                v(0., 1.164, a.bag.rear(look.load.bag) - 0.01),
                 Quat::from_rotation_x(-0.88 * self.open()),
             ),
             "sideleft" | "sideright" => (
@@ -310,7 +314,11 @@ impl Motion {
                 ),
             ),
             _ => (
-                v(0., a.bag.top() - 0.077, -0.057),
+                v(
+                    0.,
+                    a.bag.top() - 0.077,
+                    a.bag.lid_z() + 0.87 * a.bag.depth(look.load.bag),
+                ),
                 Quat::from_rotation_x(1.17 * self.open()),
             ),
         };
