@@ -123,6 +123,7 @@
 .ad-grid dd { margin-top: 6px; font-size: clamp(20px, 2.45vw, 32px); font-weight: 600; letter-spacing: -.03em; }
 .ad-grid section dl { margin-top: 24px; gap: 12px; }
 .ad-grid section dd { font-size: clamp(18px, 2vw, 25px); }
+.ad-handoffs { grid-column: 1 / -1; }
 .ad-grid .ad-legend { grid-column: 1 / -1; margin: -4px 0 12px; }
 .ad-bars { list-style: none; margin: 20px 0 0; padding: 0; font-size: 14px; }
 .ad-bars li { display: grid; align-items: center; grid-template-columns: 1fr auto 60px; gap: 6px 12px; }

@@ -20,6 +20,24 @@ test("only fixed modes are counted, never routes or athlete details", () => {
   assert.equal(state.take(), undefined);
 });
 
+test("handoffs alone form a batch with both counts, bounded and reset together", () => {
+  const state = counters(0, "adventure", true);
+  state.take();
+  state.handoff(false);
+  state.handoff(true);
+  state.handoff(false);
+  const batch = state.take();
+  assert.equal(batch.handoffs, 3);
+  assert.equal(batch.handoff_alerts, 1);
+  assert.equal(state.take(), undefined);
+  state.handoff(false);
+  assert.equal(state.take().handoff_alerts, 0);
+  for (let i = 0; i < 101; i++) state.handoff(true);
+  const capped = state.take();
+  assert.equal(capped.handoffs, 100);
+  assert.equal(capped.handoff_alerts, 100);
+});
+
 test("inactivity caps time, background tabs stop counting, fractions survive a flush", () => {
   const state = counters(0, "menu", false);
   assert.equal(state.take(), undefined);
@@ -72,9 +90,11 @@ test("disabled by default, authenticated batches retry without mixing accounts o
     Object.defineProperty(globalThis, key, { value, configurable: true });
   }
   const enabled = await import("./analytics.js?test");
+  const handoff = alert => win.dispatchEvent(new CustomEvent("adventure-handoff", { detail: { alert } }));
   enabled.startAnalytics(client, null);
   enabled.startAnalytics(client, "undecided");
   enabled.startAnalytics(client, "other");
+  handoff(true);
   assert.equal(flush, undefined);
   enabled.startAnalytics(client, "player");
   await Promise.resolve();
@@ -83,15 +103,20 @@ test("disabled by default, authenticated batches retry without mixing accounts o
   win.dispatchEvent(new Event("pyren3d-world-ready"));
   time = 30000;
   enabled.adventureProgress({ distance_m: 21 });
+  handoff(true);
+  assert.equal(calls.length, 0);
   await flush();
   time = 60000;
   enabled.adventureProgress({ distance_m: 8 });
+  handoff(false);
   await flush();
   await Promise.resolve();
   assert.equal(calls.length, 3);
   assert.equal(calls[0].method, "analytics_record");
   assert.equal(calls[0].args.p_owner, "player");
   assert.equal(calls[0].args.p_metrics.distance_m, 21);
+  assert.equal(calls[0].args.p_metrics.handoffs, 1);
+  assert.equal(calls[0].args.p_metrics.handoff_alerts, 1);
   assert.equal(calls[0].args.p_metrics.load_ms, 1200);
   assert.equal(calls[0].args.p_metrics.delay, 0);
   assert.equal(calls[1].args.p_metrics.delay, 30);
@@ -99,11 +124,14 @@ test("disabled by default, authenticated batches retry without mixing accounts o
   assert.deepEqual(calls[0], calls[1]);
   assert.notEqual(calls[0].args.p_batch, calls[2].args.p_batch);
   assert.equal(calls[2].args.p_metrics.distance_m, 8);
+  assert.equal(calls[2].args.p_metrics.handoffs, 1);
+  assert.equal(calls[2].args.p_metrics.handoff_alerts, 0);
   assert.equal(calls[2].args.p_metrics.load_ms, undefined);
   enabled.adventureProgress({ ascent_m: 4 });
   win.dispatchEvent(new Event("adventure-cloud-closed"));
   await Promise.resolve();
   assert.equal(calls[3].args.p_metrics.ascent_m, 4);
+  assert.equal(calls[3].args.p_metrics.handoffs, undefined);
   win.dispatchEvent(new Event("adventure-locked"));
   assert.equal(flush, null);
   allowed = false;

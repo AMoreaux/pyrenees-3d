@@ -513,16 +513,15 @@ export async function startAdventure(createAvatar, valid = () => true) {
       check();
       const ready = await requestHandoff().catch(() => false);
       check();
-      if (ready) {
-        row = await sessionRequest({ p_action: "claim" });
-      } else {
-        if (await ask("Derniers pas non confirmés", [
-          "Pour les récupérer, ouvre l’autre appareil et choisis « Synchroniser maintenant » dans le carnet.",
-          "Si tu continues, tu reprendras la dernière sauvegarde du compte. Les pas non envoyés resteront sur l’autre appareil.",
-        ], [["", "Annuler"], ["take", "Reprendre la dernière sauvegarde"]]) !== "take") return null;
-        check();
-        row = await sessionRequest({ p_action: "takeover" });
-      }
+      const warning = ready ? null : ask("Derniers pas non confirmés", [
+        "Pour les récupérer, ouvre l’autre appareil et choisis « Synchroniser maintenant » dans le carnet.",
+        "Si tu continues, tu reprendras la dernière sauvegarde du compte. Les pas non envoyés resteront sur l’autre appareil.",
+      ], [["", "Annuler"], ["take", "Reprendre la dernière sauvegarde"]]);
+      // One outcome on the requesting device, even if the player now cancels.
+      window.dispatchEvent(new CustomEvent("adventure-handoff", { detail: { alert: !ready } }));
+      if (warning && (await warning) !== "take") return null;
+      check();
+      row = await sessionRequest({ p_action: ready ? "claim" : "takeover" });
     }
     check();
     held = true;

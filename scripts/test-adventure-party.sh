@@ -107,6 +107,7 @@ end $$;
 \endif
 \i supabase/migrations/20261226090000_analytics.sql
 \i supabase/migrations/20261226100427_analytics_collection.sql
+\i supabase/migrations/20261226135656_analytics_handoffs.sql
 \if :shared_checks
 \i scripts/test-analytics.sql
 \endif

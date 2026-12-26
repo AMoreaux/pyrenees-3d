@@ -60,7 +60,20 @@ function activity(period, daily) {
         ${metric("Erreurs", count.format(errors))}
         ${metric("Durée moyenne", loads ? decimal.format(load_ms / loads / 1000) + " s" : "—")}
       </dl>
-    </section>`;
+    </section>
+    ${handoffStats(period)}`;
+}
+
+function handoffStats({ handoffs, handoff_alerts }) {
+  if (handoffs == null || handoff_alerts == null) return "";
+  return `<section class="ad-handoffs"><h2>Reprise sur un autre appareil</h2>
+    <p>Fréquence de l’alerte « Derniers pas non confirmés » après une demande « Reprendre ici » en Aventure.</p>
+    <dl class="ad-stats">
+      ${metric("Demandes", count.format(handoffs))}
+      ${metric("Alertes", count.format(handoff_alerts))}
+      ${metric("Taux d’alerte", handoffs ? decimal.format(100 * handoff_alerts / handoffs) + " %" : "—")}
+    </dl>
+  </section>`;
 }
 
 function conversionFunnel(funnel) {
