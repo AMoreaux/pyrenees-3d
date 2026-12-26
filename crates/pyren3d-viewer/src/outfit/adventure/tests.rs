@@ -88,7 +88,15 @@ fn redraw(model: &mut Wardrobe, look: Outfit) -> GlbMesh {
         .chain(&mesh.normals)
         .flatten()
         .all(|v| v.is_finite()));
-    assert!(mesh.colors.iter().all(|c| c[3] == 0.));
+    // No dynamic jersey tint in Aventure. Only the original head can
+    // request the procedural hairline, and never the cap or accessories.
+    for (i, c) in mesh.colors.iter().enumerate() {
+        if c[3] != 0. {
+            assert_eq!(c[3], -1.);
+            assert_eq!(model.original.joints[i][0], model.head);
+            assert!(model.original.colors[i][0] >= 0.02);
+        }
+    }
     assert!(model.update(look, &mut pose, |_, _| 0.).is_none());
     mesh
 }
@@ -105,6 +113,11 @@ fn starting_look_uses_chosen_skin_underwear_and_hair_without_course_cap_or_shoes
     let uncapped = redraw(&mut model, look);
     let skin = rgb(0xa46240);
     assert!(uncapped.colors.contains(&skin));
+    let mut scalp = rgb(0xa5572d);
+    scalp[3] = -1.;
+    assert!(uncapped.colors.contains(&scalp));
+    let bald = redraw(&mut model, Outfit::adventure(&rt, false, [0; 7], &pack));
+    assert!(bald.colors.iter().all(|c| c[3] == 0.));
     assert!(uncapped.colors.contains(&rgb(0xe05c32)));
     assert!(uncapped.colors.contains(&rgb(0xa5572d)));
     for (p, c) in uncapped.positions.iter().zip(&uncapped.colors) {

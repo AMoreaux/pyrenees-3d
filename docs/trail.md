@@ -448,7 +448,9 @@ network. Distant silhouettes retain their lightweight mesh.
 [Garment parameters](../crates/pyren3d-viewer/src/outfit/garment.rs) describe
 the skin, torso, sleeve length, lower garment and hem. The fragment shader
 uses undeformed body coordinates to keep a clean boundary across triangles
-when an elbow or knee bends. Course and replay keep their dynamic jersey
+when an elbow or knee bends. The original scalp also uses bind coordinates
+to shape the hairline. A negative colour mask identifies those vertices
+without touching the cap. Course and replay keep their dynamic jersey
 colours. Gear attached to the body retains its own material.
 
 ## Vegetation fades around the runner (US-21)

@@ -33,7 +33,7 @@ struct RunnerIn {
     @location(1) normal: vec3<f32>,
     @location(2) joints: vec4<u32>,
     @location(3) weights: vec4<f32>,
-    // Linear RGB of the outfit, alpha the tee-shirt mask.
+    // Linear RGB. Positive alpha selects the jersey, negative the scalp.
     @location(4) color: vec4<f32>,
 }
 
@@ -162,6 +162,17 @@ fn garment_color(p: vec3<f32>, base: vec3<f32>, aa: f32) -> vec3<f32> {
     return mix(skin.rgb,fabric,smoothstep(-aa,aa,edge));
 }
 
+// Only the original scalp uses this mask. Keep the hairline in the same
+// bind space as the brows, even on a large triangle across the temple.
+fn scalp_color(p: vec3<f32>, hair: vec3<f32>, aa: f32) -> vec3<f32> {
+    let temple = smoothstep(0.052,0.115,p.z);
+    let hairline = 1.695 + 0.063*temple - 0.046*(1.-smoothstep(-0.09,0.005,p.z))
+        + 0.006*smoothstep(0.006,0.052,abs(p.x));
+    let sideburn = min(0.011-abs(p.z-0.037),p.y-1.656);
+    let edge = max(p.y-hairline,sideburn);
+    return mix(runner.garment[0].rgb,hair,smoothstep(-aa,aa,edge));
+}
+
 fn trail_details(p: vec3<f32>, base: vec3<f32>, aa: f32) -> vec3<f32> {
     let kit = u32(runner.tee.w);
     let x = abs(p.x);
@@ -242,16 +253,21 @@ fn fs_runner(in: RunnerOut) -> @location(0) vec4<f32> {
     }
     var color = mix(in.color.rgb, runner.tee.rgb, clamp(in.color.a, 0.0, 1.0));
     let footprint = max(length(dpdx(in.powder.xyz)),length(dpdy(in.powder.xyz)));
+    var bind = in.powder.xyz;
+    if diorama()>0. && bind.y > 1.54 {
+        let neck = vec3<f32>(0.,1.56,0.);
+        bind = neck + (bind-neck)/vec3<f32>(1.39,1.25,1.3);
+    }
     if in.body != 0u {
-        color = garment_color(in.powder.xyz,color,clamp(0.56*footprint,0.001,0.012));
+        let aa = clamp(0.56*footprint,0.001,0.012);
+        if in.color.a < 0. {
+            color = scalp_color(bind,in.color.rgb,aa);
+        } else {
+            color = garment_color(in.powder.xyz,color,aa);
+        }
     }
     if in.body != 0u && diorama()>0. && footprint<0.05 {
         let aa = clamp(0.56*footprint,0.001,0.016);
-        var bind = in.powder.xyz;
-        if bind.y > 1.54 {
-            let neck = vec3<f32>(0.,1.56,0.);
-            bind = neck + (bind-neck)/vec3<f32>(1.39,1.25,1.3);
-        }
         let detail = trail_details(bind,color,aa);
         color = mix(color,detail,diorama()*(1.-smoothstep(0.02,0.05,footprint)));
     }

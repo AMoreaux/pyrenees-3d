@@ -456,8 +456,16 @@ impl Wardrobe {
                 (if edge { INK } else { cloth(a.shorts) }, 0.009)
             } else if waist || bra {
                 (if waist && y > 1.035 { INK } else { shorts }, 0.003)
-            } else if bone == "Head" && y > 1.74 + z * 0.34 - x * 0.4 && cut > 0 {
-                (hair, if cap == 0 { 0.008 } else { 0. })
+            } else if bone == "Head" && y > 1.61 && cut > 0 {
+                // A negative mask reserves the hair swatch for the scalp
+                // shader. The cap has separate vertices, even at the brim.
+                let [r, g, b, _] = hair;
+                let loft = if cap == 0 {
+                    0.008 * pyren3d_terrain::vegetation::smoothstep(1.7, 1.79, y)
+                } else {
+                    0.
+                };
+                ([r, g, b, -1.], loft)
             } else {
                 (skin, 0.)
             };
@@ -498,7 +506,7 @@ impl Kit<'_> {
     fn hair(&mut self, color: Color, cut: u8, beard: bool, cap: bool) {
         let v = Vec3::new;
         if cut > 0 && !cap {
-            self.pad(v(0., 1.765, -0.009), v(0.094, 0.079, 0.117), color);
+            self.pad(v(0., 1.785, -0.009), v(0.092, 0.061, 0.114), color);
         }
         if cut >= 2 {
             let top = if cap { 1.735 } else { 1.803 };

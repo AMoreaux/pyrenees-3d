@@ -24,7 +24,7 @@ pub struct RunnerVertex {
     pub normal: [f32; 3],
     pub joints: [u8; 4],
     pub weights: [f32; 4],
-    /// Linear outfit colour baked in the asset; alpha is the tee-shirt mask.
+    /// Linear colour. Positive alpha selects the jersey, negative the scalp.
     pub color: [f32; 4],
 }
 
