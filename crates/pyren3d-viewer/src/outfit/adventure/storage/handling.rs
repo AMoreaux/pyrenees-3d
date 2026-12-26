@@ -114,6 +114,18 @@ impl Motion {
         }
     }
 
+    // Use the same lift and swallow as the prop. Moving a closed bar
+    // between pockets must not trigger a bite.
+    pub(in crate::outfit) fn taste(self) -> (f32, f32) {
+        let near = ease(0.72, 0.99, self.lift()) * self.weight();
+        match self.action.gesture {
+            Act::Drink | Act::Cup => (near * (0.76 + 0.24 * self.swallow()), 0.),
+            Act::Eat => (0., near * (1. - 0.68 * self.swallow())),
+            Act::Care if self.action.id == "electrolytes" => (0., near),
+            _ => (0., 0.),
+        }
+    }
+
     fn swallow(self) -> f32 {
         let t = self.progress();
         ease(0.45, 0.52, t) - ease(0.55, 0.63, t)
@@ -263,7 +275,8 @@ impl Motion {
         };
         let back = skin("spine_03");
         let chest = |x, y, z| back.transform_point3(v(x, y, z));
-        let head = |x, y, z| skin("Head").transform_point3(v(x, y, z));
+        let head = |x, y, z| skin("Head").transform_point3(look.on_head(v(x, y, z)));
+        let mouth = || skin("Head").transform_point3(look.on_head(portrait::MOUTH));
         let pocket = |slot| {
             let at = self.pocket(slot, look);
             if at.y < 1.05 {
@@ -284,12 +297,12 @@ impl Motion {
                 Vec3::Y
             };
         let prop = match act.gesture {
-            Act::Eat | Act::Drink | Act::Cup => rig.mouth(pose) - turn * self.lip(item),
+            Act::Eat | Act::Drink | Act::Cup => mouth() - turn * self.lip(item),
             Act::Light | Act::Battery => head(s * 0.043, 1.693, 0.128),
             Act::Sight => head(s * 0.067, 1.659, 0.175),
             Act::Gps => chest(s * 0.082, 1.366, 0.353),
             Act::Mix => self.mix_at(back) + v(s * 0.05, 0.218, 0.025),
-            Act::Care if act.id == "electrolytes" => rig.mouth(pose) - turn * self.lip(item),
+            Act::Care if act.id == "electrolytes" => mouth() - turn * self.lip(item),
             Act::Care if act.id == "creme" => head(s * 0.082, 1.624, 0.093),
             Act::Care => chest(-s * 0.14, 1.165, 0.288),
             Act::Blanket => chest(s * 0.314, 1.398, 0.15),
@@ -395,8 +408,54 @@ impl Motion {
         }
     }
 
+    // Current item, previous tool and the handle of the lowered bag. Keep
+    // pressure in pose space so it never invalidates a wardrobe cache key.
+    pub(in crate::outfit) fn finger_contact(self, look: Outfit, i: usize) -> (f32, f32, f32) {
+        let a = self.action;
+        let t = self.progress();
+        if self.quick() && a.gesture == Act::Move && a.source == "hand" && a.target == "hand" {
+            let transfer = ease(0.43, 0.58, t);
+            return if self.hand() == i {
+                (1. - transfer, 0., 0.)
+            } else {
+                (0., transfer, 0.)
+            };
+        }
+        let working = self.hand() == i || a.gesture == Act::Sight;
+        let release = if a.gesture == Act::Eat
+            && a.source == "hand"
+            && look
+                .adventure
+                .is_some_and(|l| !l.hands.iter().any(|h| h.id == a.id))
+        {
+            ease(0.59, 0.76, t)
+        } else {
+            0.
+        };
+        let take = if working {
+            self.visible() * (1. - release)
+        } else {
+            self.lift()
+        };
+        if self.quick() {
+            let keep = if working && a.gesture == Act::Move && a.target == "hand" {
+                0.
+            } else if working && a.gesture != Act::Move {
+                1. - self.weight()
+            } else {
+                1.
+            };
+            (take, keep, 0.)
+        } else {
+            let arc = self.travel();
+            let support = ease(0.14, 0.32, arc) * (0.84 - 0.36 * ease(0.80, 1., arc));
+            (take, 1. - ease(0., 0.14, arc), support)
+        }
+    }
+
     pub(super) fn props(self, wardrobe: &Wardrobe, look: Outfit, joints: &mut [[f32; 16]; JOINTS]) {
         let Some(details) = look.handling else { return };
+        wardrobe.fingers(look, joints, Some(self));
         let act = self.action;
         let hand = details.hand;
         let back = Mat4::from_cols_array(&joints[BAG]);
@@ -410,7 +469,7 @@ impl Motion {
             let start = back.transform_point3(v(-0.109, 1.431, 0.119));
             let end = back
                 .transform_point3(v(-0.08, 1.514, 0.13))
-                .lerp(head.transform_point3(v(0., 1.614, 0.115)), lift);
+                .lerp(head.transform_point3(look.on_head(portrait::MOUTH)), lift);
             let dir = end - start;
             joints[ITEM] = Mat4::from_scale_rotation_translation(
                 v(1., dir.length().max(0.001), 1.),

@@ -357,6 +357,12 @@ En vue poursuite, **Mon sac** se ferme au début d’un accès chronométré. La
 
 L’objet sorti reprend le modèle et les couleurs de sa fiche. Tu peux ainsi reconnaître une barre, un gel ou une compote à bouchon pendant le geste, même si tu consommes la dernière portion. Le personnage sort les vêtements pliés et les abris roulés dans leur housse. Les dimensions en main sont adaptées à la prise du personnage.
 
+### Les mouvements du traileur
+
+De près, tu peux voir le traileur cligner des yeux. Quand l’effort augmente, les sourcils se rapprochent des yeux et la bouche s’ouvre au rythme du souffle. La queue-de-cheval suit la foulée si tu as choisi cette coiffure. Les bords des manches et du short restent nets quand le personnage se penche pour ouvrir son sac.
+
+Les doigts s’ouvrent avant la prise et se referment selon la taille de l’objet. Observe le pouce quand tu passes d’une pastille à une flasque. Les lèvres se resserrent pour boire et s’ouvrent pour mordre dans une barre. Les autres marcheurs proches voient aussi ces gestes. Ton niveau de fatigue reste privé. Avec la réduction des animations, le visage garde une expression neutre.
+
 ### Boire, manger et se servir de son équipement
 
 En vue poursuite, essaie **Boire** avec une flasque sur une bretelle, puis avec la même flasque dans le compartiment principal. Dans le premier cas, le traileur la prend en marchant, porte l’embout aux lèvres, bascule le fond et la remet dans son logement. Dans le second, il s’arrête et boit accroupi devant son sac ouvert. Une flasque déjà en main reste de ce côté. Avec le tuyau branché, il incline la tête et garde les deux mains sur ses bâtons.

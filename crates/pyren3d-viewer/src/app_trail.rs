@@ -244,6 +244,7 @@ pub(super) struct TrailModeState {
     pub(super) phases: [f32; 4],
     pub(super) swim: Swim,
     pub(super) posture: (f64, f64),
+    pub(super) face: crate::outfit::FaceClock,
     pub(super) ik: f64,
     /// Feet of the runner, `[east, up, north]`, and its body heading.
     pub(super) feet: [f64; 3],
@@ -322,6 +323,7 @@ impl TrailModeState {
             phases: [0.0; 4],
             swim: Swim::default(),
             posture: (0.0, 0.0),
+            face: Default::default(),
             ik: 0.0,
             feet: [0.0; 3],
             heading: 0.0,
@@ -3965,6 +3967,8 @@ impl App {
             } else {
                 look.female = crate::profil::female_runner();
             }
+            look.diorama = crate::relief::diorama();
+            look.realistic = !crate::ortho::illustrated() && self.mobile.is_none();
             look
         });
         // Use the eased descent posture. Adventure already has its own
@@ -4023,8 +4027,6 @@ impl App {
                     (false, false) => WingView::External,
                 };
             }
-            look.diorama = crate::relief::diorama();
-            look.realistic = !crate::ortho::illustrated() && self.mobile.is_none();
             look.cinema = look.realistic && crate::relief::cinematic();
             body_vertices = wardrobe.body_vertices() as f32;
             details = f32::from(look.detail_mask());
@@ -4070,6 +4072,30 @@ impl App {
             }
             if let Some(motion) = storage {
                 motion.equipment(wardrobe, look, &mut joints, ground);
+            }
+            if !self.weather.reduced {
+                let paused = (replay && !st.playback.playing)
+                    || st
+                        .adventure
+                        .as_ref()
+                        .is_some_and(|a| a.playback.paused() || a.party.paused());
+                let run = st.adventure.as_ref().map(|a| &a.physio.run).or_else(|| {
+                    st.physio
+                        .as_ref()
+                        .filter(|_| st.sub == SubMode::Realistic)
+                        .map(|p| &p.run)
+                });
+                let exertion = run.map_or((v as f32 * 0.17).min(0.85), |run| {
+                    let intensity = run.last_readout.map_or(0., |r| r.vo2r);
+                    intensity.max(run.rt.visible_fatigue().cardio * 0.8) as f32
+                });
+                let expression = st.face.advance(
+                    if paused { 0. } else { dt as f32 },
+                    exertion,
+                    st.phases[1],
+                    v as f32,
+                );
+                wardrobe.face(look, &mut joints, expression.handling(storage));
             }
             if let Some(f) = flight {
                 let slope = if f.phase == WingPhase::Inflating {
@@ -4150,6 +4176,7 @@ impl App {
             params: [st.fade as f32, shadow, 0.0, body_vertices],
             plane: [n.x, n.y, n.z, n.dot(feet)],
             snow,
+            garment: outfit.unwrap_or_default().garment(),
             joints,
         };
         gpu.write_runner(&uniform);

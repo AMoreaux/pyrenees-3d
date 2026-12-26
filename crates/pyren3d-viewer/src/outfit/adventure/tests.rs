@@ -88,7 +88,15 @@ fn redraw(model: &mut Wardrobe, look: Outfit) -> GlbMesh {
         .chain(&mesh.normals)
         .flatten()
         .all(|v| v.is_finite()));
-    assert!(mesh.colors.iter().all(|c| c[3] == 0.));
+    // No dynamic jersey tint in Aventure. Only the original head can
+    // request the procedural hairline, and never the cap or accessories.
+    for (i, c) in mesh.colors.iter().enumerate() {
+        if c[3] != 0. {
+            assert_eq!(c[3], -1.);
+            assert_eq!(model.original.joints[i][0], model.head);
+            assert!(model.original.colors[i][0] >= 0.02);
+        }
+    }
     assert!(model.update(look, &mut pose, |_, _| 0.).is_none());
     mesh
 }
@@ -105,6 +113,11 @@ fn starting_look_uses_chosen_skin_underwear_and_hair_without_course_cap_or_shoes
     let uncapped = redraw(&mut model, look);
     let skin = rgb(0xa46240);
     assert!(uncapped.colors.contains(&skin));
+    let mut scalp = rgb(0xa5572d);
+    scalp[3] = -1.;
+    assert!(uncapped.colors.contains(&scalp));
+    let bald = redraw(&mut model, Outfit::adventure(&rt, false, [0; 7], &pack));
+    assert!(bald.colors.iter().all(|c| c[3] == 0.));
     assert!(uncapped.colors.contains(&rgb(0xe05c32)));
     assert!(uncapped.colors.contains(&rgb(0xa5572d)));
     for (p, c) in uncapped.positions.iter().zip(&uncapped.colors) {
@@ -166,7 +179,10 @@ fn bag_and_grips_are_independent_while_breaking_camp() {
     folding.free_hands();
     let mesh = redraw(&mut model, folding);
     assert!(mesh.joints.iter().any(|j| j[0] as usize == BAG));
-    assert!(mesh.joints.iter().all(|j| (j[0] as usize) < LEFT));
+    assert!(mesh
+        .joints
+        .iter()
+        .all(|j| !(LEFT..=RIGHT).contains(&usize::from(j[0]))));
     let mut joints = [Mat4::IDENTITY.to_cols_array(); JOINTS];
     joints[model.back as usize] = Mat4::from_translation(Vec3::Y).to_cols_array();
     assert!(model.update(folding, &mut joints, |_, _| 0.).is_none());
@@ -205,7 +221,10 @@ fn flasks_differ_by_size_follow_the_grip_then_move_to_the_pocket() {
     assert!(pocket.pack);
     assert_eq!(pocket.flasks, 1);
     let worn = redraw(&mut model, pocket);
-    assert!(worn.joints.iter().all(|j| usize::from(j[0]) < LEFT));
+    assert!(worn
+        .joints
+        .iter()
+        .all(|j| !(LEFT..=RIGHT).contains(&usize::from(j[0]))));
     change(&mut pack, &mut run, "move", id, "bag");
     let stored = Outfit::adventure(&run.rt, false, OUTFIT, &pack);
     let inside = redraw(&mut model, stored);
@@ -299,7 +318,10 @@ fn active_layers_and_external_tools_follow_the_equipment_slots() {
     assert!(!packed.snow_gear().hood && packed.snow_gear().shirt.is_empty());
     assert_eq!(packed.snow_gear().bag, snowy.bag);
     let attached = redraw(&mut model, packed);
-    assert!(attached.joints.iter().all(|j| usize::from(j[0]) < LEFT));
+    assert!(attached
+        .joints
+        .iter()
+        .all(|j| !(LEFT..=RIGHT).contains(&usize::from(j[0]))));
     change(
         &mut pack,
         &mut run,

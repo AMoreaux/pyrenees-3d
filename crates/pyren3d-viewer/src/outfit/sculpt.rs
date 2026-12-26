@@ -6,36 +6,18 @@ impl Wardrobe {
     pub(super) fn sculpt(&self, mesh: &mut GlbMesh, look: Outfit) {
         let v = Vec3::new;
         let mask = look.detail_mask();
-        let skin = (0..self.original.positions.len())
-            .find(|&i| self.original.joints[i][0] == self.head && self.original.colors[i][0] > 0.05)
-            .map_or([0.58, 0.32, 0.20, 0.], |i| mesh.colors[i]);
         let mut kit = Kit {
             mesh,
             joint: self.head,
         };
-        kit.pad(v(0., 1.64, 0.108), v(0.018, 0.026, 0.023), skin);
-        // Short upturned smile and cheek planes catch light under the brim.
+        // A little colour on the cheeks remains legible at diorama scale.
+        let [r, g, b, _] = look.complexion();
         for side in [-1., 1.] {
-            kit.rod(
-                v(0., 1.596, 0.107),
-                v(side * 0.026, 1.603, 0.101),
-                0.0045,
-                [0.094, 0.026, 0.02, 0.],
+            kit.pad(
+                v(0.043 * side, 1.636, 0.091),
+                v(0.012, 0.005, 0.006),
+                [r * 0.95, g * 0.63, b * 0.68, 0.],
             );
-            kit.pad(v(side * 0.045, 1.633, 0.084), v(0.026, 0.017, 0.015), skin);
-            kit.pad(v(side * 0.079, 1.651, 0.002), v(0.018, 0.032, 0.018), skin);
-            kit.pad(v(side * 0.032, 1.666, 0.108), v(0.012, 0.016, 0.011), INK);
-            kit.rod(
-                v(side * 0.017, 1.686, 0.107),
-                v(side * 0.049, 1.69, 0.094),
-                0.005,
-                INK,
-            );
-            if look.adventure.is_none() {
-                let hair = [0.058, 0.027, 0.022, 0.];
-                kit.pad(v(side * 0.045, 1.69, -0.079), v(0.047, 0.058, 0.042), hair);
-                kit.pad(v(side * 0.075, 1.695, -0.026), v(0.023, 0.046, 0.047), hair);
-            }
         }
         if mask & 1 != 0 && look.adventure.is_none() {
             kit.joint = self.back;
@@ -102,8 +84,8 @@ impl Wardrobe {
             }
         }
         for (p, j) in mesh.positions.iter_mut().zip(&mesh.joints) {
-            let (pivot, scale) = if j[0] == self.head {
-                (v(0., 1.56, 0.), v(1.39, 1.25, 1.3))
+            let (pivot, scale) = if j[0] == self.head || j[0] >= portrait::EYES {
+                (portrait::ORIGIN, portrait::SCALE)
             } else if mask & 2 != 0
                 && p[1] < 0.23
                 && (self.feet.contains(&j[0])

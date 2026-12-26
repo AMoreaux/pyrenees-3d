@@ -289,7 +289,7 @@ mod tests {
         assert!(eyes
             .indices
             .iter()
-            .all(|i| (eyes.joints[*i as usize][0] as usize) >= LEFT));
+            .all(|i| (LEFT..=RIGHT).contains(&usize::from(eyes.joints[*i as usize][0]))));
         look.paraglider = WingView::Reserve;
         let reserve = wardrobe.update(look, &mut joints, |_, _| 0.).unwrap();
         assert!(reserve.positions.iter().flatten().all(|n| n.is_finite()));
@@ -312,10 +312,13 @@ mod tests {
         assert!(eyes
             .indices
             .iter()
-            .all(|i| (eyes.joints[*i as usize][0] as usize) >= LEFT));
+            .all(|i| (LEFT..=RIGHT).contains(&usize::from(eyes.joints[*i as usize][0]))));
         look.paraglider = WingView::Folded;
         let landed = wardrobe.update(look, &mut joints, |_, _| 0.).unwrap();
-        assert!(landed.joints.iter().all(|j| (j[0] as usize) < LEFT));
+        assert!(landed
+            .joints
+            .iter()
+            .all(|j| !(LEFT..=RIGHT).contains(&usize::from(j[0]))));
     }
 
     #[test]

@@ -20,7 +20,9 @@ struct RunnerU {
     plane: vec4<f32>,
     // Garment left/right, then pack left/right. Zero outside Aventure.
     snow: vec4<f32>,
-    joints: array<mat4x4<f32>, 32>,
+    // RGB and trim, sleeve length, lower hem in undeformed coordinates.
+    garment: array<vec4<f32>, 3>,
+    joints: array<mat4x4<f32>, 64>,
 }
 
 @group(2) @binding(0)
@@ -31,7 +33,7 @@ struct RunnerIn {
     @location(1) normal: vec3<f32>,
     @location(2) joints: vec4<u32>,
     @location(3) weights: vec4<f32>,
-    // Linear RGB of the outfit, alpha the tee-shirt mask.
+    // Linear RGB. Positive alpha selects the jersey, negative the scalp.
     @location(4) color: vec4<f32>,
 }
 
@@ -108,7 +110,70 @@ fn stripe(d: f32, radius: f32, aa: f32) -> f32 {
     return 1.-smoothstep(radius-aa,radius+aa,abs(d));
 }
 
-fn trail_details(p: vec3<f32>, base: vec3<f32>, tee: f32, aa: f32) -> vec3<f32> {
+// A triangle can straddle two materials. Interpolate the rest position
+// instead of the vertex colours so the hem stays put during deep flexion.
+fn shirt_edge(p: vec3<f32>) -> f32 {
+    let neck = length(vec2<f32>(p.x,0.92*(p.z+0.042)));
+    let collar = max(neck - 0.090,1.478-p.y);
+    return min(collar,abs(runner.garment[1].w)-abs(p.x));
+}
+
+fn garment_color(p: vec3<f32>, base: vec3<f32>, aa: f32) -> vec3<f32> {
+    let skin = runner.garment[0];
+    let top = runner.garment[1];
+    let bottom = runner.garment[2];
+    let x = abs(p.x);
+    let y = p.y;
+    let ink = vec3<f32>(0.009,0.018,0.038);
+    let ice = vec3<f32>(0.76,0.90,0.98);
+    if y>=1.55 || x>=0.741 || y<0.17 { return base; }
+    if y<1.045 {
+        // Preserve the shoes and socks of the original mesh.
+        if y<bottom.w - 0.125 { return base; }
+        let edge = y-bottom.w;
+        let hem = 1.-smoothstep(0.018-aa,0.018+aa,edge);
+        let belt = smoothstep(1.017-aa,1.017+aa,y);
+        var fabric = mix(bottom.rgb,ink,0.85*max(hem,belt));
+        if bottom.w<0.80 {
+            let outer = smoothstep(0.12,0.15,x);
+            fabric = mix(fabric,ink,0.38*outer*stripe(p.z+0.010,0.031,aa));
+            fabric = mix(fabric,ice,0.68*outer*stripe(edge-0.037,0.004,aa));
+        }
+        let leg = select(skin.rgb,vec3<f32>(0.012,0.34,0.39),bottom.w<0.2);
+        return mix(leg,fabric,smoothstep(-aa,aa,edge));
+    }
+    if top.w==0. {
+        // The Adventure starter top uses the avatar's underwear swatch.
+        // On a bare torso both colours are identical.
+        let band = min(0.195-x,min(y-1.24,1.37-y));
+        let strap = min(0.028-abs(x-0.104),min(y-1.36,1.53-y));
+        return mix(skin.rgb,top.rgb,smoothstep(-aa,aa,max(band,strap)));
+    }
+    let edge = shirt_edge(p);
+    let trim = mix(ink,ice,skin.w);
+    let cuff = 1.-smoothstep(0.016-aa,0.016+aa,edge);
+    let hem = 1.-smoothstep(1.068-aa,1.068+aa,y);
+    var fabric = select(top.rgb,runner.tee.rgb,top.w<0.);
+    fabric = mix(fabric,ink,0.70*max(hem,cuff));
+    fabric = mix(fabric,trim,stripe(edge-0.017,0.003,aa));
+    if top.w>0.6 && p.z>0. {
+        fabric = mix(fabric,trim,stripe(x,0.006,aa));
+    }
+    return mix(skin.rgb,fabric,smoothstep(-aa,aa,edge));
+}
+
+// Only the original scalp uses this mask. Keep the hairline in the same
+// bind space as the brows, even on a large triangle across the temple.
+fn scalp_color(p: vec3<f32>, hair: vec3<f32>, aa: f32) -> vec3<f32> {
+    let temple = smoothstep(0.052,0.115,p.z);
+    let hairline = 1.695 + 0.063*temple - 0.046*(1.-smoothstep(-0.09,0.005,p.z))
+        + 0.006*smoothstep(0.006,0.052,abs(p.x));
+    let sideburn = min(0.011-abs(p.z-0.037),p.y-1.656);
+    let edge = max(p.y-hairline,sideburn);
+    return mix(runner.garment[0].rgb,hair,smoothstep(-aa,aa,edge));
+}
+
+fn trail_details(p: vec3<f32>, base: vec3<f32>, aa: f32) -> vec3<f32> {
     let kit = u32(runner.tee.w);
     let x = abs(p.x);
     let y = p.y;
@@ -127,23 +192,15 @@ fn trail_details(p: vec3<f32>, base: vec3<f32>, tee: f32, aa: f32) -> vec3<f32> 
                 c = mix(c,vec3<f32>(0.058,0.027,0.022),smoothstep(1.647-aa,1.667+aa,y+0.22*x));
             }
         }
-        if z>0.065 && y<1.705 {
-            let eye = stripe(x-0.032,0.009,aa)*stripe(y-1.666,0.010,aa);
-            let brow = stripe(x-0.035,0.019,aa)*stripe(y-1.692+0.12*x,0.004,aa);
-            c = mix(c,ink,max(eye,brow));
-            c *= 1.-0.5*stripe(y-1.595-0.22*x,0.004,aa)*stripe(x,0.023,aa);
-        }
     } else if (kit & 1u)!=0u && y>=1.045 && x<0.44 {
-        let shirt = max(tee,select(0.,1.,x<0.172 && y<1.476));
+        let shirt = smoothstep(-aa,aa,shirt_edge(p));
         let shoulder = smoothstep(1.372-aa,1.372+aa,y-0.36*min(x,0.18));
         let side = smoothstep(0.113,0.142,x)*(1.-smoothstep(0.174,0.20,x))*(1.-smoothstep(1.21,1.37,y));
-        let fabric = select(c,runner.tee.rgb,tee>0.5);
-        var cloth = mix(fabric,ink,0.50*shoulder+0.77*side);
-        let neck = length(vec2<f32>(x,0.84*(z+0.012)));
-        let collar = stripe(neck-0.090,0.016,aa)*smoothstep(1.43,1.48,y);
-        cloth = mix(cloth,ink,collar);
-        cloth = mix(cloth,ink,max(stripe(y-1.083,0.022,aa),stripe(x-0.382,0.023,aa)));
-        cloth = mix(cloth,ivory,stripe(x-0.346,0.007,aa));
+        var cloth = mix(c,ink,0.50*shoulder+0.77*side);
+        cloth = mix(cloth,ink,stripe(y-1.083,0.022,aa));
+        if abs(runner.garment[1].w)<0.6 {
+            cloth = mix(cloth,ivory,stripe(x-0.346,0.007,aa));
+        }
         if z < -0.045 && x<0.108 {
             // Twin peaks and a short reflective tab at the lower back.
             let ridge = max(1.315-0.85*abs(p.x+0.027),1.295-0.94*abs(p.x-0.046));
@@ -155,11 +212,11 @@ fn trail_details(p: vec3<f32>, base: vec3<f32>, tee: f32, aa: f32) -> vec3<f32> 
             cloth = mix(cloth,ivory,stripe(p.x-0.082,0.026,aa)*stripe(y-1.36,0.009,aa));
         }
         c = mix(c,cloth,shirt);
-    } else if (kit & 4u)!=0u && y>0.69 && y<1.045 {
-        // Replace interpolated skin at the waist and thigh with a clean hem.
+    } else if (kit & 4u)!=0u && y>runner.garment[2].w && y<1.045 {
+        let edge = y-runner.garment[2].w;
         let panel = mix(ink,vec3<f32>(0.025,0.16,0.17),smoothstep(0.135,0.16,x));
-        c = mix(panel,ink,1.-smoothstep(0.723,0.735,y));
-        c = mix(c,amber,stripe(y-0.753,0.01,aa)*smoothstep(0.116,0.148,x));
+        c = mix(c,mix(ink,panel,smoothstep(0.033,0.045,edge)),smoothstep(0.,aa,edge));
+        c = mix(c,amber,stripe(edge-0.063,0.01,aa)*smoothstep(0.116,0.148,x));
     } else if (kit & 2u)!=0u && y<0.113 {
         let heel = 1.-smoothstep(-0.066,-0.032,z);
         let toe = smoothstep(0.128,0.155,z);
@@ -196,14 +253,22 @@ fn fs_runner(in: RunnerOut) -> @location(0) vec4<f32> {
     }
     var color = mix(in.color.rgb, runner.tee.rgb, clamp(in.color.a, 0.0, 1.0));
     let footprint = max(length(dpdx(in.powder.xyz)),length(dpdy(in.powder.xyz)));
+    var bind = in.powder.xyz;
+    if diorama()>0. && bind.y > 1.54 {
+        let neck = vec3<f32>(0.,1.56,0.);
+        bind = neck + (bind-neck)/vec3<f32>(1.39,1.25,1.3);
+    }
+    if in.body != 0u {
+        let aa = clamp(0.56*footprint,0.001,0.012);
+        if in.color.a < 0. {
+            color = scalp_color(bind,in.color.rgb,aa);
+        } else {
+            color = garment_color(in.powder.xyz,color,aa);
+        }
+    }
     if in.body != 0u && diorama()>0. && footprint<0.05 {
         let aa = clamp(0.56*footprint,0.001,0.016);
-        var bind = in.powder.xyz;
-        if bind.y > 1.54 {
-            let neck = vec3<f32>(0.,1.56,0.);
-            bind = neck + (bind-neck)/vec3<f32>(1.39,1.25,1.3);
-        }
-        let detail = trail_details(bind,color,in.color.a,aa);
+        let detail = trail_details(bind,color,aa);
         color = mix(color,detail,diorama()*(1.-smoothstep(0.02,0.05,footprint)));
     }
     if !cretes() && runner.params.w > 0. && footprint < 0.04 {
@@ -213,10 +278,10 @@ fn fs_runner(in: RunnerOut) -> @location(0) vec4<f32> {
         let grain = ridge_noise(q*129.);
         let cloth = ridge_noise(q*vec2<f32>(54.,25.));
         if in.body != 0u {
-            let trim = trail_details(p,color,in.color.a,clamp(footprint*0.58,0.001,0.015));
+            let trim = trail_details(p,color,clamp(footprint*0.58,0.001,0.015));
             color = mix(color,trim,0.39*(1.-smoothstep(0.014,0.04,footprint)));
         }
-        if p.y>1.02 && p.y<1.53 && abs(p.x)<0.31 {
+        if runner.garment[1].w!=0. && p.y>1.02 && p.y<1.53 && abs(p.x)<0.31 {
             let sweat = (1.-smoothstep(0.065,0.19,abs(p.x)+0.038*cloth))*smoothstep(1.13,1.42,p.y);
             let creases = sin(144.*p.y+11.*p.x+4.*cloth);
             color *= 1.+(grain-0.5)*0.21*fine+0.068*creases*fine-0.14*sweat-0.13*frame.pad1.w;

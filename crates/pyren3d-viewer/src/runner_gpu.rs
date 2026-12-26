@@ -1,6 +1,6 @@
 //! The Trail runner on the GPU (US-22): a skinned mesh drawn in the main
 //! pass (LOD0) and its sun shadow (LOD1) flattened onto the ground under
-//! it. Joint matrices live in one uniform buffer (2 KB for 32 joints).
+//! it. Joint matrices live in one uniform buffer (4 KiB for 64 joints).
 //!
 //! US-24: the same meshes also draw up to [`OTHER_SLOTS`] other players
 //! (each with its own uniform: pose, outfit colour, fade), LOD0 with its
@@ -24,7 +24,7 @@ pub struct RunnerVertex {
     pub normal: [f32; 3],
     pub joints: [u8; 4],
     pub weights: [f32; 4],
-    /// Linear outfit colour baked in the asset; alpha is the tee-shirt mask.
+    /// Linear colour. Positive alpha selects the jersey, negative the scalp.
     pub color: [f32; 4],
 }
 
@@ -36,6 +36,7 @@ pub struct RunnerUniform {
     pub params: [f32; 4],
     pub plane: [f32; 4],
     pub snow: [f32; 4],
+    pub garment: [[f32; 4]; 3],
     pub joints: [[f32; 16]; MAX_JOINTS],
 }
 

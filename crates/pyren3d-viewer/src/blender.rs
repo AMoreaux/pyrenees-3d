@@ -1,4 +1,4 @@
-//! Static parts baked by tools/renclusa.py and tools/trail.py. All data is embedded at build
+//! Static parts baked by the Blender tools in tools/. All data is embedded at build
 //! time. Decode directly into the existing building or skinned vertex buffer.
 use glam::Vec3;
 
@@ -8,6 +8,10 @@ pub const BENCH: &[u8] = include_bytes!("blender/bench.mesh");
 pub const GARDEN: &[u8] = include_bytes!("blender/garden.mesh");
 pub const PACK: &[u8] = include_bytes!("blender/pack.mesh");
 
+pub const PORTRAIT: &[u8] = include_bytes!("blender/portrait.mesh");
+pub const EYES: &[u8] = include_bytes!("blender/eyes.mesh");
+pub const BROWS: &[u8] = include_bytes!("blender/brows.mesh");
+pub const LIPS: &[u8] = include_bytes!("blender/lips.mesh");
 pub const SHOE: &[u8] = include_bytes!("blender/shoe.mesh");
 pub const CAP: &[u8] = include_bytes!("blender/cap.mesh");
 pub const SHADES: &[u8] = include_bytes!("blender/shades.mesh");
@@ -50,6 +54,10 @@ fn baked_parts_have_complete_faces_and_fit_their_budgets() {
         BENCH,
         GARDEN,
         PACK,
+        PORTRAIT,
+        EYES,
+        BROWS,
+        LIPS,
         SHOE,
         CAP,
         SHADES,
