@@ -12,10 +12,15 @@ use pyren3d_terrain::{
     trail_mode::{glb::GlbMesh, skeleton::Rig},
 };
 mod adventure;
+mod garment;
 use adventure::load::{Compression, Load};
 pub(crate) use adventure::storage::{Motion as Handling, RemoteHandling, StorageClock};
 mod paraglider;
 pub(crate) use paraglider::WingView;
+mod portrait;
+pub(crate) use portrait::Expression;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use portrait::FaceClock;
 mod real;
 mod sculpt;
 mod trail;
@@ -190,18 +195,16 @@ impl Outfit {
     }
 }
 
-// Two virtual joints after the asset's skeleton let the poles swing with
-// each palm while keeping their tips towards the ground, not the wrist axis.
-pub const JOINTS: usize = 32;
-// runner.glb uses 25 joints. The local pack shot uses the three spare
-// matrices only while its dynamic equipment is present.
-const ITEM: usize = JOINTS - 7;
-const FLAP: usize = JOINTS - 6;
-const STRAPS: usize = JOINTS - 5;
-pub(crate) const COLLAR: usize = JOINTS - 4;
-pub(crate) const BAG: usize = JOINTS - 3;
-const LEFT: usize = JOINTS - 2;
-const RIGHT: usize = JOINTS - 1;
+// Keep the first 25 asset matrices and seven equipment slots stable.
+// The detailed mesh adds finger and facial controls after them.
+pub const JOINTS: usize = 64;
+const ITEM: usize = 25;
+const FLAP: usize = 26;
+const STRAPS: usize = 27;
+pub(crate) const COLLAR: usize = 28;
+pub(crate) const BAG: usize = 29;
+const LEFT: usize = 30;
+const RIGHT: usize = 31;
 pub struct Wardrobe {
     original: GlbMesh,
     back: u8,
@@ -338,6 +341,8 @@ impl Wardrobe {
         // The adventure bag follows the spine unless a camp shot lifts it.
         joints[BAG] = joints[self.back as usize];
         joints[COLLAR] = joints[self.back as usize];
+        self.fingers(look, joints, None);
+        self.face(look, joints, Expression::default());
         if look == self.last {
             return None;
         }
@@ -359,10 +364,10 @@ impl Wardrobe {
                             - 0.08 * falloff(1.43, 0.17));
             }
         }
-        self.grip(&mut mesh, look);
         if let Some(appearance) = &look.adventure {
             self.dress_adventure(&mut mesh, &look, appearance);
             self.runner_details(&mut mesh, look);
+            self.portrait(&mut mesh, look);
             // Reuse a free pole joint. Only its transform moves during the rappel.
             if look.rappel {
                 Kit {
@@ -379,6 +384,7 @@ impl Wardrobe {
             if look.paraglider != WingView::Folded {
                 self.paraglider(&mut mesh, look.paraglider);
             }
+            self.grip(&mut mesh, look);
             return Some(mesh);
         }
         if look.female {
@@ -401,6 +407,7 @@ impl Wardrobe {
         self.clothes(&mut mesh, look);
         if look.pack || look.realistic || look.diorama || look.top.is_some() {
             self.runner_details(&mut mesh, look);
+            self.portrait(&mut mesh, look);
         }
         let mut kit = Kit {
             mesh: &mut mesh,
@@ -436,6 +443,7 @@ impl Wardrobe {
         } else if look.diorama {
             self.sculpt(&mut mesh, look);
         }
+        self.grip(&mut mesh, look);
         Some(mesh)
     }
 
@@ -443,15 +451,7 @@ impl Wardrobe {
     // displace clothing along the surface normal, leaving hands and face bare.
     fn clothes(&self, m: &mut GlbMesh, look: Outfit) {
         use TypeCouche::*;
-        let (fabric, loft) = match look.top {
-            Some(_) if look.waterproof => (YELLOW, 0.012),
-            Some(MaillotCourt) => (MINT, 0.002),
-            Some(MaillotLong) => (BLUE, 0.004),
-            Some(Polaire) => (TEAL, 0.012),
-            Some(Veste) => (LIME, 0.008),
-            Some(VesteIsolante) => (RED, 0.023),
-            _ => (VIOLET, 0.006),
-        };
+        let (fabric, loft) = look.course_outer();
         for i in 0..m.positions.len() {
             let bone = &self.names[m.joints[i][0] as usize];
             let [x, y, z] = m.positions[i];

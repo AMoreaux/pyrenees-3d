@@ -5,19 +5,13 @@ use super::*;
 impl Wardrobe {
     pub(super) fn finish_real(&self, mesh: &mut GlbMesh, look: Outfit) {
         let v = Vec3::new;
-        let skin = (0..self.original.positions.len())
-            .find(|&i| self.original.joints[i][0] == self.head && self.original.colors[i][0] > 0.05)
-            .map_or([0.58, 0.32, 0.2, 0.], |i| mesh.colors[i]);
         let rubber = [0.018, 0.021, 0.024, 0.];
         let thread = [0.65, 0.65, 0.58, 0.];
         let mut kit = Kit {
             mesh,
             joint: self.head,
         };
-        kit.pad(v(0., 1.642, 0.106), v(0.013, 0.023, 0.017), skin);
         if look.adventure.is_none() {
-            let hair = [0.046, 0.023, 0.014, 0.];
-            kit.pad(v(0., 1.689, -0.064), v(0.083, 0.069, 0.058), hair);
             kit.rod(
                 v(-0.049, 1.713, -0.118),
                 v(0.049, 1.713, -0.118),
@@ -27,25 +21,6 @@ impl Wardrobe {
             kit.pad(v(0.021, 1.713, -0.127), v(0.014, 0.01, 0.004), STEEL);
         }
         for (i, s) in [1., -1.].into_iter().enumerate() {
-            kit.joint = self.head;
-            kit.pad(v(s * 0.08, 1.654, 0.005), v(0.014, 0.026, 0.016), skin);
-            kit.rod(
-                v(s * 0.019, 1.685, 0.106),
-                v(s * 0.047, 1.686, 0.096),
-                0.0035,
-                rubber,
-            );
-            kit.pad(v(s * 0.031, 1.663, 0.105), v(0.008, 0.005, 0.005), INK);
-            if look.cinema {
-                kit.pad(v(s * 0.039, 1.646, 0.084), v(0.031, 0.027, 0.013), skin);
-                kit.pad(v(s * 0.029, 1.665, 0.109), Vec3::splat(0.002), thread);
-                kit.rod(
-                    v(0., 1.618, 0.103),
-                    v(s * 0.019, 1.619, 0.097),
-                    0.0028,
-                    [0.31, 0.092, 0.059, 0.],
-                );
-            }
             if look.pack && look.adventure.is_none() {
                 kit.joint = BAG as u8;
                 if look.cinema {

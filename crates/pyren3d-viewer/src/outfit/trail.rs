@@ -145,6 +145,11 @@ fn trail_shoes_bend_with_the_toes_and_the_watch_follows_the_wrist() {
         let [first, second, _, _] = mesh.joints[i];
         let weights = mesh.weights[i];
         assert!((weights.iter().sum::<f32>() - 1.).abs() < 1e-6);
+        assert!(usize::from(first) < JOINTS);
+        if (portrait::EYES..=portrait::TAIL).contains(&first) {
+            assert_eq!(weights[0], 1.);
+            continue;
+        }
         let side = match rig.names[first as usize].as_str() {
             "lowerarm_l" => {
                 wrist += 1;

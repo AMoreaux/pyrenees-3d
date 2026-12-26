@@ -1087,7 +1087,8 @@ impl App {
                         let normal = |x, z| crate::lidar::surface_normal(x, z, 0.12, ground);
                         rig.foot_ik(&mut pose, &ground, &normal, 1.);
                     }
-                    if let Some((motion, look)) = action {
+                    if let Some((motion, mut look)) = action {
+                        look.diorama = crate::relief::diorama();
                         motion.contact(rig, &mut pose, look);
                     }
                     let mut joints = [[0.0f32; 16]; MAX_JOINTS];
@@ -1135,12 +1136,11 @@ impl App {
                                 crate::outfit::WingView::External
                             };
                         }
-                        if crate::relief::diorama()
-                            && (*lod == BodyLod::Mesh0 || outfit.is_some() || focus.is_some())
-                        {
-                            let look = outfit.get_or_insert_with(Default::default);
-                            look.diorama = true;
-                            tee[3] = f32::from(look.detail_mask());
+                        if *lod == BodyLod::Mesh0 || outfit.is_some() || focus.is_some() {
+                            if crate::relief::diorama() {
+                                outfit.get_or_insert_with(Default::default).diorama = true;
+                            }
+                            tee[3] = f32::from(outfit.unwrap_or_default().detail_mask());
                             body = wardrobe.body_vertices() as f32;
                         }
                         if focus.is_some() {
@@ -1176,6 +1176,13 @@ impl App {
                         (c.handling, outfit, self.trail.wardrobe.as_ref())
                     {
                         motion.equipment(wardrobe, look, &mut joints, |x, z| support(self, x, z));
+                        if !self.weather.reduced {
+                            wardrobe.face(
+                                look,
+                                &mut joints,
+                                crate::outfit::Expression::default().handling(Some(motion)),
+                            );
+                        }
                     }
                     let uniform = RunnerUniform {
                         model: model.to_cols_array(),
@@ -1183,6 +1190,7 @@ impl App {
                         params: [alpha, shadow, desat, body],
                         plane: [n.x, n.y, n.z, n.dot(feet)],
                         snow: [0.; 4],
+                        garment: outfit.unwrap_or_default().garment(),
                         joints,
                     };
                     let anim = self.mp.bodies.get_mut(&c.id).expect("body");

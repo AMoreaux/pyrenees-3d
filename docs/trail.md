@@ -306,7 +306,9 @@ so even at 64× the runner stays at the chosen distance.
 
 - **Asset:** `crates/pyren3d-viewer/assets/runner.glb` (427 KB), fetched at
   the first entry, parsed by `trail_mode::glb` (a small GLB reader, no glTF
-  crate), skinned on the GPU: 25 joint matrices in a 2 KB uniform buffer.
+  crate). The GPU uniform reserves 64 matrices (4 KiB). The asset still
+  supplies 25 bones. Slots 25–31 move equipment, 32–55 articulate the hands
+  and 56–60 control the eyes, brows, mouth and ponytail.
 - **Mesh:** LOD0 7 136 triangles (4 254 vertices, of which the cap 136
   triangles), LOD1 2 536 triangles for the shadow; 4 influences per vertex;
   one material.
@@ -371,8 +373,11 @@ uses the local pack before a transaction to retain the source pocket,
 hand and last serving. Timed access uses the saved simulation clock.
 The rig bends down before foot placement, then solves the wrist against
 the final head and spine pose. The grip and prop share a single palm
-anchor. The wrist is the last bone in each arm, so fingers wrap around
-the item once per wardrobe change. Nearby walkers reconstruct the motion
+anchor. The [hand rig](../crates/pyren3d-viewer/src/outfit/adventure/grip.rs)
+assigns weights to the original vertices when the outfit changes. Twelve
+controls per hand follow the wrist, closing around the handle and releasing
+it as the action advances. Grip radii approximate each type of item. There
+is no individual finger collision solver. Nearby walkers reconstruct the motion
 from [public pose codes](aventure-reseau.md#voir-un-autre-marcheur-utiliser-son-sac)
 and their own terrain. The movement stream contains no inventory or joint
 matrices. Reduced motion suppresses the gesture on the viewing device.
@@ -416,6 +421,35 @@ ten shapes from `gear-parts.js`, including a GPS exclusive to the preview.
 Nine shared shapes are checked byte for byte in `gear-models.test.mjs`.
 Aid stations place their props when the site is built. At camp, the
 lantern, stove and pan are instanced alongside the existing light and steam.
+
+### Portrait and clothes
+
+The [portrait scene](../tools/portrait.py) uses the same dimensions and
+axes as the workshop. It adds 1,126 triangles in four editable collections.
+The viewer embeds only these collections. The CC0 mannequin, cap, camera,
+lights and the 96-frame demonstration stay in the Blender file. Edit at
+frame 1 to preserve the bind pose. Roles 1–3 select skin, shaded skin and
+brows from the avatar palette. Run both commands from the repository root.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P tools/portrait.py -- --save /tmp/Herisson-Portrait.blend
+blender -b /tmp/Herisson-Portrait.blend --python-exit-code 1 -P tools/portrait.py -- --bake
+```
+
+[Expression controls](../crates/pyren3d-viewer/src/outfit/portrait.rs) use
+the final head transform. The local runner blinks, breathes harder with
+intensity and fatigue, and swings a tied ponytail with the stride. Without
+physiology the local expression uses speed. A sip or bite follows the same
+clock as the hand and prop, including on detailed remote avatars. The
+diorama scales both the face and the target of the gesture. Reduced motion
+keeps the neutral expression. No extra pose or health data travels over the
+network. Distant silhouettes retain their lightweight mesh.
+
+[Garment parameters](../crates/pyren3d-viewer/src/outfit/garment.rs) describe
+the skin, torso, sleeve length, lower garment and hem. The fragment shader
+uses undeformed body coordinates to keep a clean boundary across triangles
+when an elbow or knee bends. Course and replay keep their dynamic jersey
+colours. Gear attached to the body retains its own material.
 
 ## Vegetation fades around the runner (US-21)
 

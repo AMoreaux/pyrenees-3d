@@ -52,6 +52,11 @@ fn sample(
     motion.prepare(&mut look);
     wardrobe.update(look, &mut joints, |_, _| 0.);
     motion.equipment(wardrobe, look, &mut joints, |_, _| 0.);
+    wardrobe.face(
+        look,
+        &mut joints,
+        Expression::default().handling(Some(motion)),
+    );
     assert!(joints.iter().flatten().all(|v| v.is_finite()));
     (rig.mouth(&pose), joints.map(|m| Mat4::from_cols_array(&m)))
 }
@@ -423,4 +428,32 @@ fn a_missing_follow_up_releases_the_pack_without_retrying_or_changing_the_save()
     }
     assert!(clock.sample(&pack).is_none());
     assert_eq!(json!(pack), saved);
+}
+
+#[test]
+fn the_sip_follows_the_enlarged_face_and_a_bite_opens_the_lips() {
+    let rig = rig();
+    let mut wardrobe = model();
+    let mut look = Outfit::adventure(&run().rt, false, OUTFIT, &Pack::default());
+    look.diorama = true;
+    let drink = Handling::from_event((sip(), 0.53));
+    let (ordinary, joints) = sample(&rig, &mut wardrobe, look, drink, 0.37);
+    let centre = look.on_head(portrait::MOUTH);
+    let lips = joints[portrait::LIPS as usize];
+    let nozzle = joints[ITEM].transform_point3(Vec3::Y * 0.121);
+    assert!(ordinary.distance(nozzle) > 0.03);
+    assert!(nozzle.distance(lips.transform_point3(centre)) < 0.005);
+    assert!(lips.x_axis.length() < 0.6);
+    let bar = StorageAction {
+        gesture: Eat,
+        id: "clif-bar-chocolate-chip",
+        ..sip()
+    };
+    let opening = |t| {
+        let mut model = model();
+        let (_, joints) = sample(&rig, &mut model, look, Handling::from_event((bar, t)), 0.3);
+        joints[portrait::LIPS as usize].y_axis.length()
+    };
+    assert!(opening(0.45) > opening(0.53) + 0.4);
+    assert!((opening(0.99) - 1.).abs() < 1e-5);
 }

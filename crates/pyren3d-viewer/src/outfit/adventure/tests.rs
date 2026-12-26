@@ -166,7 +166,10 @@ fn bag_and_grips_are_independent_while_breaking_camp() {
     folding.free_hands();
     let mesh = redraw(&mut model, folding);
     assert!(mesh.joints.iter().any(|j| j[0] as usize == BAG));
-    assert!(mesh.joints.iter().all(|j| (j[0] as usize) < LEFT));
+    assert!(mesh
+        .joints
+        .iter()
+        .all(|j| !(LEFT..=RIGHT).contains(&usize::from(j[0]))));
     let mut joints = [Mat4::IDENTITY.to_cols_array(); JOINTS];
     joints[model.back as usize] = Mat4::from_translation(Vec3::Y).to_cols_array();
     assert!(model.update(folding, &mut joints, |_, _| 0.).is_none());
@@ -205,7 +208,10 @@ fn flasks_differ_by_size_follow_the_grip_then_move_to_the_pocket() {
     assert!(pocket.pack);
     assert_eq!(pocket.flasks, 1);
     let worn = redraw(&mut model, pocket);
-    assert!(worn.joints.iter().all(|j| usize::from(j[0]) < LEFT));
+    assert!(worn
+        .joints
+        .iter()
+        .all(|j| !(LEFT..=RIGHT).contains(&usize::from(j[0]))));
     change(&mut pack, &mut run, "move", id, "bag");
     let stored = Outfit::adventure(&run.rt, false, OUTFIT, &pack);
     let inside = redraw(&mut model, stored);
@@ -299,7 +305,10 @@ fn active_layers_and_external_tools_follow_the_equipment_slots() {
     assert!(!packed.snow_gear().hood && packed.snow_gear().shirt.is_empty());
     assert_eq!(packed.snow_gear().bag, snowy.bag);
     let attached = redraw(&mut model, packed);
-    assert!(attached.joints.iter().all(|j| usize::from(j[0]) < LEFT));
+    assert!(attached
+        .joints
+        .iter()
+        .all(|j| !(LEFT..=RIGHT).contains(&usize::from(j[0]))));
     change(
         &mut pack,
         &mut run,

@@ -54,6 +54,55 @@ impl Article {
 }
 
 impl Appearance {
+    pub(super) fn hair_tone(&self) -> Color {
+        swatch(
+            [0x291d1a, 0x5d3925, 0xa5572d, 0xcda86d, 0xddc39e, 0xa2a3a6],
+            self.style[2],
+        )
+    }
+
+    pub(super) fn skin_tone(&self) -> Color {
+        swatch(
+            [0xffe0bc, 0xe8b183, 0xc9885a, 0xa46240, 0x74432f, 0x44291e],
+            self.style[1],
+        )
+    }
+
+    fn underwear(&self) -> Color {
+        swatch(
+            [0x1b2b40, 0xe05c32, 0x168278, 0x7146a1, 0x9f3356, 0x3564ac],
+            self.style[5],
+        )
+    }
+
+    fn leg_cut(&self) -> f32 {
+        match self.shorts {
+            "" => 0.81,
+            "short-thermique" => 0.61,
+            "short-double" => 0.66,
+            _ => 0.71,
+        }
+    }
+
+    pub(super) fn garment_palette(&self, look: &Outfit) -> [Color; 3] {
+        let mut skin = self.skin_tone();
+        skin[3] = if trim(self.shirt) == ICE { 1. } else { 0. };
+        let top = if look.top.is_some() {
+            cloth(self.shirt)
+        } else if look.female {
+            self.underwear()
+        } else {
+            skin
+        };
+        let mut shorts = if self.shorts.is_empty() {
+            self.underwear()
+        } else {
+            cloth(self.shorts)
+        };
+        shorts[3] = self.leg_cut();
+        [skin, top, shorts]
+    }
+
     pub(super) fn has_cap(self) -> bool {
         self.style[6] != 0
     }
@@ -322,19 +371,10 @@ fn trim(id: &str) -> Color {
 
 impl Wardrobe {
     pub(super) fn dress_adventure(&self, m: &mut GlbMesh, look: &Outfit, a: &Appearance) {
-        let [_, skin, hair, cut, beard, shorts, cap] = a.style;
-        let skin = swatch(
-            [0xffe0bc, 0xe8b183, 0xc9885a, 0xa46240, 0x74432f, 0x44291e],
-            skin,
-        );
-        let hair = swatch(
-            [0x291d1a, 0x5d3925, 0xa5572d, 0xcda86d, 0xddc39e, 0xa2a3a6],
-            hair,
-        );
-        let shorts = swatch(
-            [0x1b2b40, 0xe05c32, 0x168278, 0x7146a1, 0x9f3356, 0x3564ac],
-            shorts,
-        );
+        let [_, _, _, cut, beard, _, cap] = a.style;
+        let skin = a.skin_tone();
+        let hair = a.hair_tone();
+        let shorts = a.underwear();
         // runner.glb appends a separately indexed cap to the head. Exclude
         // those faces unless unlocked, without touching any body triangles.
         let cap_vertex =
@@ -348,11 +388,7 @@ impl Wardrobe {
                 .copied()
                 .collect();
         }
-        let hem_height = match a.shorts {
-            "short-thermique" => 0.61,
-            "short-double" => 0.66,
-            _ => 0.71,
-        };
+        let hem_height = a.leg_cut();
         let fabric = cloth(a.shirt);
         let edging = trim(a.shirt);
         let shoes = cloth(a.shoes);
@@ -421,7 +457,7 @@ impl Wardrobe {
             } else if waist || bra {
                 (if waist && y > 1.035 { INK } else { shorts }, 0.003)
             } else if bone == "Head" && y > 1.74 + z * 0.34 - x * 0.4 && cut > 0 {
-                (hair, 0.008)
+                (hair, if cap == 0 { 0.008 } else { 0. })
             } else {
                 (skin, 0.)
             };
@@ -465,14 +501,23 @@ impl Kit<'_> {
             self.pad(v(0., 1.765, -0.009), v(0.094, 0.079, 0.117), color);
         }
         if cut >= 2 {
-            self.pad(v(0., 1.707, -0.083), v(0.079, 0.096, 0.049), color);
+            let top = if cap { 1.735 } else { 1.803 };
+            let mid = (top + 1.611) * 0.5;
+            self.pad(v(0., mid, -0.083), v(0.079, top - mid, 0.049), color);
             if cut == 2 {
-                self.pad(v(0., 1.711, -0.13), v(0.04, 0.04, 0.045), INK);
-                self.rod(v(0., 1.71, -0.15), v(0., 1.575, -0.178), 0.032, color);
+                self.pad(v(0., 1.7, -0.13), v(0.04, 0.035, 0.045), INK);
+                let head = self.joint;
+                self.joint = portrait::TAIL;
+                self.rod(v(0., 1.7, -0.15), v(0., 1.575, -0.178), 0.032, color);
                 self.pad(v(0., 1.62, -0.171), v(0.042, 0.09, 0.046), color);
+                self.joint = head;
             } else {
                 for sign in [-1., 1.] {
-                    self.pad(v(0.07 * sign, 1.666, -0.038), v(0.037, 0.129, 0.08), color);
+                    self.pad(
+                        v(0.07 * sign, (top + 1.537) * 0.5, -0.038),
+                        v(0.037, (top - 1.537) * 0.5, 0.08),
+                        color,
+                    );
                 }
                 self.pad(v(0., 1.617, -0.102), v(0.086, 0.083, 0.035), color);
             }

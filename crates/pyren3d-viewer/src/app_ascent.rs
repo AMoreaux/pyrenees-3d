@@ -71,21 +71,18 @@ impl App {
                 _ => Some(1),
             };
             let mut body = 0.;
-            let mut details = 1.;
+            let mut look = Outfit::ascent(i);
+            look.diorama = crate::relief::diorama();
             let Some(gpu) = &mut self.gpu else { return };
             if let Some(wardrobe) = &mut self.trail.wardrobe {
-                let mut look = Outfit::ascent(i);
-                look.diorama = crate::relief::diorama();
-                if look.diorama {
-                    body = wardrobe.body_vertices() as f32;
-                    details = f32::from(look.detail_mask());
-                }
+                body = wardrobe.body_vertices() as f32;
                 if let Some(slot) = secondary {
                     gpu.dress_other_runner(slot, wardrobe, Some(look), &mut joints);
                 } else if let Some(mesh) = wardrobe.update(look, &mut joints, |_, _| 0.) {
                     gpu.dress_runner(&mesh);
                 }
             }
+            let details = f32::from(look.detail_mask());
             let uniform = RunnerUniform {
                 model: model.to_cols_array(),
                 tee: [
@@ -96,6 +93,7 @@ impl App {
                 params: [1., shadow, 0., body],
                 plane: [n.x, n.y, n.z, n.dot(feet)],
                 snow: [0.; 4],
+                garment: look.garment(),
                 joints,
             };
             if let Some(slot) = secondary {
